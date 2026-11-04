@@ -1,0 +1,8 @@
+# aicr 检查白名单 —— open PR 时只能从这里"选"，不能"造"（checks 在 open 时冻结）。
+# run_tests.py 含 compat 组（已知红：test_old_ledger_readonly_open，判红见交接文档第 2 步）。
+version: 1
+checks:
+  - id: run-tests
+    cmd: python run_tests.py
+    cwd: .
+    timeout: 900
