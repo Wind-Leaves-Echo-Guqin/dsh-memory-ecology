@@ -1249,5 +1249,101 @@ class TestCircleMechanics(Base):
         self.assertIn("x", out["warn"])
 
 
+class TestAudit34CoreFixes(Base):
+    """3.4.0 代码质量批（审计 01）四件回归。
+
+    每条 docstring 写明不修会发生什么——与本项目回归集的纪律一致。
+    """
+
+    def test_extrude_dormant_circle_entry_keeps_scope(self):
+        """审计 01-P1-3：detail 原件已 dormant 的圈条目被挤出时，曾因
+        detail_pref 只收 active 查不到归属 → 以 scope=global 新建 active
+        副本——圈内机密跨圈可见 + 记忆重复。修复后：already=True，不新建。"""
+        self.init()
+        body = "proja 独有的机密结论 alpha-beta-gamma"
+        d = self.root_path / "memories" / "detail" / "proj-a-old.md"
+        d.write_text(
+            "---\nname: proj-a-old\ntype: semantic\nstatus: dormant\n"
+            "scope: proj-a\noccurrences: 1\nsession_count: 1\n"
+            "first_seen: 2026-10-01\nlast_seen: 2026-10-01\n"
+            "last_verified: 2026-10-01\n---\n\n%s\n" % body, encoding="utf-8")
+        (self.root_path / "configs").mkdir(exist_ok=True)
+        (self.root_path / "configs" / "eco.toml").write_text(
+            "[quota]\nmemory_quota = 60\n", encoding="utf-8")
+        # 同正文进 L1（挤出对象），超过 60 字符配额
+        (self.root_path / "memories" / "MEMORY.md").write_text(
+            body + "填充填充填充填充填充填充填充填充填充填充", encoding="utf-8")
+        out = self.cli("gate", "2")
+        self.assertTrue(out.get("ok"), out)
+        det_files = list((self.root_path / "memories" / "detail").glob("*.md"))
+        self.assertEqual([p.name for p in det_files], ["proj-a-old.md"],
+                         "挤出为 dormant 圈条目新建了副本（01-P1-3 泄漏）")
+        self.assertIn("scope: proj-a", d.read_text(encoding="utf-8"),
+                      "原条目的圈归属被改写")
+
+    def test_gate4_uses_fm_id_hit_account(self):
+        """审计 01-P2-3 / S7：hit 表按 fm.id 记、门侧曾按文件名查——
+        id≠文件名的迁移条目「用了也被降级」。修复后门侧读 fm.id or name。"""
+        import re as _re
+        from datetime import date, timedelta
+        self.init()
+        self.dep("迁移条目的正文标记 omega-7355")
+        self.cli("reconcile")   # 门①整合：候选 pending → detail（mem-*.md）
+        det = sorted((self.root_path / "memories" / "detail").glob("mem-*.md"))[0]
+        old = (date.today() - timedelta(days=3)).isoformat()
+        t = det.read_text(encoding="utf-8")
+        t = _re.sub(r"(?m)^last_verified:.*$", "last_verified: " + old, t)
+        # 制造迁移条目形态：fm.id ≠ 文件名（原生条目 id==name 不触发 S7）
+        t = _re.sub(r"(?m)^id:.*$", "id: mem-old-xyz-42", t, count=1)
+        det.write_text(t, encoding="utf-8")
+        (self.root_path / "configs").mkdir(exist_ok=True)
+        (self.root_path / "configs" / "eco.toml").write_text(
+            "[review]\nreview_days_semantic = 2\n", encoding="utf-8")
+        # 按 fm.id 落 3 条命中（生产迁移条目的真实形态）
+        conn = ledger.open_rw(self.root_path / "eco.db")
+        try:
+            now = paths.now()
+            conn.executemany(
+                "INSERT INTO hit(ts, id, kind, query) VALUES (?,?,?,?)",
+                [(now, "mem-old-xyz-42", "semantic", "omega-7355")] * 3)
+            conn.commit()
+        finally:
+            conn.close()
+        self.cli("gate", "4")
+        fm = det.read_text(encoding="utf-8")
+        self.assertIn("status: active", fm,
+                      "hit 记账在册（按 fm.id）仍被门④降级 —— S7 键不一致复活")
+
+    def test_scope_value_damage_is_isolated(self):
+        """审计 01-P2-9 / S4 残留：scope 键存在但值为空曾单向放宽成 global
+        （圈内机密全库可见）。修复后判损坏、fail-closed 隔离。"""
+        self.init()
+        d = self.root_path / "memories" / "detail" / "broken-scope.md"
+        d.write_text(
+            "---\nname: broken-scope\ntype: semantic\nstatus: active\n"
+            "scope:\n---\n\nproja 的机密口令 hunter-2233\n", encoding="utf-8")
+        self.assertIn("scope", store.damage_reason(d.read_text(encoding="utf-8")),
+                      "值级损坏未被识别（仍会以 global 放宽）")
+        bodies = [i["body"] for i in rootmod.Root(self.root_path).open().items()]
+        self.assertNotIn("proja 的机密口令 hunter-2233", bodies,
+                         "scope 空值条目仍进目录（跨圈可见）")
+        health = self.cli("health")
+        self.assertTrue(any("broken-scope" in x.get("id", "")
+                            for x in health.get("damaged", [])),
+                        "损坏条目没有出现在 health.damaged[] —— 问题隐身了")
+
+    def test_measure_never_writes_readonly_root(self):
+        """审计 01-P2-7 / S13：tools/measure 曾绕过 Root 只读自证——
+        未 init 根照样被建出 eco.db 并写 cost 账（实测 R5b）。修复后
+        只读根度量照跑、零写面。"""
+        root = rootmod.Root(self.root_path).open(create=False)  # 未 init → readonly
+        self.assertTrue(root.readonly, "前提不成立：未 init 根应判只读")
+        import memory_ecology.measure as meas
+        out = meas.measure_root(root, record=True, limit=3)
+        self.assertTrue(out.get("ok"), out)
+        self.assertFalse((self.root_path / "eco.db").exists(),
+                         "只读根被建出 eco.db —— measure 绕过只读契约（S13）")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

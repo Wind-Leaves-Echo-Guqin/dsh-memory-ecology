@@ -382,7 +382,7 @@ def quota(root, dry_run: bool = False) -> dict:
                     continue
             occ = _int(fm.get("occurrences"))
             sess = _int(fm.get("session_count"))
-            hits = int(stats.get(it["name"], (0, ""))[0])
+            hits = int(stats.get(_hit_key(it), (0, ""))[0])
             age = paths.days_between(fm.get("first_seen") or fm.get("created") or "") or 0.0
             why = []
             if occ >= min_occ and sess >= min_sess:
@@ -473,7 +473,7 @@ def _is_promotable(it, stats, promo_types, min_occ, min_sess, stable_days, min_h
     fm = it["fm"]
     occ = _int(fm.get("occurrences"))
     sess = _int(fm.get("session_count"))
-    hits = int(stats.get(it["name"], (0, ""))[0])
+    hits = int(stats.get(_hit_key(it), (0, ""))[0])
     age = paths.days_between(fm.get("first_seen") or fm.get("created") or "") or 0.0
     return ((occ >= min_occ and sess >= min_sess)
             or (age >= stable_days and hits >= min_hits)
@@ -502,8 +502,12 @@ def _extrude(root, items, entries, trigger, dry_run, protect: set, hi_value: set
     def norm30(s):
         return paths.norm_key(s)[:30]
 
+    # v3.4.0（审计 01-P1-3）：只收 active 曾让「dormant/superseded 的圈条目
+    # 被挤出」时查不到归属 → 以 scope=global 新建 active 副本——跨圈泄漏 +
+    # 记忆重复（挤出泄漏的第三种状态形态，实测复现）。圈归属不随活性变化：
+    # 收全部 status 的条目（already=True → 不新建副本，原条目仍在）。
     detail_pref = {norm30(it["body"]): (it.get("scope") or "global")
-                   for it in items if it.get("status") == "active"}
+                   for it in items }
     order = []
     for idx, e in enumerate(cur):
         key = norm30(e)
@@ -591,6 +595,15 @@ def _hit_stats(conn) -> dict:
                 for r in conn.execute("SELECT id, count(*), max(ts) FROM hit GROUP BY id")}
     except sqlite3.Error:
         return {}
+
+
+def _hit_key(it: dict) -> str:
+    """hit 统计的读取键——与落账口径（cli.py: fm.id or name）单源对齐。
+
+    v3.4.0（审计 01-P2-3 / REVIEW S7）：门侧曾一律按文件名查、hit 表按 fm.id
+    记——迁移条目「用了也被降级」（门④免降级、门②B 判据、检索加权三处同失准，
+    这正是 v3.2.0 立项要修的核心病）。"""
+    return str((it.get("fm") or {}).get("id") or it.get("name") or "")
 
 
 def _int(v) -> int:
@@ -694,7 +707,7 @@ def distill(root, dry_run: bool = False, llm=None) -> dict:
                 continue
             occ = _int(fm.get("occurrences"))
             sess = _int(fm.get("session_count"))
-            hits = int(stats.get(it["name"], (0, ""))[0])
+            hits = int(stats.get(_hit_key(it), (0, ""))[0])
             age = paths.days_between(fm.get("first_seen") or fm.get("created") or "") or 0.0
             strong = (occ >= min_occ and sess >= min_sess) or (age >= stable_days and hits >= 1)
             if not strong:
@@ -919,7 +932,7 @@ def review(root, dry_run: bool = False) -> dict:
                 # 降级/归档判定，落一笔 kept 账让 GUI 能看到"为什么它不动"。
                 kept.append({"id": it["name"], "why": "pinned"})
                 continue
-            last_hit = stats.get(it["name"], (0, ""))[1] or fm.get("last_hit") or ""
+            last_hit = stats.get(_hit_key(it), (0, ""))[1] or fm.get("last_hit") or ""
             verified = fm.get("last_verified") or fm.get("last_seen") or ""
             age_v = paths.days_between(verified)
             age_h = paths.days_between(last_hit) if last_hit else None
@@ -950,7 +963,7 @@ def review(root, dry_run: bool = False) -> dict:
                             ledger.review_log(
                                 conn, "revive", it["name"],
                                 "被使用（%.0f 天内命中 %d 次）→ 回 active"
-                                % (age_h or 0, stats.get(it["name"], (0, ""))[0]))
+                                % (age_h or 0, stats.get(_hit_key(it), (0, ""))[0]))
                     if not revived:
                         refreshed.append(it["name"])
                 kept.append({"id": it["name"], "why": "used-within-window",

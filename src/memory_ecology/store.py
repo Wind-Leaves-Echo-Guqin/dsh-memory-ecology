@@ -178,6 +178,13 @@ def damage_reason(text: str) -> str:
     fields, _body = parse_frontmatter_strict(text)
     if fields is None:
         return "frontmatter 缺结束分隔符"
+    # v3.4.0（审计 01-P2-9 / REVIEW S4 残留）：H2 修的是块级损坏，值级
+    # 损坏（scope 键存在但值为空）仍单向放宽成 global——圈内机密因全角
+    # 冒号解析不出 scope 或手工清空值后变成全局可见（实测 R5a）。归属
+    # 不可信 = 损坏，fail-closed 隔离（health 可见，不猜圈）。键不存在
+    # 仍是合法默认（旧库无 scope 字段 → global）。
+    if fields and "scope" in fields and not str(fields.get("scope") or "").strip():
+        return "scope 键存在但值为空（圈归属不可信）"
     if not any(k == "type" for k in fields):
         # 有块但一个字段都没解析出来（例如全角冒号/缩进错位）→ 不可信
         if not fields:
