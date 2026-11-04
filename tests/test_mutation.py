@@ -658,13 +658,13 @@ def fmt(name: str, result: str, note: str, width: int) -> str:
                                  result, note)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="记忆生态 v3.2.0 变异测试")
     ap.add_argument("-k", default="", help="只跑名字/组名含该串的变异体")
     ap.add_argument("--timeout", type=float, default=180.0, help="单变异体预算（秒）")
     ap.add_argument("--no-baseline", action="store_true", help="跳过基线校验（不推荐）")
     ap.add_argument("--keep", action="store_true", help="保留沙盒（排障用）")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -758,6 +758,20 @@ def main() -> int:
     print("\n" + ("全部变异体被抓到 ✅" if not bad
                   else "有 %d 个未被抓到 —— 测试集在这些缺陷上无效 ❌" % len(bad)))
     return 0 if not bad else 1
+
+
+def test_mutation_suite() -> None:
+    """S33：本文件是脚本式套件（main + sys.exit），pytest 曾收集 0 条——
+    变异（证明前几套真能抓 bug）的全部断言对任何 pytest CI 不存在，「167 passed」因此缺了这一块。
+    包装入口让 pytest 收集并执行同一个 main()：失败 = 返回非 0，断言消息附
+    完整输出。脚本直跑入口（if __name__）保持不变。
+    """
+    import contextlib
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+        rc = main([])
+    assert rc == 0, "suite failed (exit=%d), output: %s" % (rc, buf.getvalue())
 
 
 if __name__ == "__main__":
