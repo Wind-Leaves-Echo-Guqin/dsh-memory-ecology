@@ -507,7 +507,7 @@ def _extrude(root, items, entries, trigger, dry_run, protect: set, hi_value: set
     # 记忆重复（挤出泄漏的第三种状态形态，实测复现）。圈归属不随活性变化：
     # 收全部 status 的条目（already=True → 不新建副本，原条目仍在）。
     detail_pref = {norm30(it["body"]): (it.get("scope") or "global")
-                   for it in items }
+                   for it in items}
     order = []
     for idx, e in enumerate(cur):
         key = norm30(e)
