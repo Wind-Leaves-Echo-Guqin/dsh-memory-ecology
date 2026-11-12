@@ -8,10 +8,10 @@
     逐条重放五条命令——route --cwd / catalog / l1 / health / circle-attach，
     输出与 2026-11-12 抓取的基线**逐字节**一致（UTF-8 字节级比对）。
 
-  role 套件（此刻按预期红、sa 实施后翻绿）：
+  role 套件（enforcement：ROLE_PENDING=False，任何红都算失败）：
     route/catalog/l1 的 --role 契约 + 关键回归断言：**不带 --role** 调用
     route / catalog / l1 / circle-attach 四条命令的输出与 no-role 基线
-    逐字节一致（现消费者不传 role，这条现在就必须绿，实施后也必须绿）。
+    逐字节一致（现消费者不传 role，这条任何阶段都必须绿）。
 
   role 套件唯一消费者的消费契约（plugin/index.js:722-830，本轮已核对源码）：
     首轮全量 inject_text（核心已按预算截断标注），之后只在 L1 文件联合指纹
@@ -32,9 +32,10 @@
   · 退出即清理：scratch 目录（冻结 shim + 临时根）在 finally 里删除。
 
 运行：python tests/test_sa_contract.py
-退出码：0 = no-role 全绿 且 role 套件处于（ROLE_PENDING 时的）预期红签名；
-       1 = 有非预期失败。sa 实施落地后把 ROLE_PENDING 翻为 False，role 套件
-       即按真契约 enforcement（任何红都算失败）。
+退出码：0 = no-role 全绿 且 role 套件全绿；1 = 任何红。
+       （历史注：sa 实施落地前 ROLE_PENDING=True，role 套件按"预期红签名"
+       放行；实施落地后已翻 False，现在是纯 enforcement——该开关只在
+       下一轮契约基线重抓时才允许再动。）
 """
 from __future__ import annotations
 
@@ -55,7 +56,8 @@ PY = sys.executable
 # ── 冻结时钟（基线抓取时刻；改这里 = 换基线）──────────────────────────
 FROZEN_NOW = "2026-11-12T15:30:34"
 
-# sa 实施落地时翻为 False：role 断言从"预期红"切到"强制绿"。
+# sa 兼容 role 维已实施落地（当前 False = 强制绿）；该开关只在下一轮
+# 契约基线重抓时才允许再动。
 ROLE_PENDING = False
 
 # 种子文本（与基线目录条目逐字一致；chars=20 / chars=13）

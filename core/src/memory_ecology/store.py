@@ -376,6 +376,17 @@ def session_of_file(f: Path) -> str:
     return ""
 
 
+def candidate_lines_of_text(text: str) -> list[str]:
+    """候选正文行列表（剥 checkbox 前缀后的 group(2)）——`candidate_lines` 的
+    纯文本版：文件已读进内存时（归档判定要区分"读失败"与"没有候选"）用这个。"""
+    out = []
+    for raw in text.splitlines():
+        m = _CAND_RE.match(_CHECKBOX_RE.sub("- ", raw))
+        if m:
+            out.append(m.group(2))
+    return out
+
+
 def candidate_lines(f: Path) -> list[str]:
     """候选文件里的候选正文列表（剥 checkbox 前缀后的 group(2)）。
 
@@ -383,16 +394,10 @@ def candidate_lines(f: Path) -> list[str]:
     与 `unconsumed_in_file`（判文件消费完没有）各自拼正则，一旦有偏差就会出现
     "整合了但文件永远判未消费"（pending 无限堆积）或反过来"候选静默丢失"。
     """
-    out = []
     try:
-        text = paths.read_text(f)
+        return candidate_lines_of_text(paths.read_text(f))
     except OSError:
-        return out
-    for raw in text.splitlines():
-        m = _CAND_RE.match(_CHECKBOX_RE.sub("- ", raw))
-        if m:
-            out.append(m.group(2))
-    return out
+        return []
 
 
 def candidate_fp(scope: str, text: str, body_max: int = BODY_MAX) -> tuple[str, str]:
@@ -416,10 +421,14 @@ def unconsumed_in_file(f: Path, known: set, body_max: int = BODY_MAX,
     · detail/candidate 里已有的指纹（按 `it["fm"]["fp"]`，而不是重新算正文指纹）
     · 本轮 `merged` 分支命中的候选指纹
     否则相似合并掉的文件会被判成"未消费"，pending 永远不空（实测复现）。
+
+    读失败**向上抛**（strict，与 load_detail/scan_damaged 同口径）：吞成 0 =
+    "读不到 ≡ 全部可归档"——本函数是门① 归档判定的依据，那会把读失败的
+    候选文件静默改名归档、候选无声丢失（损坏必须可见，H2）。
     """
     scope = scope_of_file(f, pending_root)
     n = 0
-    for text in candidate_lines(f):
+    for text in candidate_lines_of_text(paths.read_text(f, strict=True)):
         fp, _ = candidate_fp(scope, text, body_max)
         if fp not in known:
             n += 1
@@ -647,7 +656,10 @@ def _role_allows(c: dict, role: str | None) -> bool:
     roles 维——永远放行，匹配语义与 3.4.x 逐字节一致（向后兼容硬要求）。
     roles 空/缺 = 全角色开放；手改文件允许把 roles 写在 match 里（读侧兜底）。
     畸形 roles（对象等非数组形态）**fail-closed** 拒绝放行——与 load_circles
-    的 fail-closed 方针一致：说不清的授权语义宁可收窄，不许静默扩权。"""
+    的 fail-closed 方针一致：说不清的授权语义宁可收窄，不许静默扩权。
+    威胁模型（拍板 2026-11-12）：--role 是**自声明**（无凭据），本机单用户
+    前提下不防"谎报角色"——roles 维防的是配置畸形与意外扩权；能写
+    circles.json 的调用方本就全权（同一信任边界，与 attachable 一致）。"""
     if role is None:
         return True
     roles = c.get("roles")

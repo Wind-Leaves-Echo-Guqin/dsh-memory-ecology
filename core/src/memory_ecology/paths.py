@@ -300,8 +300,12 @@ def _append_lock(path: Path):
         # 备份轮转也会忽略；留着是正确取舍。
 
 
-def read_text(path: Path) -> str:
+def read_text(path: Path, *, strict: bool = False) -> str:
     """读文本：`utf-8-sig` 兜 BOM（BOM 会让首条静默丢失），失败返回空串。
+
+    `strict=True` 时 OSError 照常向上抛：调用方要区分「文件是空的」和
+    「文件读不了」（store.unconsumed_in_file 是门① 归档判定的依据，读失败
+    伪装成"没有未消费条目"会静默丢候选——损坏必须可见，H2）就用这个口。
 
     **必须 `newline=""`**：`Path.read_text()` 默认做通用换行翻译（CRLF→LF），
     那样读进来的文本**永远不含 `\\r\\n`**，于是 `store.parse_l1` 的换行风格检测
@@ -312,6 +316,8 @@ def read_text(path: Path) -> str:
         with open(path, "r", encoding="utf-8-sig", errors="replace", newline="") as f:
             return f.read()
     except OSError:
+        if strict:
+            raise
         return ""
 
 

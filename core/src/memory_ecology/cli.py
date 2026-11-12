@@ -196,17 +196,22 @@ def cmd_bring_back(root, args) -> dict:
 
 
 def cmd_catalog(root, args) -> dict:
-    budget, limit = store.circle_budget(root.path, args.scope or "global")
+    # effective scope **一次归一**，预算/过滤/回显同一口径：条目落库时 scope 已
+    # 归一（norm_scope），旧实现过滤用原值、--role 回显用 norm_scope——传
+    # "Proj Demo" 这类非归一 --scope 时两套口径对不上（预算查不到圈、条目过滤
+    # 不到）。None（不带 --scope）语义不变 = 不按圈过滤。
+    scope = store.norm_scope(args.scope) if args.scope else None
+    budget, limit = store.circle_budget(root.path, scope or "global")
     payload = retrieve.catalog_payload(
-        root.items(), limit=args.limit or limit, scope=args.scope,
+        root.items(), limit=args.limit or limit, scope=scope,
         budget_chars=args.max_chars if args.max_chars is not None else budget,
         stats=retrieve.hit_stats(root.connect_ro()),
         l1=retrieve.l1_resident(root))
     payload["ok"] = True
     if getattr(args, "role", None):
-        # sa 兼容 P0：--role 时顶层回显 scope（effective scope 与预算同一口径：
-        # args.scope or "global"）。items[] 七键与不带 --role 的顶层键序不动。
-        payload["scope"] = store.norm_scope(args.scope or "global")
+        # sa 兼容 P0：--role 时顶层回显 scope（与上面过滤/预算同一变量）。
+        # items[] 七键与不带 --role 的顶层键序不动。
+        payload["scope"] = scope or "global"
     if args.log_chars is not None and not root.readonly:
         conn = root.connect()
         try:
