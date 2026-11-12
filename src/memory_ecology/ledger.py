@@ -538,29 +538,30 @@ def prune_hit(conn, keep_days: int = 180) -> int:
 
     **这不是"物理删除记忆"**（红线 1 只禁删记忆条目）；hit 是遥测，无界增长会让
     目录排序查询变慢（旧项目已知边界 7）。返回删除行数，调用方必须记账。
+    sqlite3.Error **向上抛、不吞**：吞掉会让 `_auto_prune` 把失败记成"今天已
+    归档"（水位照写、24h 不重试），且失败与 0 行不可区分。
+
+    窗口口径与 inject_summary 一致：ts 是本地 ISO 秒级串（paths.now 口径），
+    字典序即时间序；水位在 **Python 侧本地时间**算好再下发——sqlite 的
+    julianday('now') 是 UTC，与本地时间戳错一个时区（归档窗口随时区漂移）。
     """
     if conn is None or keep_days <= 0:
         return 0
-    try:
-        cur = conn.execute(
-            "DELETE FROM hit WHERE julianday('now') - julianday(substr(ts,1,19)) > ?",
-            (keep_days,))
-        conn.commit()
-        return int(cur.rowcount or 0)
-    except sqlite3.Error:
-        return 0
+    from datetime import datetime, timedelta
+    watermark = (datetime.now() - timedelta(days=keep_days)).isoformat(timespec="seconds")
+    cur = conn.execute("DELETE FROM hit WHERE substr(ts,1,19) < ?", (watermark,))
+    conn.commit()
+    return int(cur.rowcount or 0)
 
 
 def prune_circle_hit(conn, keep_days: int = 180) -> int:
     """`circle_hit` 跨圈命中账归档（同 hit 口径——二轮安全测试：60 次检索
-    刷出 1204 行且 prune 不覆盖它，高频会话可无界刷爆 eco.db）。"""
+    刷出 1204 行且 prune 不覆盖它，高频会话可无界刷爆 eco.db）。
+    sqlite3.Error 向上抛、窗口走本地水位（口径见 prune_hit）。"""
     if conn is None or keep_days <= 0:
         return 0
-    try:
-        cur = conn.execute(
-            "DELETE FROM circle_hit WHERE julianday('now') - julianday(substr(ts,1,19)) > ?",
-            (keep_days,))
-        conn.commit()
-        return int(cur.rowcount or 0)
-    except sqlite3.Error:
-        return 0
+    from datetime import datetime, timedelta
+    watermark = (datetime.now() - timedelta(days=keep_days)).isoformat(timespec="seconds")
+    cur = conn.execute("DELETE FROM circle_hit WHERE substr(ts,1,19) < ?", (watermark,))
+    conn.commit()
+    return int(cur.rowcount or 0)

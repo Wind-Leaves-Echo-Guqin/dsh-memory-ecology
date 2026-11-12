@@ -28,6 +28,45 @@
 - **`version` 自检缺席位显式化**（src/memory_ecology/__main__.py `report()`）：
   gui-v3 两处可选位缺席时输出新增 `absent_optional` 列表——"八处口径、实查六处"
   不再是静默降级（ok 判定不变，缺席仍不算 mismatch）。
+- **sa 兼容 role 维（P0/P1，四项 wire 变化；契约钉在 tests/test_sa_contract.py）**：
+  - **`route` 新增 `--role`，命中时输出新增 `role` 键**（src/memory_ecology/cli.py
+    `cmd_route`）：给了 `--role` 时输出为 `{ok,cwd,scope,role}`；**不带 `--role`
+    输出仍是 `{ok,cwd,scope}`**，匹配语义与 3.4.x 逐字节一致（roles 维不感知）。
+    带圈 `roles`（空/缺=全角色开放）的路由在**对该角色开放的圈里**做前缀最长匹配，
+    全不开放回落 global。
+  - **`catalog` 新增 `--role`，顶层新增 `scope` 回显键**（cli.py `cmd_catalog`）：
+    effective scope 与预算同一口径（`--scope or "global"`）；`items[]` 七键
+    （id/kind/scope/line/chars/updated/hits）不动。不带 `--role` 输出不动。
+  - **`circles.json` 圈条目新增 `roles` 字段**（src/memory_ecology/store.py
+    `save_circles`/`validate_circles`/`_role_allows`）：圈声明只对哪些宿主角色
+    开放（非空字符串数组；空/缺=全角色开放）。手改文件允许写 `match.roles`
+    （读侧兜底）；写侧 circles-write 会把它**归位**到顶层 `roles`——不再剥成
+    空（那会无声扩权为全角色开放）；畸形形态（对象等）写侧拒绝、读侧
+    fail-closed。旧配置（无 roles）语义一字不变。
+  - **`l1` 新增 `--role`，注入文本按角色分野**（cli.py `cmd_l1` +
+    retrieve.py `render_l1_injection(role=)`）：Router 用户气候段进前缀、
+    Worker 维持基础段在前的现序；只动 `inject_text` 拼装次序——`memory`/`user`
+    两键归属语义与 `sections[]` 的 `text`/`hash` 载体不动（插件 `{file}:{hash}`
+    增量指纹账依赖它们）。**不带 `--role` 拼装次序与 3.4.x 逐字节一致**。
+  - **受影响调用方对号**：plugin/index.js（首轮 inject_text + L1 指纹增量）、
+    GUI core 客户端、任何直接解析 `route`/`catalog` 输出的消费方——新键未知
+    字段忽略即可；依赖 `route` 输出恰好三键的调用方需适配。
+  - **威胁模型拍板（--role 自声明）**：`--role` 不带凭据，本机任何调用方可
+    自称 Router 读 Router 专属圈——roles 维**不防谎报角色**，防的是配置畸形
+    与意外扩权（写侧校验 + 读侧 fail-closed）。拍板依据：本机单用户前提下，
+    能写 `circles.json` 的调用方本就全权（与 `attachable` 同一信任边界）；
+    跨机/多租户场景需要凭据化角色时另立设计，不在 sa 兼容范围内。
+- **prune 归档失败不再吞掉**（src/memory_ecology/ledger.py `prune_hit`/
+  `prune_circle_hit`）：sqlite3.Error 向上抛——此前失败被记成 0 行（与
+  "无可归档"不可区分），自动调度（`gate all` 的 `_auto_prune`）会把失败
+  误记成"今天已归档"（水位照写、24h 不重试）；现在失败计入 `auto_prune`
+  的 `skipped="error:…"` 且不写水位（下一轮四门即重试）。**受影响：手动
+  `prune` 子命令**——库错误时从 `ok:true, deleted=0` 变为 `ok:false,
+  error:"internal"`（明确失败，不静默）。
+- **`HIT_KEEP_DAYS` 改走 config（死配置修复）**（src/memory_ecology/gates.py
+  `_auto_prune` + cli.py `cmd_prune`）：hit 保留期此前读常量 `config.HIT_KEEP_DAYS`
+  （circle_hit 走 `config.get`）——eco.toml 里配 `HIT_KEEP_DAYS` 不生效；两处
+  统一 `config.get(root, "HIT_KEEP_DAYS", …)`，与 `CIRCLE_HIT_KEEP_DAYS` 同口径。
 
 ## v3.4.2（2026-11-12）—— 运行时性能收口：12 热点基线→复测 + `tools/bench.py` 交付
 

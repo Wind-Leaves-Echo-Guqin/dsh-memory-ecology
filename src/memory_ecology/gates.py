@@ -1221,7 +1221,9 @@ def _auto_prune(root) -> dict:
             return info
         conn = root.connect()
         try:
-            info["hit_rows_deleted"] = ledger.prune_hit(conn, keep_days=config.HIT_KEEP_DAYS)
+            info["hit_rows_deleted"] = ledger.prune_hit(
+                conn, keep_days=int(config.get(root.path, "HIT_KEEP_DAYS",
+                                               config.HIT_KEEP_DAYS)))
             info["circle_hit_rows_deleted"] = ledger.prune_circle_hit(
                 conn, keep_days=int(config.get(root.path, "CIRCLE_HIT_KEEP_DAYS",
                                                config.CIRCLE_HIT_KEEP_DAYS)))

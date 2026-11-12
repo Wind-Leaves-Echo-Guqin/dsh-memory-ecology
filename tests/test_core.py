@@ -634,6 +634,32 @@ class TestGate1(Base):
         self.assertIsNone(out3["auto_prune"])
         self.assertFalse((self.root_path / ".eco" / "prune.watermark").is_file())
 
+    def test_auto_prune_failure_is_not_recorded_as_archived(self):
+        """归档失败 ≠ 已归档：prune 向上抛 sqlite3.Error（不再吞成 0 行），
+        _auto_prune 记 skipped="error:…" 且**不写水位**——下一轮四门即重试，
+        不许把失败记成"今天已归档"后 24h 不重试。
+        （失败注入用 mock：connect() 每次都会 CREATE TABLE IF NOT EXISTS
+        补齐缺表，DROP TABLE 撑不到 prune 执行那一刻。）"""
+        self.init()
+        r = rootmod.Root(self.root_path).open()
+        with mock.patch.object(ledger, "prune_circle_hit",
+                               side_effect=sqlite3.OperationalError("no such table: circle_hit")):
+            out = gates.maintain(r)
+        self.assertTrue(str(out["auto_prune"]["skipped"]).startswith("error"),
+                        out["auto_prune"])
+        self.assertFalse((self.root_path / ".eco" / "prune.watermark").is_file(),
+                         "归档失败却写了水位（失败被记成已归档）")
+
+    def test_prune_raises_on_sqlite_error_instead_of_returning_zero(self):
+        """prune_hit/prune_circle_hit 对 sqlite 错误向上抛——返回 0 是
+        "无可归档"，被失败冒用就区分不出"该重试"与"没得删"。"""
+        conn = sqlite3.connect(":memory:")   # 空库：两表都不存在
+        try:
+            self.assertRaises(sqlite3.OperationalError, ledger.prune_hit, conn, 180)
+            self.assertRaises(sqlite3.OperationalError, ledger.prune_circle_hit, conn, 180)
+        finally:
+            conn.close()
+
     def test_supersede_bi_temporal_two_clocks(self):
         """取代链 bi-temporal：`superseded_at`=记账时间、`invalid_from`=有效时间。
 
@@ -1593,6 +1619,40 @@ class TestCircles(Base):
             {"id": "proj", "match": {"cwd_prefix": ["D:/work/proj"]}}])))
         self.assertEqual(self.cli("route", "--cwd", "D:/work/proj2")["scope"], "global",
                          "前缀匹配没按路径段边界，proj2 被并进 proj 了")
+
+    def test_hand_written_match_roles_survives_circles_write(self):
+        """手改文件把 roles 写在 match（读侧兜底位）→ circles-write 必须**归位**
+        到顶层 roles，不许剥成 roles:[]（那是全角色开放 = 无声扩权）。"""
+        self.init()
+        cfg = {"schema_version": 1, "global_budget_chars": 600,
+               "circles": [{"id": "plan", "display_name": "plan",
+                            "match": {"cwd_prefix": ["D:/work/plan"],
+                                      "roles": ["Router"]},
+                            "budget_chars": 600, "catalog_limit": 20}]}
+        (self.root_path / "circles.json").write_text(json.dumps(cfg), encoding="utf-8")
+        # 读侧兜底先生效：match.roles 对带 --role 的调用起作用
+        self.assertEqual(self.cli("route", "--cwd", "D:/work/plan/x",
+                                  "--role", "Worker")["scope"], "global")
+        out = self.cli("circles-write", "--json", json.dumps(cfg))
+        self.assertTrue(out["ok"], out)
+        saved = json.loads((self.root_path / "circles.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["circles"][0]["roles"], ["Router"],
+                         "match.roles 被 circles-write 剥掉了（无声扩权回全角色开放）")
+
+    def test_malformed_roles_fail_closed(self):
+        """畸形 roles（对象形态，手改文件绕过写侧校验）读侧 fail-closed：
+        带 --role 不许放行；不带 --role 的旧语义不感知 roles 维、不受波及。"""
+        self.init()
+        cfg = {"global_budget_chars": 600,
+               "circles": [{"id": "plan",
+                            "match": {"cwd_prefix": ["D:/work/plan"],
+                                      "roles": {"Router": True}}}]}
+        (self.root_path / "circles.json").write_text(json.dumps(cfg), encoding="utf-8")
+        self.assertEqual(self.cli("route", "--cwd", "D:/work/plan/x",
+                                  "--role", "Router")["scope"], "global",
+                         "畸形 roles 被放行了（fail-open 扩权）")
+        self.assertEqual(self.cli("route", "--cwd", "D:/work/plan/x")["scope"], "plan",
+                         "不带 --role 的语义被畸形 roles 波及了")
 
     def test_invalid_config_is_rejected_whole(self):
         self.init()

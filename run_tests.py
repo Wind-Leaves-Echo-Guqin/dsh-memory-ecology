@@ -5,11 +5,12 @@
   1. core         tests/test_core.py          核心：四门/圈/包/数据安全
   2. plugin       plugin/test_plugin.mjs      插件：目录稳定/fail-open/多圈/渲染一致
   3. compat       tests/test_compat.py        与旧 Hermes 线数据面的兼容/只读挂载
-  4. regress      tests/test_regressions.py   回归（含多生态圈）
-  5. equiv        tests/test_scanner_equivalence.py  版本扫描器 vs re/json 的等价 harness
-  6. concurrency  tests/test_concurrency.py   多进程并发只追加（--fast 跳过）
-  7. stability    tests/test_stability.py     稳定性
-  8. mutation     tests/test_mutation.py      变异测试（证明前几套真的能抓 bug）——默认跑，`--no-mutation` 跳过
+  4. sa-contract  tests/test_sa_contract.py   sa 兼容契约：no-role 基线逐字节重放（必绿）
+  5. regress      tests/test_regressions.py   回归（含多生态圈）
+  6. equiv        tests/test_scanner_equivalence.py  版本扫描器 vs re/json 的等价 harness
+  7. concurrency  tests/test_concurrency.py   多进程并发只追加（--fast 跳过）
+  8. stability    tests/test_stability.py     稳定性
+  9. mutation     tests/test_mutation.py      变异测试（证明前几套真的能抓 bug）——默认跑，`--no-mutation` 跳过
 
 用法：
     python run_tests.py                    # 全量
@@ -63,6 +64,10 @@ GROUPS = [
     ("core", [PY, str(REPO / "tests" / "test_core.py")], REPO, 300, True),
     ("plugin", ["node", str(REPO / "plugin" / "test_plugin.mjs")], REPO / "plugin", 300, True),
     ("compat", [PY, str(REPO / "tests" / "test_compat.py")], REPO, 300, True),
+    # sa 兼容契约（与 C 仓 core/tests/test_sa_contract.py 同源）：no-role 基线
+    # 逐字节重放现在必须全绿 + role 套件按真契约 enforcement（ROLE_PENDING 已翻
+    # False）——「逐字节向后兼容」的受控执行点，任何实现改动后都要过这一关。
+    ("sa-contract", [PY, str(REPO / "tests" / "test_sa_contract.py")], REPO, 300, True),
     ("regress", [PY, str(REPO / "tests" / "test_regressions.py")], REPO, 300, True),
     ("equiv", [PY, str(REPO / "tests" / "test_scanner_equivalence.py")], REPO, 300, True),
     ("concurrency", [PY, str(REPO / "tests" / "test_concurrency.py")], REPO, 300, False),

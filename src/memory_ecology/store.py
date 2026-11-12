@@ -561,11 +561,12 @@ def unconsumed_in_file(f: Path, known: set, body_max: int = BODY_MAX,
     · detail/candidate 里已有的指纹（按 `it["fm"]["fp"]`，而不是重新算正文指纹）
     · 本轮 `merged` 分支命中的候选指纹
     否则相似合并掉的文件会被判成"未消费"，pending 永远不空（实测复现）。
+
+    读失败**向上抛**（strict，与 load_detail/scan_damaged 同口径）：吞成 0 =
+    "读不到 ≡ 全部可归档"——本函数是门① 归档判定的依据，那会把读失败的
+    候选文件静默改名归档、候选无声丢失（损坏必须可见，H2）。
     """
-    try:
-        raw = paths.read_text(f)
-    except OSError:
-        return 0
+    raw = paths.read_text(f, strict=True)
     n, _ = unconsumed_counts(raw, scope_of_file(f, pending_root), known, body_max)
     return n
 
@@ -699,8 +700,12 @@ def save_circles(root: Path, data: dict) -> Path:
                                    str(c.get("display_name") or c.get("id") or ""))[:80],
             "match": {"cwd_prefix": [str(x) for x in (c.get("match", {}) or {}).get("cwd_prefix", [])]},
             # sa 兼容 role 维（P0）：圈声明只对哪些宿主角色开放（Router/Worker/…）。
-            # 空/缺 = 全角色开放——不带 roles 的旧配置语义一字不变（向后兼容硬要求）
-            "roles": [str(x) for x in (c.get("roles") or [])],
+            # 空/缺 = 全角色开放——不带 roles 的旧配置语义一字不变（向后兼容硬要求）。
+            # 读侧 _role_allows 对 roles 缺省时兜底读 match.roles（手改文件通道）——
+            # 写侧必须同口径**归位**，否则手配的 match.roles 会在下一次 circles-write
+            # 被剥成 roles:[]（全角色开放）无声扩权。顶层已声明时以顶层为准（读侧同序）。
+            "roles": [str(x) for x in ((c.get("roles") if c.get("roles") is not None
+                                        else (c.get("match") or {}).get("roles")) or [])],
             "budget_chars": int(c.get("budget_chars") or CIRCLE_DEFAULT_BUDGET),
             "catalog_limit": int(c.get("catalog_limit") or CIRCLE_DEFAULT_LIMIT),
             "readonly": bool(c.get("readonly", False)),
@@ -762,6 +767,11 @@ def validate_circles(data: dict) -> list[str]:
                     if not isinstance(pre, str) or not pre.strip():
                         errs.append("circles[%d] cwd_prefix 含空项" % i)
         roles = c.get("roles")
+        if roles is None:
+            # 与 save_circles 归位 / _role_allows 读侧兜底同口径：match.roles 也
+            # 是合法的声明位，同样要拦畸形形态（否则写侧归位时 dict 会被迭代成
+            # 键列表，静默变成另一种角色集）
+            roles = (c.get("match") or {}).get("roles")
         if roles is not None:
             # sa 兼容 role 维（P0）：要声明就声明对——字符串/数字等模糊形态
             # 会在路由匹配时变成说不清的语义，写侧就拦下
@@ -780,15 +790,24 @@ def validate_circles(data: dict) -> list[str]:
 def _role_allows(c: dict, role: str | None) -> bool:
     """圈对该角色是否开放。role=None（不带 --role 的旧调用方）**不感知**
     roles 维——永远放行，匹配语义与 3.4.x 逐字节一致（向后兼容硬要求）。
-    roles 空/缺 = 全角色开放；手改文件允许把 roles 写在 match 里（读侧兜底）。"""
+    roles 空/缺 = 全角色开放；手改文件允许把 roles 写在 match 里（读侧兜底）。
+    畸形 roles（对象等非数组形态）**fail-closed** 拒绝放行——与 load_circles
+    的 fail-closed 方针一致：说不清的授权语义宁可收窄，不许静默扩权。
+    威胁模型（拍板 2026-11-12）：--role 是**自声明**（无凭据），本机单用户
+    前提下不防"谎报角色"——roles 维防的是配置畸形与意外扩权；能写
+    circles.json 的调用方本就全权（同一信任边界，与 attachable 一致）。"""
     if role is None:
         return True
     roles = c.get("roles")
     if roles is None:
         roles = (c.get("match") or {}).get("roles")
+    if roles is None:
+        return True       # 完全缺省 = 全角色开放（不要与畸形形态混淆）
     if isinstance(roles, str):
         roles = [roles]   # 容错：单个字符串当单元素数组（写侧校验拦得住，读侧别崩）
-    if not isinstance(roles, (list, tuple)) or not roles:
+    if not isinstance(roles, (list, tuple)):
+        return False      # 畸形形态：fail-closed（写侧 validate_circles 已拦，这里兜底）
+    if not roles:
         return True
     return str(role) in [str(x) for x in roles]
 
