@@ -104,6 +104,60 @@ def clean_value(value: str) -> str:
     return s.strip()
 
 
+def _first_nonblank(lines) -> str:
+    """已 splitlines 的行表里第一条非空行（strip 后返回）；全空 → ""。"""
+    for ln in lines:
+        s = ln.strip()
+        if s:
+            return s
+    return ""
+
+
+def _fm_block_probe(lines: list[str]) -> bool:
+    """has_frontmatter_block 的行表版：吃**已 splitlines** 的行表，判
+    "首条非空行以 `---` 开头"。
+
+    行表视为"已剥过一层 BOM 的文本"，这里**再剥一层**（剥的是首行行首的
+    \ufeff）——旧 damage_reason 调 has_frontmatter_block 时后者内部会再剥
+    一次 BOM，实际是双层剥离口径（三 BOM 判正常、双 BOM 判"起始行不是
+    独立分隔符"）。这条怪癖是既有行为，差分模糊钉住了它，性能重写不顺手
+    "修"。has_frontmatter_block 自己（单层剥）不走这里，避免它的独立语义
+    被连带改动。
+    """
+    if lines and lines[0].startswith("\ufeff"):
+        lines = [lines[0][1:]] + lines[1:]
+    return _first_nonblank(lines).startswith("---")
+
+
+def _scan_strict_frontmatter(lines: list[str]) -> tuple[dict | None, int]:
+    """在**已 splitlines(keepends=True)** 的行表上做严格 frontmatter 扫描
+    → (fields, 结束分隔符行下标)；fields 为 None = 无/坏 frontmatter
+    （与 parse_frontmatter_strict 的 (None, 全文) 同口径）。
+
+    单独抽出来是因为 damage_reason 也吃同一份行表（v3.4.2 热点
+    damage_reason_repeated_splitlines）——它不该让对方把全文再 splitlines
+    一遍。keepends 行的行尾 `\\r\\n` 用 strip() 一并去掉即可（原实现的
+    `rstrip("\\r\\n").strip()` 与之逐字符等价：strip 本来就剥 \\r\\n）。
+    """
+    if not lines or lines[0].strip() != "---":
+        return None, -1
+    end_idx = None
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            end_idx = i
+            break
+    if end_idx is None:
+        return None, -1
+    fields: dict = {}
+    for ln in lines[1:end_idx]:
+        s = ln.strip()
+        if not s or s.startswith("#") or ":" not in s:
+            continue
+        key, _, val = s.partition(":")
+        fields[key.strip()] = clean_value(val)
+    return fields, end_idx
+
+
 def parse_frontmatter_strict(text: str) -> tuple[dict | None, str]:
     """严格版：无/坏 frontmatter → (None, 全文)。
 
@@ -112,24 +166,10 @@ def parse_frontmatter_strict(text: str) -> tuple[dict | None, str]:
     if text.startswith("\ufeff"):
         text = text[1:]
     lines = text.splitlines(keepends=True)
-    if not lines or lines[0].rstrip("\r\n").strip() != "---":
+    fields, end_idx = _scan_strict_frontmatter(lines)
+    if fields is None:
         return None, text
-    end_idx = None
-    for i in range(1, len(lines)):
-        if lines[i].rstrip("\r\n").strip() == "---":
-            end_idx = i
-            break
-    if end_idx is None:
-        return None, text
-    fields: dict = {}
-    for ln in lines[1:end_idx]:
-        s = ln.rstrip("\r\n").strip()
-        if not s or s.startswith("#") or ":" not in s:
-            continue
-        key, _, val = s.partition(":")
-        fields[key.strip()] = clean_value(val)
-    body = "".join(lines[end_idx + 1:]).strip()
-    return fields, body
+    return fields, "".join(lines[end_idx + 1:]).strip()
 
 
 def dump_frontmatter(fm: dict, body: str) -> str:
@@ -153,58 +193,109 @@ def has_frontmatter_block(text: str) -> bool:
     """文件是否**看起来想写** frontmatter：首行非空行以 `---` 开头。"""
     if text.startswith("\ufeff"):
         text = text[1:]
-    for line in text.splitlines():
-        if not line.strip():
-            continue
-        return line.strip().startswith("---")
-    return False
+    return _first_nonblank(text.splitlines()).startswith("---")
 
 
 def damage_reason(text: str) -> str:
     """→ "" 表示正常；否则是损坏原因（供 health / quarantine 用）。"""
+    # 整体快路径（v3.4.2 二轮）：全文连 "---" 子串都没有时，任何行 strip 后
+    # 都不可能等于 "---"，首条非空行也不可能以 "---" 开头 → 必然返回 ""。
+    # 一次 C 层子串扫描替掉 splitlines + 行循环（无 frontmatter 的老文件走这里）。
+    if "---" not in text:
+        return ""
     if text.startswith("\ufeff"):
         text = text[1:]
-    if not has_frontmatter_block(text):
+    # v3.4.2 热点 damage_reason_repeated_splitlines：原实现对同一文本最多做
+    # 7 遍全文 splitlines（has_frontmatter_block 1 + 首行提取 1 +
+    # parse_frontmatter_strict 1 + 多块检测 4 键各 1），乘在 load_detail /
+    # scan_damaged 的每个文件上。二轮改为**单遍 fused 扫描**：一行至多 strip
+    # 一次，同时产出首条非空行（起始行判定）、严格 frontmatter 的字段与
+    # 闭合标记（缺结束分隔符）、独立 `---` 行数（多块检测）。判定顺序与
+    # 消息口径与原实现逐条一致（见循环后的一串判定）。
+    lines = text.splitlines()
+    if not lines:
+        return ""
+    it = iter(lines)
+    s0 = next(it).strip()
+    first = s0                 # 首条非空行（strip 后）；空串 = 第 0 行是空白，行内再找
+    opened = s0 == "---"       # 严格版要求**第 0 行**恰好是 `---`（不是首条非空行）
+    closed = False             # opened 且已见到结束分隔符
+    in_block = opened
+    seps = 1 if opened else 0  # 独立成行的 `---` 个数（2 个 = 1 块，≥4 = ≥2 块）
+    fields: dict = {}
+    for ln in it:
+        if in_block:
+            # 块内行：找结束分隔符 / 解析字段（字段口径与 _scan_strict_frontmatter 一致）
+            s = ln.strip()
+            if s == "---":
+                seps += 1
+                in_block = False
+                closed = True
+            elif s and not s.startswith("#") and ":" in s:
+                key, _, val = s.partition(":")
+                fields[key.strip()] = clean_value(val)
+        elif first:
+            # 块外普通行（常见路径的正文行）：只可能贡献多块检测的 `---` 行数。
+            # 先过 C 层子串预过滤再 strip——绝大多数正文行在这里零分配出局。
+            if "---" in ln and ln.strip() == "---":
+                seps += 1
+        else:
+            # 第 0 行是空白：首条非空行还没找到，逐行 strip 找它
+            s = ln.strip()
+            if s:
+                first = s
+                if s == "---":
+                    seps += 1
+    # has_frontmatter_block 的口径（首条非空行以 `---` 开头，含它内层那次
+    # BOM 剥离）。首行带 BOM 的罕见情形（双/三 BOM 文件）才走 _fm_block_probe
+    # 的二次剥层——旧实现对双 BOM 报"起始行不是独立分隔符"、三 BOM 放行，
+    # 这条怪癖是既有行为，差分模糊钉住了它，不顺手"修"。
+    if lines[0].startswith("\ufeff"):
+        if not _fm_block_probe(lines):
+            return ""
+    elif not first.startswith("---"):
         return ""
     # 严格版要求"第一行**恰好是** `---`"，宽松版的 startswith("---") 会把
-    # `----` / `---x` 也吞掉，导致"看起来没坏其实没解析"。
-    first = ""
-    for line in text.splitlines():
-        if line.strip():
-            first = line.rstrip("\r\n").strip()
-            break
+    # `----` / `---x` 也吞掉，导致"看起来没坏其实没解析"。（探测已通过，
+    # 这里不再复查 startswith——双 BOM 文件的 first 是 `\ufeff---`，旧实现
+    # 对它报"起始行不是独立分隔符"而不是当正常文件放行。）
     if first != "---":
         return "frontmatter 起始行不是独立分隔符：%r" % first[:40]
-    fields, _body = parse_frontmatter_strict(text)
-    if fields is None:
+    # opened/closed 合起来等价于旧 parse_frontmatter_strict 返回非 None：
+    # 第 0 行是 `---` 且存在结束分隔符（首条非空行是 `---` 但第 0 行不是的
+    # 情形也在这里按"缺结束分隔符"落网——旧实现同样如此，语料钉住）。
+    if not closed:
         return "frontmatter 缺结束分隔符"
     # v3.4.0（审计 01-P2-9 / REVIEW S4 残留）：H2 修的是块级损坏，值级
     # 损坏（scope 键存在但值为空）仍单向放宽成 global——圈内机密因全角
     # 冒号解析不出 scope 或手工清空值后变成全局可见（实测 R5a）。归属
     # 不可信 = 损坏，fail-closed 隔离（health 可见，不猜圈）。键不存在
     # 仍是合法默认（旧库无 scope 字段 → global）。
-    if fields and "scope" in fields and not str(fields.get("scope") or "").strip():
+    if "scope" in fields and not str(fields.get("scope") or "").strip():
         return "scope 键存在但值为空（圈归属不可信）"
-    if not any(k == "type" for k in fields):
-        # 有块但一个字段都没解析出来（例如全角冒号/缩进错位）→ 不可信
-        if not fields:
-            return "frontmatter 块内无可解析字段"
-    for dup in ("scope", "status", "type", "id"):
-        if sum(1 for ln in text.splitlines()
-               if ln.split(":", 1)[0].strip() == dup and ":" in ln
-               and ln.strip() and not ln.strip().startswith("#")) > 1 \
-                and _count_fm_blocks(text) > 1:
-            return "存在多个 frontmatter 块（%s 出现多值）" % dup
+    if not fields:
+        # 有块但一个字段都没解析出来（例如全角冒号/缩进错位）→ 不可信。
+        # （旧写法外套 `not any(k == "type" for k in fields)`：fields 非空时
+        # 内层永假、纯 genexpr 开销——二轮去除，语义逐条等价。）
+        return "frontmatter 块内无可解析字段"
+    # 多块检测（v3.4.2 热点）：原实现 4 个键各全文 splitlines 一遍、命中多值时
+    # _count_fm_blocks 还要对每个键再扫一遍。走到这里的是"frontmatter 完好"
+    # 的文件，≥2 块是罕见情形——所以 4 键多值计数**推迟到这里**扫第二遍，
+    # 常见路径只付上面的 `---` 预过滤。块数口径不变：正文里任何独立成行的
+    # `---` 都算，2 个分隔符 = 1 块（≥4 行 = ≥2 块）；键序 scope/status/type/id，
+    # 首个"多值且多块"的键胜出，结果与旧实现逐条一致。
+    if seps >= 4:
+        counts = dict.fromkeys(("scope", "status", "type", "id"), 0)
+        for ln in lines:
+            s = ln.strip()
+            if s and s != "---" and not s.startswith("#") and ":" in s:
+                k = s.split(":", 1)[0].strip()
+                if k in counts:
+                    counts[k] += 1
+        for dup in counts:
+            if counts[dup] > 1:
+                return "存在多个 frontmatter 块（%s 出现多值）" % dup
     return ""
-
-
-def _count_fm_blocks(text: str) -> int:
-    """独立成行的 `---` 个数 → 近似 frontmatter 块数（2 个分隔符 = 1 块）。"""
-    n = 0
-    for line in text.splitlines():
-        if line.strip() == "---":
-            n += 1
-    return n // 2
 
 
 # ── L1（§ 分隔）───────────────────────────────────────────────────────
@@ -239,25 +330,43 @@ def serialize_l1(entries, nl: str = "\n") -> str:
 
 # ── L2 detail ────────────────────────────────────────────────────────
 
-def load_detail(detail_dir: Path) -> list[dict]:
+def load_detail(detail_dir: Path, damaged: list[dict] | None = None) -> list[dict]:
     """读 detail 目录 → [{path, name, fm, body}]。空正文跳过（不是错误）。
 
     **损坏的文件不进返回值**（H2）：解析失败时宽松版会给出 `fm={}`，
     而下游把缺失的 `scope` 归一成 `"global"`——损坏于是把"隔离"单向放宽成
     "全局可见"。这里直接把它们排除在目录/检索/门的视野之外，
     只通过 `scan_damaged()` 暴露成可诊断的清单（"不可见但可查"）。
+
+    `damaged` 传列表时**同一遍顺带收集损坏清单**（v3.4.2 热点
+    health_double_read_detail）：health 原来走 root.items() + scan_damaged
+    两次全量重读（GUI 健康面板轮询的就是这条），detail 越大税越重。
+    判定顺序先损坏后正文：损坏不进 items 的口径不变，空正文且损坏的文件
+    则按 scan_damaged 的口径如实进清单（原来 items 侧静默跳过）。
+    读不了（OSError）的文件同口径进 damaged（why="读不了：…"），不中断整遍。
     """
     items = []
     d = Path(detail_dir)
     if not d.is_dir():
         return items
     for f in sorted(d.glob("*.md")):
-        text = paths.read_text(f)
+        try:
+            text = paths.read_text(f, strict=True)
+        except OSError as exc:
+            # 读不了（权限/占用）：与 scan_damaged 同口径记「读不了」并继续
+            # （H2「损坏必须可见」——静默跳过会把可诊断的损坏退化成凭空消失）。
+            if damaged is not None:
+                damaged.append({"id": f.stem, "path": str(f),
+                                "why": "读不了：%s" % str(exc)[:80]})
+            continue
+        why = damage_reason(text)
+        if why:
+            # 已损坏：不参与任何"可见性"计算。修法不是猜它的圈，而是如实报告。
+            if damaged is not None:
+                damaged.append({"id": f.stem, "path": str(f), "why": why})
+            continue
         fm, body = parse_frontmatter(text)
         if not body:
-            continue
-        if damage_reason(text):
-            # 已损坏：不参与任何"可见性"计算。修法不是猜它的圈，而是如实报告。
             continue
         items.append({
             "path": f, "name": f.stem, "fm": fm, "body": body,
@@ -269,14 +378,18 @@ def load_detail(detail_dir: Path) -> list[dict]:
 
 
 def scan_damaged(detail_dir: Path) -> list[dict]:
-    """损坏的 detail 清单（**只诊断，不猜归属**）。"""
+    """损坏的 detail 清单（**只诊断，不猜归属**）。
+
+    一次传递要**同时**拿条目与损坏清单的调用方（health）走
+    `load_detail(dir, damaged)`，别把这一遍再叠上去。
+    """
     out = []
     d = Path(detail_dir)
     if not d.is_dir():
         return out
     for f in sorted(d.glob("*.md")):
         try:
-            text = paths.read_text(f)
+            text = paths.read_text(f, strict=True)   # strict：让下面的 except 真正接得到
         except OSError as exc:
             out.append({"id": f.stem, "path": str(f), "why": "读不了：%s" % str(exc)[:80]})
             continue
@@ -318,7 +431,7 @@ def is_pending_active(name: str) -> bool:
     return name not in PENDING_SKIP_NAMES and not name.endswith(PENDING_SKIP_SUFFIXES)
 
 
-def iter_candidates(pending_dir: Path, scope: str | None = None):
+def iter_candidates(pending_dir: Path, scope: str | None = None, text_cache: dict | None = None):
     """产出候选行 (file, lineno, type, text, scope, session)。
 
     **圈由目录天然表达**：`pending/<scope>/*.md`，顶层文件 = global。
@@ -327,6 +440,12 @@ def iter_candidates(pending_dir: Path, scope: str | None = None):
     `session` 从**文件名**推断（`cand-20261027-<session>.md`）——这是 deposit 的
     命名契约。它是 `session_count` / 交叉印证的唯一来源；拿不到就返回空串
     （匿名投递不算"一次会话"，不能凭空增加 count）。
+
+    `text_cache`（可选 dict）：本生成器每读一个候选文件就把 `(file → 正文)`
+    记进去——调用方（门① 归档段）据此**复用同一遍读**，不再回磁盘重读
+    （v3.4.2 热点 9 收口：在读文件只读一遍）。键是被打开的文件 Path，
+    因此它同时是"本轮真正读过的文件"的准确清单。值 `None` 是**读失败哨兵**
+    （strict 读、OSError 时留痕）——不是正文，归档段不得据此判消费。
     """
     p = Path(pending_dir)
     if not p.is_dir():
@@ -344,7 +463,21 @@ def iter_candidates(pending_dir: Path, scope: str | None = None):
         if scope and sc not in (scope, "global"):
             continue
         sess = session_of_file(f)
-        for i, raw in enumerate(paths.read_text(f).splitlines(), 1):
+        # **读失败不吞**（H2：损坏必须可见）：非 strict 的 read_text 会把
+        # 「读不了」伪装成「空文件」，门① 归档段据此判「无未消费候选」→
+        # mark_consumed 静默改名 .done.md，候选无声丢失且无损坏痕。改 strict
+        # 读：OSError 时在 text_cache 里留 None 哨兵（与"空文件=空串"可区分）
+        # 并跳过本文件——文件留在 pending 原地，本轮不产出候选；门① 看到哨兵
+        # 落损坏账（gates.integrate 的读失败留痕段）。
+        try:
+            raw = paths.read_text(f, strict=True)
+        except OSError:
+            if text_cache is not None:
+                text_cache[f] = None
+            continue
+        if text_cache is not None:
+            text_cache[f] = raw
+        for i, raw in enumerate(raw.splitlines(), 1):
             line = _CHECKBOX_RE.sub("- ", raw)   # 剥上游泄漏的 checkbox 前缀
             m = _CAND_RE.match(line)
             if not m:
@@ -378,7 +511,8 @@ def session_of_file(f: Path) -> str:
 
 def candidate_lines_of_text(text: str) -> list[str]:
     """候选正文行列表（剥 checkbox 前缀后的 group(2)）——`candidate_lines` 的
-    纯文本版：文件已读进内存时（归档判定要区分"读失败"与"没有候选"）用这个。"""
+    纯文本版：文件已读进内存时（门① 归档段复用 iter_candidates 那一遍读）用这个，
+    不再回磁盘。"""
     out = []
     for raw in text.splitlines():
         m = _CAND_RE.match(_CHECKBOX_RE.sub("- ", raw))
@@ -413,6 +547,24 @@ def candidate_fp(scope: str, text: str, body_max: int = BODY_MAX) -> tuple[str, 
     return paths.fingerprint("cand", scope, body), body
 
 
+def unconsumed_counts(raw: str, scope: str, known: set,
+                      body_max: int = BODY_MAX) -> tuple[int, list[str]]:
+    """候选正文（已在内存）→ (未消费行数, 全部候选指纹)。
+
+    门① 归档判定的**单遍**实现：判「消费完没有」与收集 H3 待剔除指纹共用
+    这一遍（v3.4.2 热点 9 收口：在读文件只读一遍）。`unconsumed_in_file`
+    是它的落盘版（tests/tools 校验口径用）。
+    """
+    fps: list[str] = []
+    n = 0
+    for text in candidate_lines_of_text(raw):
+        fp, _ = candidate_fp(scope, text, body_max)
+        fps.append(fp)
+        if fp not in known:
+            n += 1
+    return n, fps
+
+
 def unconsumed_in_file(f: Path, known: set, body_max: int = BODY_MAX,
                        pending_root: Path | None = None) -> int:
     """该候选文件里尚未被整合的条目数（与 integrate 同口径，**含 scope**）。
@@ -423,15 +575,16 @@ def unconsumed_in_file(f: Path, known: set, body_max: int = BODY_MAX,
     否则相似合并掉的文件会被判成"未消费"，pending 永远不空（实测复现）。
 
     读失败**向上抛**（strict，与 load_detail/scan_damaged 同口径）：吞成 0 =
-    "读不到 ≡ 全部可归档"——本函数是门① 归档判定的依据，那会把读失败的
-    候选文件静默改名归档、候选无声丢失（损坏必须可见，H2）。
+    "读不到 ≡ 全部可归档"，会把读失败的候选文件静默改名归档、候选无声丢失
+    （损坏必须可见，H2）。
+
+    门① 的**运行路径**已不走本函数：integrate 用 iter_candidates(text_cache=)
+    的一遍读 + `unconsumed_counts` 在内存里判定（读失败留 None 哨兵、文件留在
+    pending 并落损坏账——见 gates.integrate 的读失败留痕段）。本函数是同一
+    口径的落盘版，现在只剩 tests / tools（口径校验、bench）在调用。
     """
-    scope = scope_of_file(f, pending_root)
-    n = 0
-    for text in candidate_lines_of_text(paths.read_text(f, strict=True)):
-        fp, _ = candidate_fp(scope, text, body_max)
-        if fp not in known:
-            n += 1
+    raw = paths.read_text(f, strict=True)
+    n, _ = unconsumed_counts(raw, scope_of_file(f, pending_root), known, body_max)
     return n
 
 
@@ -715,9 +868,13 @@ def _is_windows() -> bool:
     return os.name == "nt"
 
 
-def circle_budget(root: Path, scope: str) -> tuple[int, int]:
-    """→ (字符预算, 条数上限)。圈自己没配就吃 global_budget_chars + 默认条数。"""
-    data = load_circles(root)
+def circle_budget_from(data: dict, scope: str) -> tuple[int, int]:
+    """circle_budget 的纯算版：吃**已读入**的 load_circles 结果，不重读文件。
+
+    逐圈循环里调 `circle_budget(root, …)` 会把 circles.json 每圈重读一遍
+    （cmd_circles 热点：8 圈 = 17 次 load_circles）；调用方手上已有 cfg 时
+    一律走这里。
+    """
     for c in data.get("circles", []):
         if norm_scope(c.get("id")) == scope:
             return (int(c.get("budget_chars") or data.get("global_budget_chars",
@@ -726,9 +883,19 @@ def circle_budget(root: Path, scope: str) -> tuple[int, int]:
     return int(data.get("global_budget_chars", CIRCLE_DEFAULT_BUDGET)), CIRCLE_DEFAULT_LIMIT
 
 
-def circle_readonly(root: Path, scope: str) -> bool:
-    for c in load_circles(root).get("circles", []):
+def circle_budget(root: Path, scope: str) -> tuple[int, int]:
+    """→ (字符预算, 条数上限)。圈自己没配就吃 global_budget_chars + 默认条数。"""
+    return circle_budget_from(load_circles(root), scope)
+
+
+def circle_readonly_from(data: dict, scope: str) -> bool:
+    """circle_readonly 的纯算版（同 circle_budget_from 的理由）。"""
+    for c in data.get("circles", []):
         if norm_scope(c.get("id")) == scope:
             return bool(c.get("readonly", False))
     return False
+
+
+def circle_readonly(root: Path, scope: str) -> bool:
+    return circle_readonly_from(load_circles(root), scope)
 

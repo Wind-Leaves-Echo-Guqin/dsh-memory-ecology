@@ -33,6 +33,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parent / "src"
@@ -556,6 +557,151 @@ class TestGate1(Base):
         live2 = [p for p in pend.glob("*.md") if store.is_pending_active(p.name)]
         self.assertEqual(live2, [], "第二轮留下了未消费的候选")
         self.assertEqual(self.cli("stats")["detail"], 2)
+
+    def test_gate1_reads_in_scope_files_once(self):
+        """热点 9 收口（2026-11-12）：在读文件**只读一遍**。
+
+        limit 截断后的文件本轮不被读、也不判消费（旧实现会在归档段对全部
+        live 文件各再读一遍，还可能把没上场的全 dup 文件直接归档）；被消费
+        文件的指纹剔除在改名**之前**用缓存正文完成（旧实现在改名后回读原
+        路径，读失败落空，H3 防回退是死代码）。
+        """
+        self.init()
+        for i in range(8):
+            self.deposit("第 %d 条：独一_%d_%s" % (i, i, "x" * (i + 1)), session="s%d" % i)
+        pend = self.root_path / "memories" / "pending"
+        real_read = paths.read_text
+        seen: list[str] = []
+
+        def counting(p, **kw):
+            if str(p).startswith(str(pend)):
+                seen.append(p.name)
+            return real_read(p, **kw)
+
+        with mock.patch.object(paths, "read_text", counting):
+            out = gates.integrate(rootmod.Root(self.root_path).open(),
+                                  archive=True, limit=3)
+        self.assertEqual(out["new"], 3)
+        self.assertEqual(len(out["blocked"]), 1, out["blocked"])
+        self.assertEqual(out["blocked"][0]["reason"], "limit")
+        # 上场文件（limit 截断时多读了 1 个）各读且仅读一遍；没上场的文件一次都没读
+        self.assertEqual(len(seen), len(set(seen)), "有候选文件被读了不止一遍：%s" % seen)
+        self.assertEqual(len(seen), 4, "上场文件数与预期不符：%s" % seen)
+        self.assertEqual(out["consumed_files"], 3)
+        live = [p.name for p in pend.rglob("*.md") if store.is_pending_active(p.name)]
+        self.assertEqual(len(live), 5, "截断后的文件被提前消费了：%s" % live)
+        # 下一轮（默认 limit）把剩下的收干净
+        out2 = self.cli("gate", "1")
+        self.assertEqual(out2["new"], 5)
+        self.assertEqual([p for p in pend.rglob("*.md")
+                          if store.is_pending_active(p.name)], [])
+
+    def test_gate_all_auto_prunes_once_per_day(self):
+        """边界 4 收口（2026-11-12）：`gate all` 收尾自动归档 hit 账本，
+        水位文件 `.eco/prune.watermark` 保证每天至多一次。"""
+        self.init()
+        r = rootmod.Root(self.root_path).open()
+        old = "2026-05-01T00:00:00"   # 距今 >180 天（HIT_KEEP_DAYS）
+
+        def seed_old_hit():
+            conn = r.connect()
+            try:
+                conn.execute("INSERT INTO hit VALUES (?,?,?,?)",
+                             (old, "mem-x", "load", "q"))
+                conn.commit()
+            finally:
+                conn.close()
+
+        seed_old_hit()
+        out = gates.maintain(r)
+        self.assertFalse(out["dry_run"])
+        self.assertEqual(out["auto_prune"]["hit_rows_deleted"], 1, out["auto_prune"])
+        self.assertEqual(out["auto_prune"]["skipped"], "")
+        wm = self.root_path / ".eco" / "prune.watermark"
+        self.assertTrue(wm.is_file(), "自动归档没写水位文件")
+        # 同一天再跑：不再重复归档（只付一次水位读取的成本）
+        seed_old_hit()
+        out2 = gates.maintain(r)
+        self.assertEqual(out2["auto_prune"]["skipped"], "watermark-today")
+        self.assertEqual(out2["auto_prune"]["hit_rows_deleted"], 0)
+        # 手动 prune 不受水位约束（随时可跑）
+        manual = self.cli("prune")
+        self.assertTrue(manual["ok"], manual)
+        self.assertEqual(manual["hit_rows_deleted"], 1, manual)
+        # 干跑不触发归档
+        (self.root_path / ".eco" / "prune.watermark").unlink()
+        out3 = gates.maintain(r, dry_run=True)
+        self.assertIsNone(out3["auto_prune"])
+        self.assertFalse((self.root_path / ".eco" / "prune.watermark").is_file())
+
+    def test_auto_prune_failure_is_not_recorded_as_archived(self):
+        """归档失败 ≠ 已归档：prune 向上抛 sqlite3.Error（不再吞成 0 行），
+        _auto_prune 记 skipped="error:…" 且**不写水位**——下一轮四门即重试，
+        不许把失败记成"今天已归档"后 24h 不重试。
+        （失败注入用 mock：connect() 每次都会 CREATE TABLE IF NOT EXISTS
+        补齐缺表，DROP TABLE 撑不到 prune 执行那一刻。）"""
+        self.init()
+        r = rootmod.Root(self.root_path).open()
+        with mock.patch.object(ledger, "prune_circle_hit",
+                               side_effect=sqlite3.OperationalError("no such table: circle_hit")):
+            out = gates.maintain(r)
+        self.assertTrue(str(out["auto_prune"]["skipped"]).startswith("error"),
+                        out["auto_prune"])
+        self.assertFalse((self.root_path / ".eco" / "prune.watermark").is_file(),
+                         "归档失败却写了水位（失败被记成已归档）")
+
+    def test_prune_raises_on_sqlite_error_instead_of_returning_zero(self):
+        """prune_hit/prune_circle_hit 对 sqlite 错误向上抛——返回 0 是
+        "无可归档"，被失败冒用就区分不出"该重试"与"没得删"。"""
+        conn = sqlite3.connect(":memory:")   # 空库：两表都不存在
+        try:
+            self.assertRaises(sqlite3.OperationalError, ledger.prune_hit, conn, 180)
+            self.assertRaises(sqlite3.OperationalError, ledger.prune_circle_hit, conn, 180)
+        finally:
+            conn.close()
+
+    def test_supersede_bi_temporal_two_clocks(self):
+        """取代链 bi-temporal：`superseded_at`=记账时间、`invalid_from`=有效时间。
+
+        两者可分离（"端口上周就换了，今天才记进记忆"）；缺省 invalid_from =
+        记账当天且账行记 `defaulted`；回滚后双轴都清空。
+        """
+        self.init()
+        self.deposit("旧事实：默认端口是 8080")
+        self.deposit("新事实：默认端口改成 9090", kind="procedural")
+        ids = self.cli("gate", "1")["ids"]
+        r = gates.supersede(rootmod.Root(self.root_path).open(), ids[0], ids[1],
+                            "端口变更", invalid_from="2026-11-01")
+        self.assertTrue(r["ok"], r)
+        old = rootmod.Root(self.root_path).open().item(ids[0])
+        self.assertEqual(old["fm"]["invalid_from"], "2026-11-01")
+        self.assertEqual(old["fm"]["superseded_at"], paths.today())
+        self.assertNotEqual(old["fm"]["invalid_from"], old["fm"]["superseded_at"])
+        # 缺省：发现即失效，账行显式记 defaulted（推断出来的，不是观测到的）
+        self.deposit("旧事实：备份目录在 D 盘")
+        self.deposit("新事实：备份目录迁到 E 盘", kind="procedural")
+        ids2 = self.cli("gate", "1")["ids"]
+        self.assertEqual(len(ids2), 2)
+        old2, new2 = ids2[0], ids2[1]
+        r2 = gates.supersede(rootmod.Root(self.root_path).open(), old2, new2, "")
+        self.assertTrue(r2["ok"], r2)
+        old2_item = rootmod.Root(self.root_path).open().item(old2)
+        self.assertEqual(old2_item["fm"]["invalid_from"],
+                         old2_item["fm"]["superseded_at"])
+        conn = rootmod.Root(self.root_path).open().connect()
+        try:
+            notes = [row[0] for row in conn.execute(
+                "SELECT note FROM gate_log WHERE action='SUPERSEDE'")]
+        finally:
+            conn.close()
+        self.assertTrue(any("defaulted" in n for n in notes), notes)
+        # 回滚：双轴同时清空
+        rr = gates.restore_superseded(rootmod.Root(self.root_path).open(),
+                                      old2_item["name"])
+        self.assertTrue(rr["ok"], rr)
+        back = rootmod.Root(self.root_path).open().item(old2)
+        self.assertEqual(back["fm"]["invalid_from"], "")
+        self.assertEqual(back["fm"]["superseded_at"], "")
 
     def test_supersede_and_restore_roundtrip(self):
         """取代链 + 回滚（C4：反向操作本身也被测）。"""
@@ -1473,6 +1619,40 @@ class TestCircles(Base):
             {"id": "proj", "match": {"cwd_prefix": ["D:/work/proj"]}}])))
         self.assertEqual(self.cli("route", "--cwd", "D:/work/proj2")["scope"], "global",
                          "前缀匹配没按路径段边界，proj2 被并进 proj 了")
+
+    def test_hand_written_match_roles_survives_circles_write(self):
+        """手改文件把 roles 写在 match（读侧兜底位）→ circles-write 必须**归位**
+        到顶层 roles，不许剥成 roles:[]（那是全角色开放 = 无声扩权）。"""
+        self.init()
+        cfg = {"schema_version": 1, "global_budget_chars": 600,
+               "circles": [{"id": "plan", "display_name": "plan",
+                            "match": {"cwd_prefix": ["D:/work/plan"],
+                                      "roles": ["Router"]},
+                            "budget_chars": 600, "catalog_limit": 20}]}
+        (self.root_path / "circles.json").write_text(json.dumps(cfg), encoding="utf-8")
+        # 读侧兜底先生效：match.roles 对带 --role 的调用起作用
+        self.assertEqual(self.cli("route", "--cwd", "D:/work/plan/x",
+                                  "--role", "Worker")["scope"], "global")
+        out = self.cli("circles-write", "--json", json.dumps(cfg))
+        self.assertTrue(out["ok"], out)
+        saved = json.loads((self.root_path / "circles.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["circles"][0]["roles"], ["Router"],
+                         "match.roles 被 circles-write 剥掉了（无声扩权回全角色开放）")
+
+    def test_malformed_roles_fail_closed(self):
+        """畸形 roles（对象形态，手改文件绕过写侧校验）读侧 fail-closed：
+        带 --role 不许放行；不带 --role 的旧语义不感知 roles 维、不受波及。"""
+        self.init()
+        cfg = {"global_budget_chars": 600,
+               "circles": [{"id": "plan",
+                            "match": {"cwd_prefix": ["D:/work/plan"],
+                                      "roles": {"Router": True}}}]}
+        (self.root_path / "circles.json").write_text(json.dumps(cfg), encoding="utf-8")
+        self.assertEqual(self.cli("route", "--cwd", "D:/work/plan/x",
+                                  "--role", "Router")["scope"], "global",
+                         "畸形 roles 被放行了（fail-open 扩权）")
+        self.assertEqual(self.cli("route", "--cwd", "D:/work/plan/x")["scope"], "plan",
+                         "不带 --role 的语义被畸形 roles 波及了")
 
     def test_invalid_config_is_rejected_whole(self):
         self.init()

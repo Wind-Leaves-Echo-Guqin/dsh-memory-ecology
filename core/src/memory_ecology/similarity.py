@@ -28,7 +28,13 @@ _warned: dict[str, bool] = {}
 
 
 def _norm(s: str) -> str:
-    """只留字母数字（去空白/标点/下划线），小写。"""
+    """只留字母数字（去空白/标点/下划线），小写。
+
+    保持逐字符写法不动：`str.lower()` 对词末希腊 Σ 有 final-sigma 特例
+    （整体 lower → ς，逐字符 → σ），整串 lower 再正则删**不是**无条件等价；
+    门① 的热点是"每对重算"，轮内缓存（PairIndex）把 _norm 降到每轮 ~条目数
+    次，这个函数已不在热点上，不值得为它冒口径漂移的险。
+    """
     if not s:
         return ""
     return "".join(ch.lower() for ch in str(s) if ch.isalnum())
@@ -43,18 +49,28 @@ def ngram_counter(s: str, n: int = 2) -> Counter:
     return Counter(s[i:i + n] for i in range(len(s) - n + 1))
 
 
+def _norm2(c: Counter) -> float:
+    """Counter 的 2-范数（cosine 分母因子）。平方和是整数 → sqrt 逐位确定。"""
+    return math.sqrt(sum(v * v for v in c.values()))
+
+
+def _cosine_dot(c1: Counter, c2: Counter, n1: float, n2: float) -> float:
+    """cosine 的核心：共享键点积 / 两侧范数积。供 `cosine` 与 `PairIndex`
+    共用（单源）。点积各项都是 int、和也是 int → 与求和顺序无关，逐位可复现，
+    所以倒排累加（按 gram 归属重排了求和顺序）与逐对现算同值。"""
+    common = c1.keys() & c2.keys()
+    if not common:
+        return 0.0
+    if n1 == 0 or n2 == 0:
+        return 0.0
+    dot = sum(c1[k] * c2[k] for k in common)
+    return dot / (n1 * n2)
+
+
 def cosine(c1: Counter, c2: Counter) -> float:
     if not c1 or not c2:
         return 0.0
-    common = set(c1) & set(c2)
-    if not common:
-        return 0.0
-    dot = sum(c1[k] * c2[k] for k in common)
-    n1 = math.sqrt(sum(v * v for v in c1.values()))
-    n2 = math.sqrt(sum(v * v for v in c2.values()))
-    if n1 == 0 or n2 == 0:
-        return 0.0
-    return dot / (n1 * n2)
+    return _cosine_dot(c1, c2, _norm2(c1), _norm2(c2))
 
 
 # ── 改写归一化（同义词/语序/停用词）──────────────────────────────────
@@ -107,9 +123,9 @@ def canon_tokens(s: str) -> list[str]:
     return [t for t in out if t and t not in _STOP]
 
 
-def paraphrase_ratio(a: str, b: str) -> float:
-    """同义改写相似度；0 = 未达改写判据。保守（避免把"话题相近"当"同一事实"）。"""
-    ta, tb = set(canon_tokens(a)), set(canon_tokens(b))
+def _paraphrase_tokens(ta: frozenset, tb: frozenset) -> float:
+    """改写分核心（只依赖两边 canon token 集合）——`paraphrase_ratio` 与
+    `PairIndex` 共用这一个实现（单源，防止两端口径漂移）。"""
     if len(ta) < 2 or len(tb) < 2:
         return 0.0
     shared = ta & tb
@@ -121,6 +137,11 @@ def paraphrase_ratio(a: str, b: str) -> float:
     if coverage < 0.75 or balance < 0.5:
         return 0.0
     return min(0.99, coverage * (0.85 + 0.15 * balance))
+
+
+def paraphrase_ratio(a: str, b: str) -> float:
+    """同义改写相似度；0 = 未达改写判据。保守（避免把"话题相近"当"同一事实"）。"""
+    return _paraphrase_tokens(set(canon_tokens(a)), set(canon_tokens(b)))
 
 
 # ── 后端选择 ─────────────────────────────────────────────────────────
@@ -158,6 +179,99 @@ def ratio(a: str, b: str) -> float:
 
 def is_same(a: str, b: str, threshold: float = 0.8) -> bool:
     return ratio(a, b) >= threshold
+
+
+# ── 轮内倒排索引（门① 热点路径：候选 × 同圈条目的同源判定）──────────────
+#
+# 旧写法在 gates.integrate 里对每对 (候选, 条目) 现算 ratio——每对都重建两边
+# 的 2-gram Counter 和 canon token 集，O(候选×条目×正文长)。实测 100 候选×
+# 300 条目 ≈4.7s、占一次 reconcile 的 91%；门① 上限 500 候选/轮，足以撞穿
+# 插件 20s reconcile 客户端超时（目录停止更新）。
+#
+# 轮内不变量：条目正文在一次 integrate 里只读不改 → 每条文本的特征
+# （norm / 2-gram Counter / 2-范数 / canon token 集）**只算一次**；候选经
+# 2-gram 倒排表累加点积，只有命中条目才做除法。分数与逐对 ratio() **逐位
+# 相同**：
+#   · 余弦分子是整数点积（Counter 计数全为 int），与求和顺序无关；分母只除一次
+#   · 改写分只依赖两边 token 集合（_paraphrase_tokens 单源）
+#   · 并列口径与旧循环一致：按条目加入序单趟扫描、严格大于才替换（先到先得）
+# 非 ngram 后端（difflib / embedding）没有可复用的中间特征 → 逐对 ratio()，
+# 与旧实现同路径同值。
+
+class _Prepared:
+    """单条文本的轮内特征（正文不变 ⇒ 一次准备、逐对复用）。"""
+    __slots__ = ("text", "norm", "grams", "norm2", "tokens")
+
+    def __init__(self, text: str):
+        self.text = text
+        self.norm = _norm(text)
+        # 传 norm 进 ngram_counter：_norm 幂等，gram 口径仍单源在 ngram_counter
+        self.grams = ngram_counter(self.norm, 2)
+        self.norm2 = _norm2(self.grams)
+        self.tokens = frozenset(canon_tokens(text))
+
+
+class PairIndex:
+    """一次整合（门①）内的相似度索引。
+
+    `add(text)` 收同圈 active 条目正文（顺序 = 调用方条目序，并列裁定用它），
+    `best_match(text) -> (位次, 最高分)` 与「逐对 ratio 取 argmax」等价；
+    索引为空或全 0 分 → (-1, 0.0)。
+    """
+
+    def __init__(self) -> None:
+        self._texts: list[str] = []
+        self._preps: list[_Prepared] = []
+        self._postings: dict[str, list[tuple[int, int]]] = {}
+
+    def add(self, text: str) -> None:
+        i = len(self._preps)
+        self._texts.append(text)
+        p = _Prepared(text)
+        self._preps.append(p)
+        for g, v in p.grams.items():
+            self._postings.setdefault(g, []).append((i, v))
+
+    def best_match(self, text: str) -> tuple[int, float]:
+        if backend() != "ngram":
+            best_i, best_s = -1, 0.0
+            for i, t in enumerate(self._texts):
+                s = ratio(text, t)
+                if s > best_s:
+                    best_i, best_s = i, s
+            return best_i, best_s
+        # ratio 的空串口径在特征之前判定：两边都空=1.0，一边空=0.0
+        if not text:
+            best_i, best_s = -1, 0.0
+            for i, t in enumerate(self._texts):
+                s = 1.0 if not t else 0.0
+                if s > best_s:
+                    best_i, best_s = i, s
+            return best_i, best_s
+        pa = _Prepared(text)
+        acc: dict[int, int] = {}
+        acc_get = acc.get
+        for g, v in pa.grams.items():
+            for i, w in self._postings.get(g, ()):
+                acc[i] = acc_get(i, 0) + v * w
+        best_i, best_s = -1, 0.0
+        toks = pa.tokens
+        tok_ok = len(toks) >= 2
+        # 单趟按加入序扫（并列先到先得）。改写分必须**每对都判**：
+        # 共享 ≥2 个 canon 词的两段正文可以没有任何共享 2-gram（如
+        # "a_ b_" vs "b_ a_"：余弦=0、改写分=0.99），倒排抓不到这类对。
+        for i, pi in enumerate(self._preps):
+            s = 0.0
+            dot = acc_get(i)
+            if dot:
+                s = dot / (pa.norm2 * pi.norm2)
+            if tok_ok:
+                pt = _paraphrase_tokens(toks, pi.tokens)
+                if pt > s:
+                    s = pt
+            if s > best_s:
+                best_i, best_s = i, s
+        return best_i, best_s
 
 
 def _embedding_ratio(a: str, b: str) -> float | None:

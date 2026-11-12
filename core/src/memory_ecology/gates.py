@@ -35,7 +35,7 @@ import json
 import re
 from pathlib import Path
 
-from . import config, ledger, paths, similarity, store
+from . import config, ledger, paths, retrieve, similarity, store
 
 # ── 门① 写入整合 ─────────────────────────────────────────────────────
 
@@ -81,11 +81,39 @@ def integrate(root, archive: bool = True, dry_run: bool = False,
         for (fp,) in conn.execute("SELECT fp FROM candidate"):
             known.add(fp)
 
+        # 轮内相似索引（门① 绝对热点）：条目正文在本轮只读不改 → 每条的
+        # 2-gram/改写特征只准备一次；候选经倒排表累加点积取 argmax，与下面
+        # 旧逐对 `similarity.ratio` **逐位同值**（含并列先到先得；difflib/
+        # embedding 后端在 PairIndex 内部自动退回逐对路径）。旧写法每对都
+        # 重建 Counter 与 canon token 集——100 候选×300 条目 ≈4.7s、占
+        # reconcile 91%，500 候选/轮足以撞穿插件 20s 超时（目录停止更新）。
+        scope_index: dict[str, similarity.PairIndex] = {}
+        scope_items: dict[str, list] = {}
+        for it in items:
+            if it.get("status") != "active":
+                continue
+            sc = it.get("scope") or "global"
+            idx = scope_index.get(sc)
+            if idx is None:
+                idx = scope_index[sc] = similarity.PairIndex()
+                scope_items[sc] = []
+            idx.add(it["body"])
+            scope_items[sc].append(it)
+
         scanned = new = dup = merged = superseded = 0
         ids, blocked, rescoped = [], [], []
         per_file: dict[str, int] = {}
+        # **本轮写缓冲**（v3.4.2 热点 write_atomic_fsync_per_item）：dup/merge
+        # 对同一条目的多次重写、以及"新建后又被 dup 印证"，都在这里按条目名
+        # 合并成最终一次落盘（内存里 fm 本来就链式累加，中间态从不需要可见）；
+        # 统一 flush 点在候选循环之后、mark_consumed 之前——见下方 flush 处注释。
+        deferred: dict[str, tuple[dict, str]] = {}
 
-        for f, lineno, ctype, text, scope, sess in store.iter_candidates(root.pending):
+        # **在读文件只读一遍**（v3.4.2 热点 9 收口）：iter_candidates 本轮读过的
+        # 候选正文都留在 file_text 里，归档段据此复用，不再回磁盘重读。
+        file_text: dict = {}
+        for f, lineno, ctype, text, scope, sess in store.iter_candidates(
+                root.pending, text_cache=file_text):
             if scanned >= limit:
                 blocked.append({"reason": "limit", "at": "%s:%d" % (f.name, lineno)})
                 break
@@ -108,22 +136,20 @@ def integrate(root, archive: bool = True, dry_run: bool = False,
                         fm["session_count"] = str(_bump_sessions(fm, sess or session))
                         fm["last_seen"] = paths.today()
                         fm["last_verified"] = paths.today()
-                        root.write_item(it["name"], fm, it["body"])
+                        deferred[it["name"]] = (fm, it["body"])
                         it["fm"] = fm
                         ledger.gate_log(conn, "REFER", it["name"],
                                         "重复印证 session=%s" % (sess or session or "anon"))
                 continue
 
             # 同源判定**只在同圈内**做：同一个词在两个项目里可能指不同东西（A2A §6-A1 坑）
+            # same 必须逐候选重置（漏了它会让上一候选的命中泄漏到下一候选）
             same, best, best_score = None, None, 0.0
-            for it in items:
-                if (it.get("scope") or "global") != scope:
-                    continue
-                if it.get("status") != "active":
-                    continue
-                s = similarity.ratio(body, it["body"])
-                if s > best_score:
-                    best, best_score = it, s
+            idx = scope_index.get(scope)
+            if idx is not None:
+                pos, s = idx.best_match(body)
+                if pos >= 0:
+                    best, best_score = scope_items[scope][pos], s
             if best is not None and best_score >= merge_th:
                 same = best
 
@@ -145,7 +171,7 @@ def integrate(root, archive: bool = True, dry_run: bool = False,
                     fm["last_seen"] = paths.today()
                     fm["last_verified"] = paths.today()
                     fm["status"] = "active"
-                    root.write_item(same["name"], fm, same["body"])
+                    deferred[same["name"]] = (fm, same["body"])
                     same["fm"] = fm
                     ledger.gate_log(conn, "UPDATE", same["name"],
                                     "同源合并 score=%.3f from=%s session=%s"
@@ -173,9 +199,10 @@ def integrate(root, archive: bool = True, dry_run: bool = False,
                 "sessions": _session_hash("", sess or session),
                 "fp": fp, "source": f.name,
                 "superseded_by": "", "superseded_reason": "", "superseded_at": "",
+                "invalid_from": "",
             }
             if not dry_run:
-                root.write_item(mid_out, meta, body)
+                deferred[mid_out] = (meta, body)
                 conn.execute(
                     "INSERT OR IGNORE INTO candidate VALUES (?,?,?,?,?,?,?)",
                     (fp, mid_out, ctype, final_scope, body, sess or session or f.name, paths.now()))
@@ -194,9 +221,39 @@ def integrate(root, archive: bool = True, dry_run: bool = False,
             per_file[f.relative_to(root.pending).as_posix()] = \
                 per_file.get(f.relative_to(root.pending).as_posix(), 0) + 1
 
+        # **读失败留痕**（H2：损坏必须可见）：iter_candidates 对读不了的候选
+        # 文件不再吞成空串（空串会让归档段判「无未消费候选」→ mark_consumed
+        # 静默改名 .done.md，候选无声丢失），而是留 None 哨兵并把文件留在
+        # pending 原地。这里把哨兵如实落账（与 load_detail/scan_damaged 的
+        # 「读不了」清单同口径）；顺带复检一次区分瞬时/持续——复检成功的文件
+        # 下轮门① 自然重整，持续失败的每轮都留痕，不会被翻篇。
+        damaged: list[dict] = []
+        for p in sorted(file_text):
+            if file_text[p] is not None:
+                continue
+            try:
+                paths.read_text(p, strict=True)
+                why = "读不了：门① 当轮读失败、复检成功（瞬时错误，文件留在 pending 下轮重整）"
+            except OSError as exc:
+                why = "读不了：%s" % str(exc)[:80]
+            damaged.append({"id": p.stem, "path": str(p), "why": why})
+        if damaged and not dry_run:
+            for d in damaged:
+                ledger.event(conn, "gate1.pending-read-failed", d["id"],
+                             "%s %s" % (d["path"], d["why"]))
+
         # 显式取代（外部调用 `supersede` 落账；此处只统计供报告）
         superseded = int(conn.execute(
             "SELECT count(*) FROM gate_log WHERE action='SUPERSEDE'").fetchone()[0] or 0)
+
+        # **写缓冲统一落盘 + fsync 屏障**（v3.4.2 热点）：候选循环里攒的
+        # detail 写在这里一次性写出；sync_writes() 必须在 mark_consumed 改
+        # 候选文件名**之前**——一旦改名，detail 就是唯一副本，落盘顺序不能倒
+        # （语义见 paths.sync_writes）。dry_run 时缓冲为空，两行都是 no-op。
+        for _name, (_fm, _body) in deferred.items():
+            root.write_item(_name, _fm, _body)
+        deferred.clear()
+        paths.sync_writes()
 
         if archive and not dry_run:
             # 只消费"里面的每一条都能在 detail/candidate 里找到指纹"的文件。
@@ -206,9 +263,30 @@ def integrate(root, archive: bool = True, dry_run: bool = False,
                     if "archive" not in p.relative_to(root.pending).parts
                     and "quarantine" not in p.relative_to(root.pending).parts
                     and store.is_pending_active(p.name)]
-            consumable = {p.relative_to(root.pending).as_posix() for p in live
-                          if store.unconsumed_in_file(p, known, body_max,
-                                                      pending_root=root.pending) == 0}
+            # **单遍归档判定**（v3.4.2 热点 9 收口：在读文件只读一遍）：
+            #   · 只看主循环真正读过的文件（file_text 的键）——limit 截断后的文件
+            #     本轮没读过，也不判消费（它们的候选下轮门① 按同样口径处理，
+            #     顺带消掉"未整合先归档"的边界）；不再对 149 个没上场的文件各读一遍；
+            #   · 判「消费完没有」与收集 H3 待剔除指纹共用 file_text 里那遍读 +
+            #     store.unconsumed_counts，不再各自回磁盘；
+            #   · 顺带修 H3 的时序 bug：旧代码在 mark_consumed 改名**之后**才回读
+            #     `pending/<rel>`（此时已是 .done.md，读失败落空）→ known.discard
+            #     全程 no-op，防回退实际没生效；现在指纹在改名前收集，剔除真正发生。
+            #   · 读失败的文件在 file_text 里是 **None 哨兵**（iter_candidates 已
+            #     strict 化）——与 limit 截断的"没读过"一样不判消费：宁可留在
+            #     pending 下轮重整，绝不把读不了的文件当"全部已消费"改名归档
+            #     （损坏留痕见上方 damaged 段）。
+            consumable: set[str] = set()
+            consumed_fps: set[str] = set()
+            for p in live:
+                raw = file_text.get(p)
+                if raw is None:
+                    continue   # 没读过（limit 截断）或读失败哨兵——都不判消费
+                unconsumed, fps = store.unconsumed_counts(
+                    raw, store.scope_of_file(p, root.pending), known, body_max)
+                if unconsumed == 0:
+                    consumable.add(p.relative_to(root.pending).as_posix())
+                    consumed_fps.update(fps)
             n = store.mark_consumed(root.pending, only=consumable) if consumable else 0
             # **H3 防回退**：已消费文件里的候选指纹，不能再留在 `known` 里参与判重。
             # 否则同一句话只要被投递第二次（改标点就够），就会再次以 "dup" 身份
@@ -216,28 +294,35 @@ def integrate(root, archive: bool = True, dry_run: bool = False,
             # （实测 2→3→4→5），而门② 拿 occurrences 当提升判据 → hits=0 也进 L1。
             # 它们既已在 detail 里（走 known 会重复计数），也不该再进本轮统计，
             # 所以直接剔除：等价于"这个文件已经彻底处理完，翻篇"。
-            if consumable:
-                for rel in consumable:
-                    the_file = root.pending / rel
-                    for text in store.candidate_lines(the_file):
-                        fp2, _ = store.candidate_fp(
-                            store.scope_of_file(the_file, root.pending), text, body_max)
-                        known.discard(fp2)
+            known -= consumed_fps
         else:
             n = 0
         if not dry_run:
             conn.commit()
-        return {"ok": True, "scanned": scanned, "new": new, "dups": dup,
-                "merged": merged, "superseded_total": superseded,
-                "consumed_files": n, "ids": ids[:50],
-                "rescoped": rescoped[:50],
-                "blocked": blocked[:10], "dry_run": dry_run}
+        out = {"ok": True, "scanned": scanned, "new": new, "dups": dup,
+               "merged": merged, "superseded_total": superseded,
+               "consumed_files": n, "ids": ids[:50],
+               "rescoped": rescoped[:50],
+               "blocked": blocked[:10], "dry_run": dry_run}
+        if damaged:
+            # **增量字段，仅损坏时出现**：happy path 输出形态逐字节不动
+            # （契约 golden 钉着 gate1），调用方按"未知字段忽略"消化。
+            out["damaged"] = damaged
+        return out
     finally:
         conn.close()
 
 
-def supersede(root, old_id: str, new_id: str, reason: str = "") -> dict:
+def supersede(root, old_id: str, new_id: str, reason: str = "",
+              invalid_from: str = "") -> dict:
     """把 `old_id` 标记为被 `new_id` 取代（**不删文件**，只改 frontmatter + 落账）。
+
+    **bi-temporal（有效/失效双时间轴）**：
+      · `superseded_at` = 记账时间（transaction time）——"我们**何时发现并登记**了取代"；
+      · `invalid_from`  = 有效时间（valid time）——"旧事实**在现实中从何时起**不再成立"。
+    两者可以不同：比如"端口上周就换了，今天才记进记忆"。`invalid_from` 缺省 =
+    记账当天（发现即失效），SUPERSEDE 账行会记 `invalid_from=… defaulted`，让
+    "这条的失效时间是推断的"这件事可溯源，而不是两种语义混在一个字段里。
 
     回滚：`restore_superseded()` 把 fate 改回 retained / status 改回 active。
     """
@@ -250,16 +335,22 @@ def supersede(root, old_id: str, new_id: str, reason: str = "") -> dict:
     new = root.item(new_id)
     if new is None:
         return {"ok": False, "error": "not-found", "id": new_id}
+    at = paths.today()
+    inv = (invalid_from or "").strip() or at
     fm = dict(old["fm"])
     fm.update({"fate": "superseded", "status": "archived",
                "superseded_by": str(new["fm"].get("id") or new["name"]),
                "superseded_reason": (reason or "manual")[:80],
-               "superseded_at": paths.today()})
+               "superseded_at": at,
+               "invalid_from": inv})
     root.write_item(old["name"], fm, old["body"])
     conn = root.connect()
     try:
         ledger.gate_log(conn, "SUPERSEDE", old["name"],
-                        "by=%s reason=%s" % (new["fm"].get("id") or new["name"], reason[:60]))
+                        "by=%s reason=%s invalid_from=%s%s"
+                        % (new["fm"].get("id") or new["name"], reason[:60], inv,
+                           "" if invalid_from else " (defaulted)"))
+        paths.sync_writes()   # detail 重写已攒账：ledger 落库前先落盘
         conn.commit()
     finally:
         conn.close()
@@ -284,11 +375,13 @@ def restore_superseded(root, name: str) -> dict:
                           % (fate or "(空)")}
     fm = dict(it["fm"])
     fm.update({"fate": "retained", "status": "active",
-               "superseded_by": "", "superseded_reason": "", "superseded_at": ""})
+               "superseded_by": "", "superseded_reason": "", "superseded_at": "",
+               "invalid_from": ""})
     root.write_item(it["name"], fm, it["body"])
     conn = root.connect()
     try:
         ledger.gate_log(conn, "RESTORE", it["name"], "回滚取代")
+        paths.sync_writes()   # detail 重写已攒账：ledger 落库前先落盘
         conn.commit()
     finally:
         conn.close()
@@ -310,6 +403,7 @@ def bring_back(root, name: str, reason: str = "") -> dict:
     try:
         ledger.review_log(conn, "bring_back", it["name"],
                           "was=%s reason=%s" % (was, reason[:60]))
+        paths.sync_writes()   # detail 重写已攒账：ledger 落库前先落盘
         conn.commit()
     finally:
         conn.close()
@@ -329,6 +423,7 @@ def quarantine_copy(root, name: str, reason: str) -> dict:
     conn = root.connect()
     try:
         ledger.gate_log(conn, "QUARANTINE", name, reason[:200])
+        paths.sync_writes()   # 隔离副本已攒账：ledger 落库前先落盘
         conn.commit()
     finally:
         conn.close()
@@ -445,6 +540,9 @@ def quota(root, dry_run: bool = False) -> dict:
 
         if not dry_run:
             if promoted or extruded:
+                # 挤出的 detail 副本必须先落盘再动 L1：L1 行一旦写没，detail
+                # 就是唯一副本（屏障语义见 paths.sync_writes）。
+                paths.sync_writes()
                 paths.backup_before_write(
                     root.memory_md, tag="配额前",
                     keep=int(cfg.get("BACKUP_KEEP", config.BACKUP_KEEP)))
@@ -454,6 +552,7 @@ def quota(root, dry_run: bool = False) -> dict:
                                  _line_of(items, p["id"]), "why=%s hits=%d" % (p["why"], p["hits"]))
             for e in extruded:
                 ledger.quota_log(conn, "extrude", e["slug"], e["preview"], e["reason"])
+            paths.sync_writes()   # L1 重写已攒账：ledger 落库前先落盘
             if not promoted and not extruded:
                 ledger.quota_log(conn, "idle", "", "",
                                  "heartbeat 零动作（门在跑） chars=%d/%d" % (after_chars, trigger))
@@ -589,12 +688,8 @@ def _line_of(items, ident: str) -> str:
 
 
 def _hit_stats(conn) -> dict:
-    import sqlite3
-    try:
-        return {r[0]: (int(r[1]), r[2] or "")
-                for r in conn.execute("SELECT id, count(*), max(ts) FROM hit GROUP BY id")}
-    except sqlite3.Error:
-        return {}
+    """与 retrieve.hit_stats 单源（v3.4.2：读 hit_agg 汇总表，别再各写一份全表聚合）。"""
+    return retrieve.hit_stats(conn)
 
 
 def _hit_key(it: dict) -> str:
@@ -691,6 +786,13 @@ def distill(root, dry_run: bool = False, llm=None) -> dict:
         user_chars = store.chars_of(user_entries)
         stats = _hit_stats(conn)
         items = root.items()
+        # 查重/活性索引（性能）：候选文件与 detail 各**只读一遍**。旧实现每个
+        # 强条目都把全部候选重读解析一遍查重（`_candidate_exists`）、每个
+        # observing 候选都把全部 detail 重读一遍查源活性（`_source_still_active`
+        # → root.items()），两层 O(强条目×候选) 的文件 I/O——300 detail + 299
+        # 候选实测一轮 13 万+ 次 read_text、~18s（同规模门②/门④ 各 ~60ms）。
+        cand_idx = _load_candidate_index(root)
+        src_status = _source_status_index(items)
 
         made, promote, rejected, blocked = 0, [], [], []
         if user_chars > user_quota * watermark:
@@ -728,15 +830,14 @@ def distill(root, dry_run: bool = False, llm=None) -> dict:
                                        "trait 归一后为空（正文无词字符）：%r" % trait[:40])
                 blocked.append({"id": it["name"], "why": "empty-trait"})
                 continue
-            if _candidate_exists(root, trait):
+            if _candidate_exists(cand_idx, trait):
                 # **同一事实被更多会话印证 → 提升 corroborate**
                 # 旧实现只写死 `corroborate: "1"`，从来没有任何自增点，于是
                 # "交叉印证可提前晋升"这条旁路实际上只能靠手工改文件触发
                 # （实测：7 个会话重申同一句，corroborate 仍是 1）。
                 if not dry_run:
-                    _corroborate_candidate(root, it, conn, trait)
+                    _corroborate_candidate(root, it, conn, trait, cand_idx)
                 continue
-            root.user_candidates.mkdir(parents=True, exist_ok=True)
             cname = _slug_of(trait) + ".md"
             # **corroborate 的初值 = 实际看到过这条事实的独立会话数**（数 `sessions`
             # 集合，不是 `session_count` 字段）。这是"交叉印证旁路"的数据来源：
@@ -750,12 +851,26 @@ def distill(root, dry_run: bool = False, llm=None) -> dict:
                     "occurrences": str(occ),
                     "corroborate": str(n_seen),
                     "sessions_seen": ",".join(seen)}
-            paths.write_atomic(root.user_candidates / cname,
-                               store.dump_frontmatter(meta, trait))
-            ledger.distill_log(conn, "candidate", it["name"], "trait=%s" % trait[:60])
+            # 索引先登记（dry_run 也登记）：同轮再有同 trait 的强条目要走上面
+            # 的查重/印证分支——与真实跑一遍的可见性口径一致，dry_run 只挡落盘。
+            cand_idx.setdefault(_cand_key(trait),
+                                {"path": root.user_candidates / cname,
+                                 "fm": meta, "body": trait})
+            # **dry_run 不写候选文件**：此处的 write_atomic 曾不受 dry_run 保护，
+            # 一次预演能净增几百个候选文件，下一轮重读面继续变大（性能放大器
+            # 兼语义副作用——预演本该与门① 同契约：什么都不落盘）。
+            if not dry_run:
+                root.user_candidates.mkdir(parents=True, exist_ok=True)
+                paths.write_atomic(root.user_candidates / cname,
+                                   store.dump_frontmatter(meta, trait))
+                ledger.distill_log(conn, "candidate", it["name"],
+                                   "trait=%s" % trait[:60])
             made += 1
 
         # ---- 阶段 2：候选 → USER.md（观察期满 或 交叉印证）----
+        # 阶段 1 新写/印证加码的候选先落盘，再进入改名标记——改名后候选文件
+        # 就是该 trait 的唯一副本（屏障语义见 paths.sync_writes）。
+        paths.sync_writes()
         for cf in sorted(root.user_candidates.glob("*.md")):
             if _is_marked_candidate(cf.name):
                 continue
@@ -764,7 +879,7 @@ def distill(root, dry_run: bool = False, llm=None) -> dict:
                 continue
             age = paths.days_between(fm.get("created") or "") or 0.0
             corr = _int(fm.get("corroborate"))
-            src_ok = _source_still_active(root, fm.get("source") or "")
+            src_ok = _source_still_active(root, fm.get("source") or "", src_status)
             if not src_ok:
                 rejected.append({"cand": cf.name, "why": "source-gone"})
                 ledger.distill_log(conn, "rejected", cf.name, "源条目已降级/被取代")
@@ -816,6 +931,7 @@ def distill(root, dry_run: bool = False, llm=None) -> dict:
         if not dry_run:
             if not made and not promote:
                 ledger.distill_log(conn, "idle", "", "heartbeat 零动作（门在跑）")
+            paths.sync_writes()   # USER.md 重写已攒账：ledger 落库前先落盘
             conn.commit()
         return {"ok": True, "candidates": made,
                 "promoted": len(promote), "promote": promote,
@@ -879,12 +995,43 @@ def _cand_key(trait: str) -> str:
     return paths.norm_key(trait)[:60]
 
 
-def _corroborate_candidate(root, it: dict, conn, trait: str = "") -> int:
+def _fm_observing(fm: dict) -> bool:
+    """候选 frontmatter 是否处于观察态（缺 status 视为 observing——空态放行）。"""
+    return (fm.get("status") or "").strip().lower() in ("observing", "")
+
+
+def _load_candidate_index(root) -> dict:
+    """user_candidates **一次读全** → {_cand_key(正文): {path, fm, body}}。
+
+    这是门③ 查重/印证的唯一读取面（性能：旧实现把它们做成每个强条目重读
+    全部候选的 O(强条目×候选) 文件 I/O）。同键多文件时**优先 observing 状态
+    的文件**，没有才取 glob 序第一个——与旧逐文件扫描的命中语义一致：
+    `_candidate_exists` 任何状态都算"存在"（键在即真），`_corroborate_candidate`
+    只更新 observing 的那个。已标记终态的改名文件（`xxx.promoted.md`）也进
+    索引：改名不改内容，旧扫描同样读它们。
+    """
+    idx: dict[str, dict] = {}
+    d = root.user_candidates
+    if not d.is_dir():
+        return idx
+    for cf in d.glob("*.md"):
+        cfm, cbody = store.parse_frontmatter(paths.read_text(cf))
+        k = _cand_key(cbody)
+        cur = idx.get(k)
+        if cur is None or (_fm_observing(cfm) and not _fm_observing(cur["fm"])):
+            idx[k] = {"path": cf, "fm": cfm, "body": cbody}
+    return idx
+
+
+def _corroborate_candidate(root, it: dict, conn, trait: str = "",
+                           idx: dict | None = None) -> int:
     """把条目**真实见过的会话集合**并入对应的 observing 候选，返回新的 corroborate。
 
     **不能用条目名的哈希冒充会话**：那会凭空多算一个来源，于是"单会话反复重申"
     也会被当成"交叉印证"，直接绕过观察期（实测：单会话候选被提前晋升）。
     正确来源是条目的 `sessions` 字段（由门① 按候选文件名里的真实 session 累加）。
+    `idx` 是 distill 预读的候选索引（`_load_candidate_index`）；不传则现读一遍
+    （单次调用正确，循环里调必须传，否则退回 O(强条目×候选) 重读）。
     """
     fm = it["fm"]
     real = [x for x in str(fm.get("sessions") or "").split(",") if x]
@@ -892,47 +1039,55 @@ def _corroborate_candidate(root, it: dict, conn, trait: str = "") -> int:
         return 0
     # 键必须与写入候选时**同一个来源**（候选正文就是 trait），见 `_cand_key`。
     key = _cand_key(trait) if trait else _cand_key(_trait_of(it["body"], 80))
-    d = root.user_candidates
-    if not d.is_dir():
+    ent = (idx if idx is not None else _load_candidate_index(root)).get(key)
+    if ent is None or not _fm_observing(ent["fm"]):
         return 0
-    for cf in d.glob("*.md"):
-        cfm, cbody = store.parse_frontmatter(paths.read_text(cf))
-        if (cfm.get("status") or "").strip().lower() not in ("observing", ""):
-            continue
-        if _cand_key(cbody) != key:
-            continue
-        seen = set(x for x in str(cfm.get("sessions_seen") or "").split(",") if x)
-        seen |= set(real)
-        cfm["sessions_seen"] = ",".join(sorted(seen))
-        new_c = max(len(seen), _int(cfm.get("corroborate")))
-        cfm["corroborate"] = str(new_c)
-        paths.write_atomic(cf, store.dump_frontmatter(cfm, cbody))
-        return new_c
-    return 0
+    cfm, cbody = ent["fm"], ent["body"]
+    seen = set(x for x in str(cfm.get("sessions_seen") or "").split(",") if x)
+    seen |= set(real)
+    cfm["sessions_seen"] = ",".join(sorted(seen))
+    new_c = max(len(seen), _int(cfm.get("corroborate")))
+    cfm["corroborate"] = str(new_c)
+    paths.write_atomic(ent["path"], store.dump_frontmatter(cfm, cbody))
+    return new_c
 
 
-def _source_still_active(root, source: str) -> bool:
+def _source_status_index(items) -> dict:
+    """detail 条目列表 → {name|id: status}（**先到先得**，等价旧逐条匹配的顺序）。
+
+    候选 fm 的 `source` 两种都可能写（条目名或 fm.id），所以双键都收；
+    列表序在前的先占键——与旧 `_source_still_active` 逐条扫、命中即返回一致。
+    """
+    idx: dict[str, str] = {}
+    for it in items:
+        idx.setdefault(it["name"], it.get("status") or "")
+        sid = it["fm"].get("id")
+        if sid:
+            idx.setdefault(sid, it.get("status") or "")
+    return idx
+
+
+def _source_still_active(root, source: str, status_index: dict | None = None) -> bool:
+    """source 对应的源条目是否仍 active（`status_index` 不传则现读一遍 detail，
+    循环里调必须传——见 `_load_candidate_index` 同因）。"""
     if not source:
         return True
-    for it in root.items():
-        if it["name"] == source or it["fm"].get("id") == source:
-            return it.get("status") == "active"
-    return True   # 源不在了（历史迁移）→ 不因缺证据而否决
+    if status_index is None:
+        status_index = _source_status_index(root.items())
+    st = status_index.get(source)
+    if st is None:
+        return True   # 源不在了（历史迁移）→ 不因缺证据而否决
+    return st == "active"
 
 
-def _candidate_exists(root, trait: str) -> bool:
-    """该 trait 是否已有候选文件（与写入口径同源，见 `_cand_key`）。"""
+def _candidate_exists(cand_idx: dict, trait: str) -> bool:
+    """该 trait 是否已有候选（与写入口径同源，见 `_cand_key`）。
+
+    `cand_idx` 由 `_load_candidate_index` 预建；任何状态（含已标记终态的
+    改名文件）都算"存在"——与旧逐文件扫描一致，只是不再每个强条目重读全目录。
+    """
     key = _cand_key(trait)
-    if not key:
-        return False
-    d = root.user_candidates
-    if not d.is_dir():
-        return False
-    for f in d.glob("*.md"):
-        fm, b = store.parse_frontmatter(paths.read_text(f))
-        if _cand_key(b) == key:
-            return True
-    return False
+    return bool(key) and key in cand_idx
 
 
 def _trait_of(body: str, max_trait: int, llm=None) -> str:
@@ -1064,6 +1219,7 @@ def review(root, dry_run: bool = False) -> dict:
             if not demoted and not archived:
                 ledger.review_log(conn, "verify", "", "全库复核零降级（%d 条未超期）"
                                   % len(kept))
+            paths.sync_writes()   # 本轮 detail 重写已攒账：ledger 落库前先落盘
             conn.commit()
         return {"ok": True, "demoted": demoted, "archived": archived,
                 "refreshed": refreshed[:50], "refreshed_count": len(refreshed),
@@ -1078,18 +1234,63 @@ def review(root, dry_run: bool = False) -> dict:
 
 # ── 一次跑全部门（runMaintenance 的落点）────────────────────────────
 
+def _auto_prune(root) -> dict:
+    """hit/circle_hit 账本与备份的**自动归档调度**（ARCHITECTURE §12 已知边界 4 收口）。
+
+    零 cron 的口径：四门顺跑（插件 turn-stopping 维护链）本来就周期性发生，
+    在它收尾**每天至多一次**顺手归档——水位文件 `.eco/prune.watermark` 记上次
+    自动归档日期，同一天内的后续四门只付一次「读一个小文件」的成本。读写
+    水位或归档本身失败都 fail-open（维护性工作不能反过来挡住四门）。人工
+    `prune` 子命令不走这里（随时可跑、不受水位约束）。
+    """
+    info = {"skipped": "watermark-today", "hit_rows_deleted": 0,
+            "circle_hit_rows_deleted": 0, "backups_archived": 0}
+    try:
+        wm = root.path / ".eco" / "prune.watermark"
+        if wm.is_file() and paths.read_text(wm).strip() == paths.today():
+            return info
+        conn = root.connect()
+        try:
+            info["hit_rows_deleted"] = ledger.prune_hit(
+                conn, keep_days=int(config.get(root.path, "HIT_KEEP_DAYS",
+                                               config.HIT_KEEP_DAYS)))
+            info["circle_hit_rows_deleted"] = ledger.prune_circle_hit(
+                conn, keep_days=int(config.get(root.path, "CIRCLE_HIT_KEEP_DAYS",
+                                               config.CIRCLE_HIT_KEEP_DAYS)))
+            info["backups_archived"] = sum(
+                len(paths.prune_backups(t, config.BACKUP_KEEP))
+                for t in (root.memory_md, root.user_md))
+            ledger.event(conn, "prune", "auto",
+                         "hit=%d circle_hit=%d moved_backups=%d"
+                         % (info["hit_rows_deleted"], info["circle_hit_rows_deleted"],
+                            info["backups_archived"]))
+            conn.commit()
+        finally:
+            conn.close()
+        paths.write_atomic(wm, paths.today() + "\n")
+        info["skipped"] = ""
+        return info
+    except Exception as exc:  # noqa: BLE001 - fail-open：归档失败不挡四门
+        info["skipped"] = "error:%s" % str(exc)[:80]
+        return info
+
+
 def maintain(root, dry_run: bool = False, llm=None, scope_judge=None) -> dict:
     """四门顺跑（每次调用都幂等；没有任何 cron 依赖）。
 
     顺序有讲究：先整合（门①产条目）→ 再巩固（门②挑得出来的）→ 再蒸馏（门③挑稳定的）
     → 最后复核（门④降级用不到的）。反过来会把刚进来的条目当场降级。
+
+    非 dry-run 收尾顺带 `_auto_prune`（每天至多一次，hit/circle_hit 账本与备份
+    归档的自动调度——见该函数 docstring）。
     """
     g1 = integrate(root, archive=True, dry_run=dry_run, scope_judge=scope_judge)
     g2 = quota(root, dry_run=dry_run)
     g3 = distill(root, dry_run=dry_run, llm=llm)
     g4 = review(root, dry_run=dry_run)
     return {"ok": True, "gate1": g1, "gate2": g2, "gate3": g3, "gate4": g4,
-            "dry_run": dry_run}
+            "dry_run": dry_run,
+            "auto_prune": None if dry_run else _auto_prune(root)}
 
 
 # ── L1 消费端对账（v17 对照 · 第 10 步思路：账实核对）──────────────────

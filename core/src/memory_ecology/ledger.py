@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from pathlib import Path
 
@@ -73,6 +74,32 @@ _INDEXES = [
     "CREATE INDEX IF NOT EXISTS ix_event_ts ON event(ts)",
 ]
 
+# hit 汇总表（v3.4.2 · 热点 hit_stats_groupby_growth）：目录排序/检索加权/四门的
+# "使用证据"都要 id→(次数, 最近时间)，旧实现每次读命令对 hit 全表 GROUP BY——
+# hit 180 天才 prune 且无自动调度（无界增长），20 万行实测 585ms/次、每次
+# search/catalog/circles/materialize 都交一遍。汇总表由**触发器**增量维护：
+# 触发器活在库文件里，任何进程（含旧版代码）写 hit 都会同步，读路径从
+# O(hit 行数) 降到 O(条目数)（几百行，<1ms）。口径与
+# `SELECT id, count(*), max(ts) FROM hit GROUP BY id` 严格一致。
+_HIT_AGG_SCHEMA = [
+    """CREATE TABLE IF NOT EXISTS hit_agg(
+        id TEXT PRIMARY KEY, hits INTEGER NOT NULL, max_ts TEXT NOT NULL)""",
+    # 插入：先 UPDATE（行已在 → 计数 +1、max_ts 取水位），再 INSERT OR IGNORE
+    # （行不在 → 落 1）。不用 UPSERT：触发器内的 UPSERT 要 SQLite ≥3.35，老库
+    # 系统 sqlite 可能更老——与 _migrate 的"向前兼容"同一口味。
+    """CREATE TRIGGER IF NOT EXISTS hit_agg_ins AFTER INSERT ON hit BEGIN
+        UPDATE hit_agg SET hits = hits + 1, max_ts = max(max_ts, new.ts)
+          WHERE id = new.id;
+        INSERT OR IGNORE INTO hit_agg(id, hits, max_ts) VALUES (new.id, 1, new.ts);
+    END""",
+    # 删除：计数 -1，归零即删汇总行——hit_agg 严格等于"对活行 GROUP BY"，
+    # 不积死 id。prune_hit 只删最旧行，永远碰不到某 id 的最新行 → max_ts 不陈旧。
+    """CREATE TRIGGER IF NOT EXISTS hit_agg_del AFTER DELETE ON hit BEGIN
+        UPDATE hit_agg SET hits = hits - 1 WHERE id = old.id;
+        DELETE FROM hit_agg WHERE id = old.id AND hits <= 0;
+    END""",
+]
+
 
 def _migrate(conn) -> None:
     """给已有库补列（**向前兼容**：老库不能因为加了一列就打不开）。
@@ -100,6 +127,37 @@ def _migrate(conn) -> None:
                 pass
 
 
+def _ensure_hit_agg(conn) -> None:
+    """建 hit_agg + 触发器 + 一次性回填（幂等；建不成不挡写——读侧退回全表聚合）。
+
+    建表/触发器/回填必须**同事务**：触发器生效到回填完成之间，其它进程写 hit
+    会被回填的 GROUP BY 重复计数（本包就是多进程并发设计——proclock/WAL）。
+    老库第一次走写路径时补建（一次性 O(hit 行数)，正是旧读路径那一次的价钱）。
+    """
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                    "AND name='hit_agg'").fetchone():
+        return
+    own = not conn.in_transaction
+    try:
+        if own:
+            conn.execute("BEGIN IMMEDIATE")
+        for stmt in _HIT_AGG_SCHEMA:
+            conn.execute(stmt)
+        conn.execute("INSERT INTO hit_agg(id, hits, max_ts) "
+                     "SELECT id, count(*), max(ts) FROM hit GROUP BY id")
+        if own:
+            conn.commit()
+    except sqlite3.Error:
+        if own:
+            if conn.in_transaction:
+                conn.rollback()
+        else:
+            # 不在自己开的事务里就不能吞：半建的表/触发器还挂在调用方的事务里，
+            # 吞掉等于让调用方把半成品 commit 进去。当前唯一调用点 open_rw
+            # 调本函数时不在事务内（own=True），这条是为潜伏形态上锁。
+            raise
+
+
 def open_rw(db: Path) -> sqlite3.Connection:
     """**唯一写入口**。建表 + 索引幂等 + 向前迁移。"""
     conn = paths.connect(db)
@@ -108,6 +166,7 @@ def open_rw(db: Path) -> sqlite3.Connection:
     for stmt in _INDEXES:
         conn.execute(stmt)
     _migrate(conn)
+    _ensure_hit_agg(conn)
     conn.commit()
     return conn
 
@@ -124,16 +183,88 @@ def open_ro(db: Path):
     return conn
 
 
+# 写行计划缓存（v3.4.2 热点 ledger_log_pragma_per_row）。旧实现每插一行先
+# PRAGMA table_info 查列名——门① 每候选 1-2 行 gate_log、门④ 每条目一行，
+# 500 候选一轮 ≈500+ 次 PRAGMA。schema 只在 open_rw 的建表/_migrate 时变，
+# 而那都在本连接首次写行之前，所以同一连接内列名不变，按连接查一次即够；
+# 二轮把剩下的每行纯 Python 开销也收掉——行键过滤（列表推导）与 INSERT 串
+# 现拼（两次 join + 一次 %）都只取决于 (连接, 表, 行键集)，而真实调用方
+# （gate_log/quota_log/…/cli 落账）的行键集是常量，于是连 SQL 带取值器一起
+# 按行键元组缓存，每行只剩两次 dict 查 + 一次 C 层 itemgetter 取值 + execute。
+# 实测（1e3 行/批取中位，本机）：0.0109（逐行 PRAGMA）→ 0.0046（仅列名缓存）
+# → 0.0037 ms/行；同口径结构下界 = 预拼 SQL 裸 execute 0.0013 + bench 行构造
+# 0.0017 ≈ 0.003 ms/行，已贴近。
+# 键必须是连接而不是表名：同进程会同时开多个库（生产根/沙盒/测试），同名表
+# 的 schema 可以不同（老库 _migrate 前的形态）。sqlite3.Connection 是 C 类型：
+# 不能挂属性、也不支持弱引用（实测），所以用 id(conn) 作键、值里**强引用连接**
+# 把 id 钉住——对象活着 id 就不会复用，杜绝旧连接的缓存串到新连接上。
+# 上限 64 设防长驻进程无界增长；超限整体清空（下次 miss 多查一次 PRAGMA，
+# 只慢不对）。线程安全同 paths._TS_MEMO 口径：GIL 下 dict 读写原子，最坏是
+# 重复算一次；cursor 按连接缓存一个由 log 独占（Connection.execute 每次现建
+# Cursor 对象，复用省掉这笔；log 只写不取，与调用方的读游标互不干扰）。
+# 「同一连接不存在并发写线程」这条不变式**两层钉死**：①设计层——单写入方
+# （__init__.py 不变量 2：一个根同时只有一个写者，进程内写路径都在同一线程
+# 顺序调 log）；②机制层——sqlite3.connect 默认 check_same_thread=True，跨线程
+# 用连接直接 ProgrammingError（paths.connect 未放宽此项），进程间并发由
+# WAL/busy_timeout/proclock 承担。若未来要在多线程共享同一连接，必须先把
+# 本缓存的独占 cursor 改成线程局部并重审这条注释，不得静默依赖。
+_LOG_PLAN: dict = {}
+_LOG_PLAN_LIMIT = 64
+
+# log/PRAGMA 的表名以 %s 拼进 SQL（ledger.py 写行与列名探测两处）——**白名单
+# 口径**：只放行本包写路径实际使用的形态（小写蛇形标识符）。表名只来自本模块
+# 与调用方的字面量，这道闸把拼接注入面钉死；校验只在 (连接,表) 缓存 miss 时
+# 做一次，热路径零成本。
+_TABLE_NAME_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
+
+
 def log(conn, table: str, row: dict) -> None:
-    """按表名写一行（列名即 dict 键）。缺列用空串补齐——**永不因为字段演进丢行**。"""
-    cols = [r[1] for r in conn.execute("PRAGMA table_info(%s)" % table)]
-    keys = [k for k in cols if k in row]
-    if not keys:
-        keys = cols[:1]
-        row = {keys[0]: ""}
-    sql = "INSERT INTO %s(%s) VALUES (%s)" % (
-        table, ",".join(keys), ",".join("?" * len(keys)))
-    conn.execute(sql, [row[k] for k in keys])
+    """按表名写一行（列名即 dict 键）。缺列用空串补齐——**永不因为字段演进丢行**。
+
+    列名/INSERT 串/取值器走连接级缓存（见 _LOG_PLAN 注，v3.4.2 热点
+    ledger_log_pragma_per_row）：schema 只会在 open_rw 的建表/_migrate 时变，
+    而那都在本连接首次写行之前，缓存不会陈旧（跨进程补列只影响别的进程的
+    连接，本进程的行键本就不含新列）。
+    """
+    entry = _LOG_PLAN.get(id(conn))
+    if entry is None or entry[0] is not conn:
+        if len(_LOG_PLAN) >= _LOG_PLAN_LIMIT:
+            _LOG_PLAN.clear()
+        entry = _LOG_PLAN[id(conn)] = (conn, conn.cursor(), {})
+    tables = entry[2]
+    tp = tables.get(table)
+    if tp is None:
+        if not _TABLE_NAME_RE.match(table):
+            raise ValueError("ledger.log: 表名 %r 不在 ^[a-z_][a-z0-9_]*$ 白名单口径内"
+                             "（表名以 %%s 拼进 SQL，只放行小写蛇形字面量）" % (table,))
+        # PRAGMA 一次/连接/表；空列（表不存在）不入缓存——表随后被建出来时，
+        # 下次照常查得到列名（round-1 行为检查 5 钉住这条）。
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(%s)" % table)]
+        tp = (cols, {})
+        if cols:
+            tables[table] = tp
+    cols, plans = tp
+    kt = tuple(row)
+    plan = plans.get(kt)
+    if plan is None:
+        known = tuple(k for k in kt if k in cols)
+        if not known:
+            # 缺列用空串补齐（契约原文）；表不存在时 cols 为空 → 下一行
+            # known[0] 处 IndexError，与逐行 PRAGMA 版同一位置同一异常。
+            kt = known = tuple(cols[:1])
+            row = {known[0]: ""}
+        sql = "INSERT INTO %s(%s) VALUES (%s)" % (
+            table, ",".join(known), ",".join("?" * len(known)))
+        plan = (sql, None, known)
+        if len(known) > 1:
+            # 惰性 import（仓库惯例，见 paths.fingerprint）：itemgetter 只在
+            # 建计划时用一次；多列时 C 层一次取整行值，快过逐键列表推导。
+            from operator import itemgetter
+            plan = (sql, itemgetter(*known), known)
+        plans[kt] = plan
+    sql, getter, known = plan
+    entry[1].execute(sql, getter(row) if getter is not None
+                     else [row[k] for k in known])
 
 
 def gate_log(conn, action: str, target: str, note: str = "") -> None:
@@ -307,6 +438,10 @@ def inject_summary(conn, limit_days: float = 14.0) -> dict:
     两个反馈量的定义（写死在代码里，避免各处口径漂移）：
       - `dead_rate`  = 注入过的 id 里，之后从未被 `hit` 或 `load` 命中的比例
       - `reload_rate`= 注入过的 id 里，之后**又被 load/search 拉回**的比例
+    两个比例的**分母只统计最近 limit_days 天的注入**（ts 水位；与输出里
+    `window_days` 一致）——inject_event 只增不删，ids 全表逐行 split 会随
+    账本无界爬升（GUI 健康面板轮询的就是这条，v3.4.2 热点
+    health_double_read_detail）。limit_days 传 0/None 关水位（全量口径）。
     """
     out = {"sources": [], "total_events": 0, "dead_rate": None, "reload_rate": None,
            "window_days": limit_days, "recent": []}
@@ -328,12 +463,29 @@ def inject_summary(conn, limit_days: float = 14.0) -> dict:
         out["total_events"] += int(r[1] or 0)
     ids, hits = set(), set()
     try:
-        for (blob,) in conn.execute("SELECT ids FROM inject_event WHERE ids IS NOT NULL"):
+        # ts 是本地 ISO 秒级串（paths.now 口径），字典序即时间序；水位在
+        # Python 侧算好再下发——sqlite 的 datetime('now') 是 UTC，与本地时
+        # 间戳错一个时区。
+        if limit_days:
+            from datetime import datetime, timedelta
+            watermark = (datetime.now() - timedelta(days=limit_days)).isoformat(
+                timespec="seconds")
+            cur = conn.execute("SELECT ids FROM inject_event "
+                               "WHERE ids IS NOT NULL AND ts >= ?", (watermark,))
+        else:
+            cur = conn.execute("SELECT ids FROM inject_event WHERE ids IS NOT NULL")
+        for (blob,) in cur:
             for i in str(blob or "").split(","):
                 i = i.strip()
                 if i:
                     ids.add(i)
-        for (i,) in conn.execute("SELECT DISTINCT id FROM hit"):
+        # hit 侧读汇总表 hit_agg（触发器维护，口径与回退同 retrieve.hit_stats）：
+        # DISTINCT 全表扫随 hit 行数爬升（180 天无 prune），汇总表只有条目数行。
+        try:
+            hit_rows = conn.execute("SELECT id FROM hit_agg")
+        except sqlite3.Error:
+            hit_rows = conn.execute("SELECT DISTINCT id FROM hit")
+        for (i,) in hit_rows:
             hits.add(i)
     except sqlite3.Error:
         pass
@@ -386,8 +538,8 @@ def prune_hit(conn, keep_days: int = 180) -> int:
 
     **这不是"物理删除记忆"**（红线 1 只禁删记忆条目）；hit 是遥测，无界增长会让
     目录排序查询变慢（旧项目已知边界 7）。返回删除行数，调用方必须记账。
-    sqlite3.Error **向上抛、不吞**：吞掉会让失败被记成 0 行（与"无可归档"不可
-    区分），调用方（自动调度水位）会把失败误记成"今天已归档"。
+    sqlite3.Error **向上抛、不吞**：吞掉会让 `_auto_prune` 把失败记成"今天已
+    归档"（水位照写、24h 不重试），且失败与 0 行不可区分。
 
     窗口口径与 inject_summary 一致：ts 是本地 ISO 秒级串（paths.now 口径），
     字典序即时间序；水位在 **Python 侧本地时间**算好再下发——sqlite 的

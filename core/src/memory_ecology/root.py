@@ -12,7 +12,7 @@ import json
 import re
 from pathlib import Path
 
-from . import ledger, paths, store
+from . import paths, store
 
 SCHEMA_VERSION = 1
 
@@ -68,6 +68,9 @@ class Root:
         }
         paths.write_atomic(self.meta_path,
                            json.dumps(self.meta, ensure_ascii=False, indent=2))
+        # root.json 是自证的根基（init 幂等 = root_id 不漂）：立即落盘，
+        # 不进合批窗口（屏障语义见 paths.sync_writes）。
+        paths.sync_writes()
 
     def readonly_payload(self) -> dict:
         return {"ok": False, "readonly": True, "reason": self.reason,
@@ -115,10 +118,14 @@ class Root:
         return self.memories / "USER.md"
 
     # ---- 便捷 ----
+    # ledger 惰性 import（v3.4.2 热点 cli_startup_import_chain）：账本模块拖着
+    # sqlite3（import ~6ms），version/l1/charter/route 等不碰库的快路径不付这笔。
     def connect(self):
+        from . import ledger
         return ledger.open_rw(self.db)
 
     def connect_ro(self):
+        from . import ledger
         return ledger.open_ro(self.db)
 
     def items(self) -> list[dict]:
@@ -193,6 +200,7 @@ def init_root(path: Path | str) -> Root:
     conn = root.connect()
     try:
         if fresh:
+            from . import ledger
             ledger.event(conn, "init", str(root.path), "root_id=%s" % root.meta.get("root_id"))
             conn.commit()
     finally:

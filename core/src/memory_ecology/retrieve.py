@@ -89,10 +89,22 @@ def search(items: list[dict], query: str, limit: int = SEARCH_DEFAULT,
 
 
 def hit_stats(conn) -> dict:
-    """id → (命中次数, 最近命中时间)。目录排序与淘汰判据的原料。"""
+    """id → (命中次数, 最近命中时间)。目录排序与淘汰判据的原料。
+
+    v3.4.2（热点 hit_stats_groupby_growth）：改读触发器维护的汇总表 `hit_agg`
+    （建表/回填在 ledger._ensure_hit_agg）——hit 无界增长时旧的全表 GROUP BY
+    随行数爬升（20 万行实测 585ms/次），汇总表只有"条目数"行（几百，<1ms）。
+    表还没建（老库没走过任何写路径）或读不了 → 退回全表聚合，口径一字不差，
+    只是慢。
+    """
     if conn is None:
         return {}
     import sqlite3
+    try:
+        return {r[0]: (int(r[1]), r[2] or "")
+                for r in conn.execute("SELECT id, hits, max_ts FROM hit_agg")}
+    except sqlite3.Error:
+        pass
     try:
         return {r[0]: (int(r[1]), r[2] or "")
                 for r in conn.execute("SELECT id, count(*), max(ts) FROM hit GROUP BY id")}

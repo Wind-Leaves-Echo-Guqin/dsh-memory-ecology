@@ -69,9 +69,11 @@ L0  数据根（一个目录）       候选 + detail + 账本 + 物化视图
   `session_count` 取 max、`last_verified` 刷新），**不产生第 2 条**。
 - **类型归一**：`fact→semantic`、`decision→procedural`、`error→lesson`…（别名只做单向归一，
   避免以后挂载旧库时每条都退化成同一类）。未知类型落 `semantic`，**不丢条目、不造新词**。
-- **取代链**：`supersede(old, new, reason)` 只改 frontmatter（`fate=superseded`、
-  `status=archived`、`superseded_by/reason/at`），**文件原地保留**。`restore_superseded()`
-  是它的逆操作，且逆操作本身被测（C4）。
+- **取代链**：`supersede(old, new, reason, invalid_from="")` 只改 frontmatter
+  （`fate=superseded`、`status=archived`、`superseded_by/reason/at` + `invalid_from`），
+  **文件原地保留**。bi-temporal 双时间轴：`superseded_at` 是记账时间（何时发现并登记），
+  `invalid_from` 是有效时间（旧事实在现实中何时失效；缺省=记账当天，账行记
+  `defaulted` 可溯源）。`restore_superseded()` 是它的逆操作，且逆操作本身被测（C4）。
 
 ### 3.2 门② 配额巩固 `gates.quota()`
 
@@ -297,7 +299,8 @@ L1 视图由核心计算：**提升 L2→L1** 与 **超限挤出 L1→L2**。
    接口（`similarity._embedding_ratio`），默认关闭，缺依赖自动回退 ngram。
 2. **目录排序只看命中次数与新旧**，不看语义相关性。新任务若与历史无关，应主动 `memory_search`。
 3. **本次会话新增的条目要到下次会话才进目录**（装配在 10ms 内完成，数据要等 reconcile + materialize）。
-4. **`hit` 表会增长**：有 `prune_hit()`（默认保留 180 天）+ `prune` 子命令，但没有自动定时调用——
-   由维护脚本/人决定。
+4. **`hit` 表会增长**：有 `prune_hit()`（默认保留 180 天）+ `prune` 子命令；自动调度靠
+   `gate all` 收尾的 `_auto_prune()`（每天至多一次，水位文件 `.eco/prune.watermark`，
+   2026-11-12 收口）——两次归档之间仍会增长，人工 `prune` 随时可跑。
 5. **`distill` 的 USER 替换只按相似度判定，"语义是否矛盾"仍靠人**（没有 LLM 终审）。
 6. **门④ 的"使用"信号来自 `hit` 表**，只覆盖通过插件的检索/加载；其它宿主的读取不记账。

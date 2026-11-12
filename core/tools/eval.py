@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""eval —— 统一评测 runner（蓝图 ㊴：in-repo 可复现评测 harness · M0-G1-1）。
+
+套件与数据集全部注册在仓库根 ``evals/`` 包里——本文件只是薄壳：定名单、种沙盒、
+跑 warm/cold 双档、产出 receipts。套件数据、prompt/解析器版本、答题模型锚点
+的**唯一事实源**都在 ``evals/__init__.py``，这里不持有第二份口径（同 measure.py
+薄壳的立场：两处写同一口径必然漂移）。
+
+两档：
+  python tools/eval.py --suite smoke          # 固定子集档（具名套件，可多值逗号分隔）
+  python tools/eval.py --suite all            # 全集档（所有具名套件任务的并集）
+未注册的套件名一律拒绝（exit 2），不猜、不静默跳过——receipts 的 suite 字段
+必须能与 evals.SUITES 对上账。
+
+receipts（默认写 evals/receipts/，--out 可改）固定含：
+  commit sha（+ 脏区标记）/ 平台与硬件 / dataset sha256 与版本 / 答题模型 id /
+  prompt 版本 / 解析器版本 / warm+cold 双跑结果。必填字段契约的**单源**是
+  evals/schema.json（校验走 evals.receipts.validate_receipts）——不过契约的
+  回执不许落地，绝不静默发布坏回执。蓝图 ㊴ 上限表的全字段。
+
+红线（同 bench.py，机制保证不靠自觉）：
+  1. 进程启动即摘掉 MEMORY_ECOLOGY_ROOT / MEMORY_ECOLOGY_CONFIG /
+     MEMORY_ECOLOGY_SIM_BACKEND；
+  2. 默认临时沙盒根 + DSH_HOME 指进临时目录（--root 指定种子沙盒根时例外）；
+  3. 沙盒数据由本进程从冻结数据集种入，正常退出与 atexit 双保险清理。
+
+M0 口径注记：答题模型锚点是**合成替身**（脚本判定的检索基线，非 LLM），
+receipts 如实带 placeholder 标——接真模型后只改 evals.ANSWER_MODEL 一处。
+"""
+from __future__ import annotations
+
+import argparse
+import atexit
+import contextlib
+import io
+import json
+import os
+import platform
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+sys.path.insert(0, str(REPO / "src"))
+sys.path.insert(0, str(REPO))
+
+import evals  # noqa: E402
+from evals import receipts as receipts_contract  # noqa: E402  (契约单源在 evals/schema.json)
+from memory_ecology import paths, store  # noqa: E402
+from memory_ecology.cli import main as cli_main  # noqa: E402
+from memory_ecology import retrieve  # noqa: E402
+
+_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
+                  "MEMORY_ECOLOGY_SIM_BACKEND")
+
+RUN_BASE: Path | None = None
+
+
+def _setup_run_base() -> None:
+    """进程级红线：摘宿主根指针 + 临时 RUN_BASE（同 bench.py _setup_run_base）。"""
+    global RUN_BASE
+    for key in _ENV_ROOT_KEYS:
+        os.environ.pop(key, None)
+    RUN_BASE = Path(tempfile.mkdtemp(prefix="eco-eval-run-"))
+    os.environ["DSH_HOME"] = str(RUN_BASE)
+
+
+def _cleanup_run_base() -> None:
+    if RUN_BASE is not None and RUN_BASE.exists():
+        shutil.rmtree(RUN_BASE, ignore_errors=True)
+
+
+# ── 沙盒与种数据 ──────────────────────────────────────────────────────
+
+def init_root(root: Path) -> None:
+    """自证建根（幂等；同 tests/test_core.py 的 cli_main 模式，进程内跑）。"""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+        code = cli_main(["--root", str(root), "init"])
+    if code != 0:
+        raise RuntimeError("eco init 失败 (exit=%s): %s" % (code, root))
+
+
+def seed_entries(root: Path) -> None:
+    """冻结数据集 → detail 文件（生产形态 frontmatter，含 fp；backdate 过门③ 判 strong）。"""
+    detail_dir = root / "memories" / "detail"
+    created = (time.time() - 30 * 86400)
+    for e in evals.entries_for_tasks([]):
+        fm = {
+            "id": e["id"], "type": e.get("type", "semantic"),
+            "status": "active", "fate": "retained", "scope": "global",
+            "created": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(created)),
+            "first_seen": time.strftime("%Y-%m-%d", time.gmtime(created)),
+            "last_seen": time.strftime("%Y-%m-%d", time.gmtime(created)),
+            "last_verified": time.strftime("%Y-%m-%d", time.gmtime(created)),
+            "occurrences": "1", "session_count": "1", "sessions": "",
+            "fp": store.candidate_fp("global", e["body"])[0],
+            "source": "eval-seed", "superseded_by": "",
+            "superseded_reason": "", "superseded_at": "",
+        }
+        paths.write_atomic(detail_dir / (e["id"] + ".md"),
+                           store.dump_frontmatter(fm, e["body"]))
+
+
+# ── 跑法（prompt/1 与 parser/1 的口径实现，版本锚点在 evals）─────────
+
+def _run_pass(items: list[dict], tasks: list[dict]) -> list[dict]:
+    """一遍任务：提问→检索（prompt/1 口径）→判定（parser/1 口径）。
+
+    返回逐任务记录：hit@1 / hit@K / 期望条目的名次（1-based，未进窗口为 null）+ 单题毫秒。
+    """
+    out = []
+    for t in tasks:
+        t0 = time.perf_counter()
+        results = retrieve.search(items, t["query"],
+                                  limit=max(evals.HIT_K, retrieve.SEARCH_DEFAULT))
+        ms = (time.perf_counter() - t0) * 1000.0
+        ids = [r["id"] for r in results]
+        rank = ids.index(t["expect"]) + 1 if t["expect"] in ids else None
+        out.append({
+            "task": t["id"], "query": t["query"], "expect": t["expect"],
+            "hit1": rank == 1, "hitk": rank is not None and rank <= evals.HIT_K,
+            "rank": rank, "ms": round(ms, 3),
+        })
+    return out
+
+
+def _pass_summary(rows: list[dict]) -> dict:
+    n = len(rows)
+    hit1 = sum(1 for r in rows if r["hit1"])
+    hitk = sum(1 for r in rows if r["hitk"])
+    return {
+        "queries": n,
+        "hit@1": round(hit1 / n, 4) if n else None,
+        "hit@%d" % evals.HIT_K: round(hitk / n, 4) if n else None,
+        "ms_median": round(statistics.median(r["ms"] for r in rows), 3) if n else None,
+    }
+
+
+# ── receipts 字段（契约单源 = evals/schema.json；本文件只装配）────────
+
+def _commit() -> dict:
+    """仓库 commit（sha + 脏区标记）。git 不可得时如实记 null 不编，why 随行带回。
+
+    commit 是 schema.json 必填字段——sha 为 null 的 receipts 过不了
+    validate_receipts。所以 main 在**跑题之前**先探测一次（fail-fast，不让
+    10 题白跑后才报「缺必填字段 commit」），sha 为 null 直接 exit 1。
+    """
+    try:
+        sha = subprocess.run(
+            ["git", "-C", str(REPO), "rev-parse", "HEAD"],
+            capture_output=True, text=True, check=True, timeout=30).stdout.strip()
+        dirty = bool(subprocess.run(
+            ["git", "-C", str(REPO), "status", "--porcelain"],
+            capture_output=True, text=True, check=True, timeout=30).stdout.strip())
+        return {"sha": sha, "dirty": dirty}
+    except Exception as exc:  # noqa: BLE001 - why 带回给 fail-fast 报真实原因
+        return {"sha": None, "dirty": None, "why": str(exc)[:120]}
+
+
+def _platform() -> dict:
+    return {
+        "system": platform.system(), "release": platform.release(),
+        "version": platform.version(), "machine": platform.machine(),
+        "processor": platform.processor(), "cpu_count": os.cpu_count(),
+        "python": sys.version.split()[0],
+    }
+
+
+# ── CLI ───────────────────────────────────────────────────────────────
+
+def parse_suites(raw: str) -> tuple[list[str], list[str], str]:
+    """--suite 值 → (套件名, 任务名单, 档位)。名单校验不过抛 ValueError。
+
+    规则：逗号分隔多值；每个名字必须在 evals.SUITES 里；``all`` 是全集档，
+    只能单独出现（它本身就是全部，不与具名套件组队）。
+    """
+    names = [s.strip() for s in raw.split(",") if s.strip()]
+    if not names:
+        raise ValueError("--suite 为空；可用：%s, all" % ", ".join(sorted(evals.SUITES)))
+    if "all" in names:
+        if len(names) > 1:
+            raise ValueError("all 是全集档，只能单独出现；具名套件：%s"
+                             % ", ".join(sorted(evals.SUITES)))
+        return ["all"], evals.all_task_ids(), "all"
+    unknown = [s for s in names if s not in evals.SUITES]
+    if unknown:
+        raise ValueError("未注册的套件：%s；可用：%s, all"
+                         % (", ".join(unknown), ", ".join(sorted(evals.SUITES))))
+    seen, task_ids = set(), []
+    for s in names:
+        for tid in evals.SUITES[s]:
+            if tid not in seen:
+                seen.add(tid)
+                task_ids.append(tid)
+    return names, task_ids, "fixed-subset"
+
+
+def build_receipts(suites: list[str], task_ids: list[str], tier: str,
+                   cold: list[dict], warm: list[dict], sandbox: Path,
+                   model_id: str, model_placeholder: bool) -> dict:
+    """装配一份 receipts record——字段契约单源是 ``evals/schema.json``（M0-G1-2 落的
+    ``evals.receipts.validate_receipts`` 负责校验），这里只装配：必填 12 字段 +
+    本 runner 的扩展字段（platform / warm-cold 逐题记录 / prompt 解析器版本）。"""
+    commit = _commit()
+    plat = _platform()
+    cold_sum, warm_sum = _pass_summary(cold), _pass_summary(warm)
+    return {
+        # ── 契约必填 12 字段 ──
+        "schema_version": receipts_contract.load_schema()["schema_version"],
+        "suite": ",".join(suites),
+        "dataset": "smoke-synth",
+        "dataset_version": evals.DATASET_VERSION,
+        "dataset_sha256": evals.dataset_sha256(),
+        "commit": commit["sha"],
+        "hardware": "%s-%s %s cpu=%s" % (plat["system"], plat["release"],
+                                         plat["machine"], plat["cpu_count"]),
+        "mode": "fts",
+        "answering_model": model_id,
+        "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "metrics": {
+            "cold_hit@1": cold_sum["hit@1"], "cold_hit@%d" % evals.HIT_K: cold_sum["hit@%d" % evals.HIT_K],
+            "warm_hit@1": warm_sum["hit@1"], "warm_hit@%d" % evals.HIT_K: warm_sum["hit@%d" % evals.HIT_K],
+            "cold_ms_median": cold_sum["ms_median"],
+            "warm_ms_median": warm_sum["ms_median"],
+        },
+        "caliber_notes":
+            "M0 合成替身口径：冻结合成数据集（dataset_placeholder=true）+ 脚本判定的"
+            "检索基线（非 LLM，answering_model_placeholder=%s）；词面检索 fts 档；"
+            "tier=%s（%d 题）；消融阶梯与真模型接入待 M0 后续批次"
+            % (model_placeholder, tier, len(task_ids)),
+        # ── 扩展字段（契约只校验必填，不封顶）──
+        "prompt_version": evals.PROMPT_VERSION,
+        "parser_version": evals.PARSER_VERSION,
+        "dataset_placeholder": True,
+        "answering_model_placeholder": model_placeholder,
+        "commit_dirty": commit["dirty"],
+        "platform": plat,
+        "runs": {"cold": cold_sum, "warm": warm_sum},
+        "tasks": {"cold": cold, "warm": warm},
+        "sandbox_root": str(sandbox),
+    }
+
+
+def main() -> int:
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001 - pythonw 下 stdout 为 None
+            pass
+    ap = argparse.ArgumentParser(description="记忆生态 · 统一评测 runner（蓝图 ㊴）")
+    ap.add_argument("--suite", required=True,
+                    help="套件名单，逗号分隔（具名=固定子集档）；all=全集档。"
+                         "可用：%s" % ", ".join(sorted(evals.SUITES)) + ", all")
+    ap.add_argument("--root", default=None,
+                    help="种子沙盒数据根（默认临时沙盒，跑完即清）。含 .eco/root.json"
+                         " 的既有根一律拒绝——防止合成条目混进真实记忆（除非显式给"
+                         " --allow-existing-root）")
+    ap.add_argument("--allow-existing-root", action="store_true",
+                    help="确认旗标：--root 指向既有 .eco 根时放行（后果自负）")
+    ap.add_argument("--model", default=None,
+                    help="答题模型 id 标识（仅记入 receipts；本 runner 全程脚本判定、"
+                         "不调用任何模型，故 placeholder 标不因旗标在场而翻转）")
+    ap.add_argument("--out", default=None, help="receipts 输出路径（默认 evals/receipts/）")
+    ap.add_argument("--keep", action="store_true",
+                    help="调试：保留沙盒目录并打印路径（同 bench.py --keep）")
+    ap.add_argument("--json", action="store_true", help="receipts 同时打到 stdout")
+    a = ap.parse_args()
+
+    _setup_run_base()
+    atexit.register(_cleanup_run_base)
+    try:
+        suites, task_ids, tier = parse_suites(a.suite)
+    except ValueError as exc:
+        print("❌ %s" % exc, file=sys.stderr)
+        return 2
+
+    # commit 是 schema 必填——git 探测前移到跑题之前 fail-fast（_commit 的 why
+    # 如实带回真实原因），不让 N 题白跑后才被契约校验拦成「缺必填字段 commit」。
+    probe = _commit()
+    if probe["sha"] is None:
+        print("❌ git 不可得，receipts 必填字段 commit 无法填：%s"
+              % probe.get("why", ""), file=sys.stderr)
+        return 1
+
+    tasks = [evals.task_by_id(tid) for tid in task_ids]
+    sandbox_temp = a.root is None
+    if a.root:
+        sandbox = Path(a.root).expanduser().resolve()
+        if (sandbox / ".eco" / "root.json").is_file() and not a.allow_existing_root:
+            # 护栏（bench.py 刻意不提供 --root，同款立场）：既有根里可能是真实
+            # 记忆，合成条目混进去无确认、不清理——复用既有评测根必须显式确认。
+            print("❌ --root 指向既有 .eco 根（找到 .eco/root.json）：%s\n"
+                  "   拒绝把合成条目混进既有记忆；确要复用请显式加 "
+                  "--allow-existing-root" % sandbox, file=sys.stderr)
+            return 2
+        # 指定的种子沙盒根不归本进程清；RUN_BASE（DSH_HOME 指针）照常清理
+    else:
+        sandbox = Path(tempfile.mkdtemp(prefix="eco-eval-root-", dir=RUN_BASE))
+        if not a.keep:
+            atexit.register(lambda: shutil.rmtree(sandbox, ignore_errors=True))
+    init_root(sandbox)
+    seed_entries(sandbox)
+    items = store.load_detail(sandbox / "memories" / "detail")
+
+    # cold：落盘后首查（零预热）；warm：先整遍预热丢弃，再计时整遍
+    cold = _run_pass(items, tasks)
+    _run_pass(items, tasks)  # 预热（不计）
+    warm = _run_pass(items, tasks)
+
+    # placeholder 挂实际执行路径（不再仅凭 --model 旗标在场翻标）：_run_pass
+    # 只走 retrieve.search 脚本判定，零模型调用——实际答题者恒为锚点替身，
+    # placeholder 恒真。--model 只改 receipts 的标识 id；旧口径
+    # `a.model is None` 下传任意字符串（gpt-4o）即虚报「真模型答题」，堵死。
+    # 接真模型执行路径时这里与 evals.ANSWER_MODEL 一起改（单一事实源）。
+    receipts = build_receipts(suites, task_ids, tier, cold, warm, sandbox,
+                              model_id=a.model or evals.ANSWER_MODEL,
+                              model_placeholder=True)
+
+    # 契约自证：不过 validate_receipts 的 receipts 不许落地（不许静默发布坏回执）
+    errors = receipts_contract.validate_receipts(receipts)
+    if errors:
+        print("❌ receipts 违反契约（evals/schema.json）：", file=sys.stderr)
+        for e in errors:
+            print("  - %s" % e, file=sys.stderr)
+        return 1
+
+    out = Path(a.out) if a.out else REPO / "evals" / "receipts" / (
+        "receipts-%s-%s.json" % ("-".join(suites), paths.stamp_ms().replace(":", "")))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    paths.write_atomic(out, json.dumps(receipts, ensure_ascii=False, indent=2))
+
+    print("套件 %s（%s）：%d 题" % (",".join(suites), tier, len(task_ids)))
+    print("  cold  hit@1=%s hit@%d=%s" % (receipts["runs"]["cold"]["hit@1"],
+                                          evals.HIT_K,
+                                          receipts["runs"]["cold"]["hit@%d" % evals.HIT_K]))
+    print("  warm  hit@1=%s hit@%d=%s" % (receipts["runs"]["warm"]["hit@1"],
+                                          evals.HIT_K,
+                                          receipts["runs"]["warm"]["hit@%d" % evals.HIT_K]))
+    print("  receipts → %s" % out)
+    if a.keep:
+        # 对齐 bench.py --keep：temp 沙盒建在 RUN_BASE 内，_cleanup_run_base 会
+        # 连它一起 rmtree——必须 unregister 整个清理，并打印保留路径（不然
+        # --keep 是静默空操作，与帮助文案矛盾）。
+        if sandbox_temp:
+            atexit.unregister(_cleanup_run_base)
+        print("沙盒保留在：%s" % sandbox, file=sys.stderr)
+    if a.json:
+        print(json.dumps(receipts, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

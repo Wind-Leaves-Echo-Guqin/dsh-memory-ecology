@@ -557,6 +557,56 @@ class TestH2DamageIsolation(Base):
         self.assertEqual(h["status"], "warn")
 
 
+class TestReadFailedCandidateNotArchived(Base):
+    """**H2 补口（评审三轮残余）**：iter_candidates 曾经非 strict 读——读失败
+    被吞成空串进 text_cache，门① 归档段据空串判「无未消费候选」→
+    mark_consumed 把读不了的候选文件**静默改名归档**，候选无声丢失且无损坏痕
+    （strict 化只落在测试专用的 unconsumed_in_file 上，生产链路依旧吞）。
+    改后：strict 接进门① 实际链路——读失败的文件留在 pending、gate1 结果带
+    damaged、账本留 event，恢复后下轮正常重整。"""
+
+    CAND = "- [semantic] 读失败回归：这条不能被静默归档\n"
+
+    def test_read_failed_pending_stays_and_is_reported(self):
+        self.init()
+        pend = self.root_path / "memories" / "pending"
+        (pend / "proj-x").mkdir(parents=True)
+        f = pend / "proj-x" / "cand-20261112-s9.md"
+        f.write_text(self.CAND, encoding="utf-8")
+        # 制造读失败：把候选文件换成同名目录（open 读目录 → OSError）。
+        f.unlink()
+        f.mkdir()
+        out = self.cli("gate", "1")
+        self.assertEqual(out["new"], 0, "读失败被当成空文件处理：%s" % out)
+        self.assertEqual(out["consumed_files"], 0, "读失败的候选文件被归档了：%s" % out)
+        self.assertTrue(out.get("damaged"), "gate1 结果没有损坏留痕：%s" % out)
+        self.assertEqual(out["damaged"][0]["id"], f.stem)
+        self.assertTrue(f.exists(), "读失败的候选文件离开了 pending")
+        conn = rootmod.Root(self.root_path).connect()
+        try:
+            ev = ledger.last_event(conn, "gate1.pending-read-failed")
+        finally:
+            conn.close()
+        self.assertIsNotNone(ev, "读失败没落 event 账")
+        self.assertIn(f.stem, (ev.get("target") or "") + (ev.get("detail") or ""))
+
+    def test_recovers_next_round_after_read_failure(self):
+        self.init()
+        pend = self.root_path / "memories" / "pending"
+        (pend / "proj-x").mkdir(parents=True)
+        f = pend / "proj-x" / "cand-20261112-s9.md"
+        f.write_text(self.CAND, encoding="utf-8")
+        f.unlink()
+        f.mkdir()
+        self.cli("gate", "1")
+        # 修复（目录换回真文件）后下一轮门① 正常整合——候选没有丢
+        f.rmdir()
+        f.write_text(self.CAND, encoding="utf-8")
+        out2 = self.cli("gate", "1")
+        self.assertEqual(out2["new"], 1, "读失败恢复后候选没能重新整合：%s" % out2)
+        self.assertEqual(out2["consumed_files"], 1)
+
+
 class TestH3MergedConsumesCandidate(Base):
     """**H3**：`merged` 分支不消费候选 → 不新增任何候选、连跑 reconcile
     也能让 `occurrences` 无限增长（实测 2→3→4→5），

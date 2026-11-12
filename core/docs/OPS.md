@@ -12,7 +12,9 @@
 dsh plugin --profile <你的profile> add link:D:/work/dsh-memory-ecology/plugin
 
 # ② 看（人类观测舱，只绑本机回环）
-python integrations/gui/eco_gui.py --eco-root <根>   # 在 companion 仓库里
+# GUI 真源：companion 仓库（C:/Users/qy160/dsh-memory-ecology）的 integrations/gui-v3，
+# 服务由同目录 integrations/gui/eco_gui.py 提供（8788，默认入口即 gui-v3）
+cd C:/Users/qy160/dsh-memory-ecology; python integrations/gui/eco_gui.py --eco-root <根>
 
 # ③ 自检（改完代码/怀疑不对时）
 cd D:/work/dsh-memory-ecology; python run_tests.py
@@ -169,11 +171,11 @@ python -m memory_ecology --root <R> pack list|install|enable|disable|uninstall|m
 ```powershell
 cd D:/work/dsh-memory-ecology
 
-python run_tests.py                 # 全量（核心 + 插件 + GUI + 变异）
+python run_tests.py                 # 全量（core/plugin/compat/regress/equiv/concurrency/stability/mutation）
 python tests/test_core.py           # 核心
-python tests/test_gui.py            # GUI（起真实服务，端口随机，不占 8788）
 python tests/test_mutation.py       # 变异测试：证明测试真的能抓 bug
 cd plugin; node test_plugin.mjs     # 插件
+# GUI 测试在 companion 仓库（integrations/gui-v3 随那边自己的测试跑），本仓库无 gui/ 目录
 ```
 
 **验收判据（v3.2.0）**：

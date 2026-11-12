@@ -19,6 +19,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -64,6 +65,13 @@ def seed(root: rootmod.Root, n: int, scope: str = "global", kind: str = "semanti
             % (kind, i, "细节" * 12))
 
 
+# 物化 JSON 带**秒级** generated_at（paths.now()，诊断字段，全仓无人读）——
+# 三次物化只要跨了秒边界它必变，S2a 的「逐字节相同」就会假红（v3.4.2 满载
+# 复测实测踩到：h1≠h2==h3，逐字节 diff 只有这一个字段）。把值的字节摘出
+# 指纹（键本身仍在），其余内容照旧严格入指纹。
+_GEN_AT_RE = re.compile(rb'"generated_at":\s*"[^"]*"')
+
+
 def digest_tree(p: Path, skip: tuple[str, ...] = (".db-wal", ".db-shm", ".db")) -> str:
     h = hashlib.sha1()
     for f in sorted(p.rglob("*")):
@@ -73,9 +81,12 @@ def digest_tree(p: Path, skip: tuple[str, ...] = (".db-wal", ".db-shm", ".db")) 
             continue
         h.update(f.name.encode("utf-8", "replace"))
         try:
-            h.update(f.read_bytes())
+            data = f.read_bytes()
         except OSError:
-            pass
+            continue
+        if f.suffix == ".json":
+            data = _GEN_AT_RE.sub(b'"generated_at":"<ts>"', data)
+        h.update(data)
     return h.hexdigest()
 
 

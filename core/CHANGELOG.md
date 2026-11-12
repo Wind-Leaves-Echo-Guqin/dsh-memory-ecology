@@ -1,9 +1,126 @@
 # 变更记录
 
 版本号唯一权威来源：`src/memory_ecology/__init__.py: __version__`。
-一致性由 `python -m memory_ecology version` 校验（四处：核心 / pyproject / plugin/package.json / 本文件）。
+一致性由 `python -m memory_ecology version` 校验（八处：核心 / pyproject / plugin/package.json / VERSION.md 首条 / CHANGELOG 首条 / run_tests 横幅 / gui-v3 的 package.json 与 index.html 标题；gui-v3 两处为可选位，文件存在才查）。
 
 ---
+
+## 未发布（v3.4.3 进行中；发版时并入对应 `## vX.Y.Z` 小节）
+
+> 本节登记工作区已落库、随下一版发布的**输出语义变化**——受影响调用方逐条对号。
+
+- **`gate all` 新增自动 prune 调度**（src/memory_ecology/gates.py `_auto_prune`）：
+  四门顺跑收尾**每天至多一次**归档 `hit` / `circle_hit` 账本与备份（水位文件
+  `.eco/prune.watermark`，ARCHITECTURE §12 已知边界 4 收口）。**受影响：`gate all`
+  输出新增 `auto_prune` 字段**（dry-run 为 null；其余调用方未知字段自动忽略）。
+- **门① 归档段不再读 limit 截断后的文件**（src/memory_ecology/gates.py 归档段 +
+  store.py `iter_candidates(text_cache=)` / `unconsumed_counts()`）：在读文件只读
+  一遍。**受影响：积压超过门① limit（500 行）时的 `consumed_files` 数字**——
+  旧实现会把"没上场但全是已见指纹"的文件直接归档（未走 dup 印证），现在留到
+  下轮按同一口径处理；积压在限内的行为不变。顺带修正：已消费指纹的剔除
+  （H3）从"改名后回读原路径（读失败落空）"改为改名前用缓存正文完成。
+- **取代链补 bi-temporal 双时间轴**（src/memory_ecology/gates.py `supersede`）：
+  detail frontmatter 新增 `invalid_from`（有效时间：旧事实在现实中何时失效），
+  与 `superseded_at`（记账时间）分离；`supersede()` 新增可选参数 `invalid_from`，
+  缺省=记账当天且 SUPERSEDE 账行记 `(defaulted)`；`restore_superseded()` 双轴
+  同时清空。**受影响：读 detail 全字段的调用方**（新键为空串=未取代，旧条目
+  无此键按缺省处理）。
+- **`version` 自检缺席位显式化**（src/memory_ecology/__main__.py `report()`）：
+  gui-v3 两处可选位缺席时输出新增 `absent_optional` 列表——"八处口径、实查六处"
+  不再是静默降级（ok 判定不变，缺席仍不算 mismatch）。
+- **sa 兼容 role 维（P0/P1，四项 wire 变化；契约钉在 tests/test_sa_contract.py）**：
+  - **`route` 新增 `--role`，命中时输出新增 `role` 键**（src/memory_ecology/cli.py
+    `cmd_route`）：给了 `--role` 时输出为 `{ok,cwd,scope,role}`；**不带 `--role`
+    输出仍是 `{ok,cwd,scope}`**，匹配语义与 3.4.x 逐字节一致（roles 维不感知）。
+    带圈 `roles`（空/缺=全角色开放）的路由在**对该角色开放的圈里**做前缀最长匹配，
+    全不开放回落 global。
+  - **`catalog` 新增 `--role`，顶层新增 `scope` 回显键**（cli.py `cmd_catalog`）：
+    effective scope 与预算同一口径（`--scope or "global"`）；`items[]` 七键
+    （id/kind/scope/line/chars/updated/hits）不动。不带 `--role` 输出不动。
+  - **`circles.json` 圈条目新增 `roles` 字段**（src/memory_ecology/store.py
+    `save_circles`/`validate_circles`/`_role_allows`）：圈声明只对哪些宿主角色
+    开放（非空字符串数组；空/缺=全角色开放）。手改文件允许写 `match.roles`
+    （读侧兜底）；写侧 circles-write 会把它**归位**到顶层 `roles`——不再剥成
+    空（那会无声扩权为全角色开放）；畸形形态（对象等）写侧拒绝、读侧
+    fail-closed。旧配置（无 roles）语义一字不变。
+  - **`l1` 新增 `--role`，注入文本按角色分野**（cli.py `cmd_l1` +
+    retrieve.py `render_l1_injection(role=)`）：Router 用户气候段进前缀、
+    Worker 维持基础段在前的现序；只动 `inject_text` 拼装次序——`memory`/`user`
+    两键归属语义与 `sections[]` 的 `text`/`hash` 载体不动（插件 `{file}:{hash}`
+    增量指纹账依赖它们）。**不带 `--role` 拼装次序与 3.4.x 逐字节一致**。
+  - **受影响调用方对号**：plugin/index.js（首轮 inject_text + L1 指纹增量）、
+    GUI core 客户端、任何直接解析 `route`/`catalog` 输出的消费方——新键未知
+    字段忽略即可；依赖 `route` 输出恰好三键的调用方需适配。
+  - **威胁模型拍板（--role 自声明）**：`--role` 不带凭据，本机任何调用方可
+    自称 Router 读 Router 专属圈——roles 维**不防谎报角色**，防的是配置畸形
+    与意外扩权（写侧校验 + 读侧 fail-closed）。拍板依据：本机单用户前提下，
+    能写 `circles.json` 的调用方本就全权（与 `attachable` 同一信任边界）；
+    跨机/多租户场景需要凭据化角色时另立设计，不在 sa 兼容范围内。
+- **prune 归档失败不再吞掉**（src/memory_ecology/ledger.py `prune_hit`/
+  `prune_circle_hit`）：sqlite3.Error 向上抛——此前失败被记成 0 行（与
+  "无可归档"不可区分），自动调度（`gate all` 的 `_auto_prune`）会把失败
+  误记成"今天已归档"（水位照写、24h 不重试）；现在失败计入 `auto_prune`
+  的 `skipped="error:…"` 且不写水位（下一轮四门即重试）。**受影响：手动
+  `prune` 子命令**——库错误时从 `ok:true, deleted=0` 变为 `ok:false,
+  error:"internal"`（明确失败，不静默）。
+- **`HIT_KEEP_DAYS` 改走 config（死配置修复）**（src/memory_ecology/gates.py
+  `_auto_prune` + cli.py `cmd_prune`）：hit 保留期此前读常量 `config.HIT_KEEP_DAYS`
+  （circle_hit 走 `config.get`）——eco.toml 里配 `HIT_KEEP_DAYS` 不生效；两处
+  统一 `config.get(root, "HIT_KEEP_DAYS", …)`，与 `CIRCLE_HIT_KEEP_DAYS` 同口径。
+- **prune 归档窗口改本地水位**（src/memory_ecology/ledger.py `prune_hit`/
+  `prune_circle_hit`）：归档窗口此前用 sqlite `julianday('now')`（UTC）对
+  `paths.now()` 写入的**本地** ISO 时间戳——错一个时区，归档窗口随时区漂移。
+  改为 Python 侧 `datetime.now()` 算好本地水位再下发（字符串比较，字典序即
+  时间序）。**附带行为变化（如实登记）**：比较从 julianday 算术改字符串后，
+  `ts` 为空串/短截畸形的行从「julianday 解析得 NULL、比较不成立=**永不被删**」
+  变为「`'' < 水位` 成立=**会被删**」——hit/circle_hit 的 ts 由 `paths.now()`
+  写入、生产上不会为空（遥测账本下无实害），但语义确有变化，特此对号。
+  **受影响：手动 `prune` 与 `gate all` 的自动归档**——归档时间窗不再随时区漂移。
+- **`unconsumed_in_file` 读失败由吞 0 改 strict 上抛**（src/memory_ecology/
+  store.py + `iter_candidates`）：吞成 0 =「读不到 ≡ 全部可归档」，会把读
+  失败的候选文件静默改名 `.done.md`、候选无声丢失（H2「损坏必须可见」）。
+  本轮续收口：**门① 生产链路同样 strict 化**——`iter_candidates` 对读不了的
+  候选文件留 `None` 哨兵（不再吞成空串进 text_cache），文件留在 pending
+  原地、下轮门① 自动重整，`gate1` 输出损坏时新增 `damaged` 字段并落
+  `gate1.pending-read-failed` event 账。**受影响：门① 调用方**（happy path
+  输出逐字节不变，`damaged` 仅在损坏时出现；未知字段忽略即可）。
+- **`catalog` 非归一 `--scope` 口径统一**（src/memory_ecology/cli.py
+  `cmd_catalog`）：effective scope 一次 `norm_scope` 归一，预算/过滤/`--role`
+  回显同一变量——传 `"Proj Demo"` 这类非归一值时旧实现两套口径对不上（预算
+  查不到圈、条目过滤不到）。**受影响：传非归一 `--scope` 的调用方**——行为
+  从「两处不一致」变为「与条目落库口径一致」；归一 scope 与不带 `--scope`
+  的输出不变。
+
+## v3.4.2（2026-11-12）—— 运行时性能收口：12 热点基线→复测 + `tools/bench.py` 交付
+
+- **热点逐项「基线 → 优化后」**（单位 ms/操作；同一口径：`tools/bench.py` tempfile 沙盒 +
+  合成数据、先预热再多次迭代取中位数——见下条交付物说明）：
+  - `gate3_distill_quadratic_reread` **19252.818 → 80.329**（-99.6%）
+  - `gate1_integrate_similarity_pairs` **19937.898 → 340.230**（-98.3%）
+  - `gate1_pending_triple_reread` 基线 **265.040**（本轮优化后清单未含该 target，未复测）
+  - `cmd_circles_perscope_full_reread` **606.581 → 78.280**（-87.1%）
+  - `health_double_read_detail` **121.657 → 81.176**（-33.3%）
+  - `cli_startup_import_chain` **126.746 → 58.756**（-53.6%）
+  - `write_atomic_fsync_per_item` **1.505 → 0.699**（-53.6%）
+  - `hit_stats_groupby_growth` **0.993 → 0.155**（-84.4%）
+  - `config_toml_reparse_per_call` **0.177 → 0.038**（-78.5%）
+  - `damage_reason_repeated_splitlines` **0.037 → 0.008**（-78.4%）
+  - `ledger_log_pragma_per_row` **0.012 → 0.004**（-66.7%）
+  - `catalog_payload_parse_ts_per_row` **0.006 → 0.000**（消除）
+- **新交付物 `tools/bench.py`**：运行时性能基线工具——对热点清单逐项建**可重复**测量
+  （tempfile 沙盒 + 合成数据、先预热再多次迭代取中位数、输出每操作毫秒；
+  `--json` 机器可读、`--only` 子串过滤），每轮优化后重跑同一口径即可对比；
+  红线机制性保证不碰生产数据（沙盒 + 显式 `--root`）。
+- **inject_summary 分母改 14 天水位**（src/memory_ecology/ledger.py:435,467-476）：
+  `dead_rate` / `reload_rate` 的分母从「全部 inject_event」收窄为「最近 14 天
+  的注入」（ts 水位，与输出 `window_days` 一致）——GUI 健康面板轮询的这条
+  账本全表逐行 split 会随账本无界爬升。**受影响：GUI 健康面板的 dead/reload
+  数字**（口径收窄，改版前后不可直接续读）；调用方传 `limit_days=0/None`
+  可回全量口径。
+- **门③ distill `--dry-run` 不再落候选文件**（src/memory_ecology/gates.py:799-810）：
+  预演此前每轮净增几百个候选文件（语义副作用 + 下一轮重读面放大）；现与
+  门① 同契约——预演什么都不落盘。**受影响：GUI 的「预演」入口**（预演后
+  `user_candidates/` 不再出现新候选，这是修复后的正确行为，不是漏写）。
 
 ## v3.4.1（2026-11-05）—— R8 GUI 性能 + 三件 P1 收口 + 候选键单源化
 
