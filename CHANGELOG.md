@@ -1,5 +1,24 @@
 # Changelog
 
+## v3.4.2（2026-11-12）—— 运行时性能收口 + sa 兼容 role 维 + 工程闭环整治
+
+- **热点逐项「基线 → 优化后」**（ms/操作；口径：`tools/bench.py` tempfile 沙盒 + 合成数据、预热后多次迭代取中位数）：
+  - `gate3_distill_quadratic_reread` **19252.818 → 80.329**（-99.6%）
+  - `gate1_integrate_similarity_pairs` **19937.898 → 340.230**（-98.3%）
+  - `cmd_circles_perscope_full_reread` **606.581 → 78.280**（-87.1%）
+  - `hit_stats_groupby_growth` **0.993 → 0.155**（-84.4%）
+  - `config_toml_reparse_per_call` **0.177 → 0.038**（-78.5%）
+  - `damage_reason_repeated_splitlines` **0.037 → 0.008**（-78.4%）
+  - `ledger_log_pragma_per_row` **0.012 → 0.004**（-66.7%）
+  - `cli_startup_import_chain` **126.746 → 58.756**（-53.6%）
+  - `write_atomic_fsync_per_item` **1.505 → 0.699**（-53.6%）
+  - `health_double_read_detail` **121.657 → 81.176**（-33.3%）
+  - `catalog_payload_parse_ts_per_row` **0.006 → 0.000**（消除）
+- **新交付物 `tools/bench.py`**：可重复性能基线工具（`--json` 机器可读；红线机制性保证不碰生产数据）。
+- **门③ distill `--dry-run` 不再落候选文件**；**inject_summary 分母改 14 天水位**（受影响：GUI 健康面板 dead/reload 数字口径收窄；`limit_days=0/None` 回全量）。
+- **sa 兼容（Router/Worker 双层 agentteam）**：`route --role` 按角色路由（圈 `match.roles` 维，空/缺=全角色开放）；`catalog --role` 顶层回显 scope（items[] 七键不变）；`l1 --role` 按 Router/Worker 分野注入；**不带 --role 输出与历史逐字节一致**（`tests/test_sa_contract.py` 逐字节 golden 钉死；`tools/sync_sa_contract.py` 双仓防漂移对账）。
+- **工程闭环整治**：strict 读接进门①生产链路（读失败候选不再静默离场，落 `gate1.pending-read-failed` 账）；prune 归档窗口改本地水位（原 julianday('now') 为 UTC、与本地 ISO ts 错一时区）；`unconsumed_in_file` strict 上抛；catalog 非归一 `--scope` 口径统一；取代链补 bi-temporal（有效/失效双时间轴）；prune 自动调度。
+
 ## v3.4.1（2026-11-05）—— R8 GUI 性能 + 三件 P1 收口 + 候选键单源化
 
 - **R8 GUI 性能**：18 个视图改 `React.lazy` + `Suspense`，vite 按 react/three/charts 分组拆包；入口 chunk **1009KB → 97.6KB**（首屏 raw 1009→316KB，gzip 280→101KB），three 552KB 独立成块、只在进 3D 视图时加载。CDP 逐视图验收 18/18 真渲染
