@@ -1,9 +1,64 @@
 # 变更记录
 
 版本号唯一权威来源：`src/memory_ecology/__init__.py: __version__`。
-一致性由 `python -m memory_ecology version` 校验（四处：核心 / pyproject / plugin/package.json / 本文件）。
+一致性由 `python -m memory_ecology version` 校验（八处：核心 / pyproject / plugin/package.json / VERSION.md 首条 / CHANGELOG 首条 / run_tests 横幅 / gui-v3 的 package.json 与 index.html 标题；gui-v3 两处为可选位，文件存在才查）。
 
 ---
+
+## 未发布（v3.4.3 进行中；发版时并入对应 `## vX.Y.Z` 小节）
+
+> 本节登记工作区已落库、随下一版发布的**输出语义变化**——受影响调用方逐条对号。
+
+- **`gate all` 新增自动 prune 调度**（src/memory_ecology/gates.py `_auto_prune`）：
+  四门顺跑收尾**每天至多一次**归档 `hit` / `circle_hit` 账本与备份（水位文件
+  `.eco/prune.watermark`，ARCHITECTURE §12 已知边界 4 收口）。**受影响：`gate all`
+  输出新增 `auto_prune` 字段**（dry-run 为 null；其余调用方未知字段自动忽略）。
+- **门① 归档段不再读 limit 截断后的文件**（src/memory_ecology/gates.py 归档段 +
+  store.py `iter_candidates(text_cache=)` / `unconsumed_counts()`）：在读文件只读
+  一遍。**受影响：积压超过门① limit（500 行）时的 `consumed_files` 数字**——
+  旧实现会把"没上场但全是已见指纹"的文件直接归档（未走 dup 印证），现在留到
+  下轮按同一口径处理；积压在限内的行为不变。顺带修正：已消费指纹的剔除
+  （H3）从"改名后回读原路径（读失败落空）"改为改名前用缓存正文完成。
+- **取代链补 bi-temporal 双时间轴**（src/memory_ecology/gates.py `supersede`）：
+  detail frontmatter 新增 `invalid_from`（有效时间：旧事实在现实中何时失效），
+  与 `superseded_at`（记账时间）分离；`supersede()` 新增可选参数 `invalid_from`，
+  缺省=记账当天且 SUPERSEDE 账行记 `(defaulted)`；`restore_superseded()` 双轴
+  同时清空。**受影响：读 detail 全字段的调用方**（新键为空串=未取代，旧条目
+  无此键按缺省处理）。
+- **`version` 自检缺席位显式化**（src/memory_ecology/__main__.py `report()`）：
+  gui-v3 两处可选位缺席时输出新增 `absent_optional` 列表——"八处口径、实查六处"
+  不再是静默降级（ok 判定不变，缺席仍不算 mismatch）。
+
+## v3.4.2（2026-11-12）—— 运行时性能收口：12 热点基线→复测 + `tools/bench.py` 交付
+
+- **热点逐项「基线 → 优化后」**（单位 ms/操作；同一口径：`tools/bench.py` tempfile 沙盒 +
+  合成数据、先预热再多次迭代取中位数——见下条交付物说明）：
+  - `gate3_distill_quadratic_reread` **19252.818 → 80.329**（-99.6%）
+  - `gate1_integrate_similarity_pairs` **19937.898 → 340.230**（-98.3%）
+  - `gate1_pending_triple_reread` 基线 **265.040**（本轮优化后清单未含该 target，未复测）
+  - `cmd_circles_perscope_full_reread` **606.581 → 78.280**（-87.1%）
+  - `health_double_read_detail` **121.657 → 81.176**（-33.3%）
+  - `cli_startup_import_chain` **126.746 → 58.756**（-53.6%）
+  - `write_atomic_fsync_per_item` **1.505 → 0.699**（-53.6%）
+  - `hit_stats_groupby_growth` **0.993 → 0.155**（-84.4%）
+  - `config_toml_reparse_per_call` **0.177 → 0.038**（-78.5%）
+  - `damage_reason_repeated_splitlines` **0.037 → 0.008**（-78.4%）
+  - `ledger_log_pragma_per_row` **0.012 → 0.004**（-66.7%）
+  - `catalog_payload_parse_ts_per_row` **0.006 → 0.000**（消除）
+- **新交付物 `tools/bench.py`**：运行时性能基线工具——对热点清单逐项建**可重复**测量
+  （tempfile 沙盒 + 合成数据、先预热再多次迭代取中位数、输出每操作毫秒；
+  `--json` 机器可读、`--only` 子串过滤），每轮优化后重跑同一口径即可对比；
+  红线机制性保证不碰生产数据（沙盒 + 显式 `--root`）。
+- **inject_summary 分母改 14 天水位**（src/memory_ecology/ledger.py:435,467-476）：
+  `dead_rate` / `reload_rate` 的分母从「全部 inject_event」收窄为「最近 14 天
+  的注入」（ts 水位，与输出 `window_days` 一致）——GUI 健康面板轮询的这条
+  账本全表逐行 split 会随账本无界爬升。**受影响：GUI 健康面板的 dead/reload
+  数字**（口径收窄，改版前后不可直接续读）；调用方传 `limit_days=0/None`
+  可回全量口径。
+- **门③ distill `--dry-run` 不再落候选文件**（src/memory_ecology/gates.py:799-810）：
+  预演此前每轮净增几百个候选文件（语义副作用 + 下一轮重读面放大）；现与
+  门① 同契约——预演什么都不落盘。**受影响：GUI 的「预演」入口**（预演后
+  `user_candidates/` 不再出现新候选，这是修复后的正确行为，不是漏写）。
 
 ## v3.4.1（2026-11-05）—— R8 GUI 性能 + 三件 P1 收口 + 候选键单源化
 

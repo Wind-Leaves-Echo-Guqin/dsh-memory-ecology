@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import os
+import stat
 from pathlib import Path
 
 from . import store
@@ -93,19 +94,38 @@ def _toml_path(root: Path) -> Path:
     return Path(root) / "configs" / "eco.toml"
 
 
-def load(root: Path | str | None) -> dict:
-    """读 `<root>/configs/eco.toml`（缺失/损坏 fail-open 回默认）。返回扁平 dict。"""
-    out = dict(_DEFAULTS)
-    if root is None:
-        return out
-    p = _toml_path(Path(root))
-    if not p.is_file():
-        return out
+# eco.toml 解析缓存：TOML 在命令生命周期内不会变（改配置 = 重开命令），而一条
+# 命令 config.get/load 要走 3-6 次（门侧 load 一次 + health 链上 get 多次），每次
+# 重读+重解析 ~0.1ms 纯浪费（v3.4.1 profile 热点 config_toml_reparse_per_call）。
+# 键 = 路径 → ((mtime_ns, size), 归一短名表)：文件一改 (mtime, size) 变 → 缓存
+# 自动失效。解析失败**不缓存**（fail-open 每次重试，用户改好配置立即生效）。
+# 纯进程内、无锁——dict 读写原子，最坏情形是多解析一次，结果幂等。
+_TOML_CACHE: dict[str, tuple[tuple[int, int], dict[str, object]]] = {}
+
+
+def _eco_by_name(p: Path) -> dict[str, object]:
+    """读 `p`（eco.toml）并归一成 `{短名大写: 值}`（缺失/损坏 → {}，走默认值）。
+
+    带进程内 mtime 缓存（见 `_TOML_CACHE`）：命中时只花一次 `stat()`，不读盘。
+    """
+    key = str(p)
+    try:
+        st = p.stat()
+    except OSError:
+        _TOML_CACHE.pop(key, None)
+        return {}
+    if not stat.S_ISREG(st.st_mode):        # 与原 is_file() 同口径：目录不算配置
+        _TOML_CACHE.pop(key, None)
+        return {}
+    stamp = (st.st_mtime_ns, st.st_size)
+    cached = _TOML_CACHE.get(key)
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
     try:
         import tomllib
         data = tomllib.loads(p.read_text(encoding="utf-8"))
     except Exception:
-        return out
+        return {}           # 损坏 fail-open：失败态不缓存，改好即生效
     flat: dict = {}
     for section, block in (data or {}).items():
         if isinstance(block, dict):
@@ -117,8 +137,22 @@ def load(root: Path | str | None) -> dict:
     # **`flat` 的键是 `段.键`**，所以这里必须按最后一段比，而且别名表也要按
     # 归一后的短名匹配 —— 直接 `alias in flat` 永远为假（实测：配了不生效）。
     by_name: dict[str, object] = {}
-    for key, value in flat.items():
-        by_name[key.split(".")[-1].upper()] = value
+    for flat_key, value in flat.items():
+        by_name[flat_key.split(".")[-1].upper()] = value
+    _TOML_CACHE[key] = (stamp, by_name)
+    return by_name
+
+
+def load(root: Path | str | None) -> dict:
+    """读 `<root>/configs/eco.toml`（缺失/损坏 fail-open 回默认）。返回扁平 dict。
+
+    解析走进程内 mtime 缓存（`_eco_by_name`）；返回值**每次新建**——调用方
+    改动返回 dict 不会污染缓存。
+    """
+    out = dict(_DEFAULTS)
+    if root is None:
+        return out
+    by_name = _eco_by_name(_toml_path(Path(root)))
     for name, value in by_name.items():
         if name in out:
             out[name] = value

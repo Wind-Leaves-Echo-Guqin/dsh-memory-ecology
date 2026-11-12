@@ -23,7 +23,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,6 +72,30 @@ async function test(name, fn) {
   }
 }
 const settle = (ms = 1500) => new Promise((r) => setTimeout(r, ms));
+
+/** 轮询等待条件成立。v3.4.2 满载复测的教训：核心调用都是子进程（apply 启动链
+ *  /materialize/packs 快照），固定 sleep 在机器繁忙时必然超窗——T8「alpha 尾段
+ *  缺自己的条目」与 T15「packs 段内容：''」都是这么假红的（同一棵树空载 30/30）。
+ *  条件 = 被断言的数据本身已落盘/已就绪，而不是"睡了多久"。 */
+async function waitFor(label, fn, timeoutMs = 60000, stepMs = 200) {
+  const t0 = Date.now();
+  for (;;) {
+    let ok = false;
+    try { ok = await fn(); } catch { ok = false; }
+    if (ok) return;
+    if (Date.now() - t0 > timeoutMs) {
+      throw new Error(`等待超时（${Math.round(timeoutMs / 1000)}s）：${label}`);
+    }
+    await new Promise((r) => setTimeout(r, stepMs));
+  }
+}
+
+/** 等物化产物落盘且含预期内容（boot 的 syncView 是带 20s 超时的子进程，
+ *  写完 .eco/catalog/<scope>.json 才更新插件侧缓存——文件就绪即缓存就绪）。 */
+const waitForCatalog = (scope, re) => waitFor(
+  `catalog ${scope} 出现且匹配 ${re}`,
+  () => existsSync(path.join(root, '.eco', 'catalog', scope + '.json'))
+    && re.test(readFileSync(path.join(root, '.eco', 'catalog', scope + '.json'), 'utf8')));
 
 // ── 主流程 ──────────────────────────────────────────────────────────────
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'eco-plugin-'));
@@ -316,6 +340,11 @@ await test('T8 不同项目圈看到各自的尾段目录，且都包含全局�
     agent: { id: 'boot', session: { header: { cwd: '' } }, ctx: { systemPrompt: { section: () => {} } } },
     source: 'resume',
   });
+  // boot 的 syncView 是子进程：等 alpha/beta 的目录文件真的写好（含各自条目）
+  // 再建 a/b——文件未就绪时 agent/created 的同步兜底读（index.js readCatalogSync）
+  // 拿到 null，尾段只剩全局段，假红「缺自己的条目」。
+  await waitForCatalog('proj-alpha', /blue-green/);
+  await waitForCatalog('proj-beta', /sqlite/);
   await settle(2500);
 
   const a = fakeAgent('D:/proj-alpha', 'agent-a');
@@ -576,7 +605,13 @@ await test('T15 有已挂载 pack 时出现 eco:packs 段（只读引用）', as
   const mod = await import(`./index.js?bust=${Date.now() + 7}`);
   const { ctx: c4, cap: cap4 } = makeCtx();
   await mod.apply(c4, { catalogLimit: 20 });
-  await settle(1200);
+  // packsText 由 apply 之后排进串行链的子进程任务填充（index.js:
+  // serialize(mountedSection)），apply 本身不等它——满载下固定 sleep 超窗，
+  // 假红「packs 段内容：''」。轮询等段文本就绪。
+  await waitFor('eco:packs 段文本就绪', () => {
+    const sec = cap4.sections['eco:packs'];
+    return !!sec && /tomllib 常识|外部只读记忆包/.test(sec.text({}));
+  });
   const s = cap4.sections['eco:packs'];
   assert.ok(s, '未注册 eco:packs 段');
   assert.match(s.text({}), /tomllib 常识|外部只读记忆包/, `packs 段内容：${JSON.stringify(s.text({}))}`);

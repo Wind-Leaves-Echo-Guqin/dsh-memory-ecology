@@ -17,18 +17,62 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
-from . import (__version__, config, gates, ledger, packs, paths, proclock, retrieve,
-               root as rootmod, store)
+# gates/packs/proclock/ledger **惰性 import**（v3.4.2 热点 cli_startup_import_chain）：
+# 这四个只有门/包/写账路径用（ledger 还拖着 sqlite3、gates 还拖着 similarity），
+# 而 catalog/search/l1/circles/version 等高频命令不该为它们付 import 代价。
+# 用法与 cmd_version 的 `from . import version as vmod` 同款——模块在函数体内
+# 首次引用时才加载（sys.modules 缓存，重复调用无额外代价）。
+from . import (__version__, config, paths, retrieve, root as rootmod, store)
 
 
 def _emit(obj: dict) -> None:
     sys.stdout.write(json.dumps(obj, ensure_ascii=False, separators=(",", ":")) + "\n")
     sys.stdout.flush()
+
+
+def _terminal_columns(fallback: int = 80) -> int:
+    """终端列宽（shutil.get_terminal_size 的 columns 口径，免 import shutil）。
+
+    argparse 3.13 每次构建 parser 都给 add_argument 新建一个 HelpFormatter 做
+    metavar 校验，其 `width=None` 分支会惰性 `import shutil`——连带 bz2/lzma
+    ~8ms（importtime 实测），而建 parser 是每条命令的必经之路。这里逐条复刻
+    shutil 的取宽语义（COLUMNS 环境变量优先 → 问 sys.__stdout__ 终端 → 都拿
+    不到退回 80），行为不变、只省掉那条 import 链。
+    """
+    try:
+        columns = int(os.environ["COLUMNS"])
+    except (KeyError, ValueError):
+        columns = 0
+    if columns <= 0:
+        try:
+            columns = os.get_terminal_size(sys.__stdout__.fileno()).columns or fallback
+        except (AttributeError, ValueError, OSError):
+            columns = fallback
+    return columns
+
+
+class _HelpFormatter(argparse.HelpFormatter):
+    """显式给 width（否则 HelpFormatter.__init__ 会 import shutil，见 _terminal_columns）。"""
+
+    def __init__(self, prog, indent_increment=2, max_help_position=24, width=None):
+        if width is None:
+            width = _terminal_columns() - 2
+        super().__init__(prog, indent_increment, max_help_position, width=width)
+
+
+class _Parser(argparse.ArgumentParser):
+    """唯一 parser 类：add_subparsers 以 `type(self)` 建 parser_class，子命令自动同款。"""
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("formatter_class", _HelpFormatter)
+        super().__init__(*args, **kwargs)
 
 
 def _open(args) -> rootmod.Root:
@@ -47,9 +91,9 @@ def cmd_init(root, args) -> dict:
         root = rootmod.init_root(root.path)
     conn = root.connect()
     try:
-        if not fresh:
-            # 幂等：重复 init 不再写账本（否则账本被噪音淹没）
-            pass
+        # 幂等：重复 init 不再写账本（否则账本被噪音淹没）——这里没有任何
+        # 行级写；connect/open_rw 自带建表与补列，commit 只是把可能的结构
+        # 变更落定（旧 `if not fresh: pass` 死分支已删）。
         conn.commit()
     finally:
         conn.close()
@@ -102,6 +146,7 @@ def cmd_deposit(root, args) -> dict:
 def cmd_reconcile(root, args) -> dict:
     if root.readonly:
         return root.readonly_payload()
+    from . import gates, ledger, proclock
     # 门① 的第二个入口也必须持进程锁（质量门①审查 P2）：插件每 3 分钟调它，
     # 与另一进程的 `gate all` 并发写同一 root 的场景与 `gate` 完全同构。
     lock = proclock.acquire(root.path, "gate")
@@ -129,6 +174,7 @@ def cmd_reconcile(root, args) -> dict:
 def cmd_gate(root, args) -> dict:
     if root.readonly:
         return root.readonly_payload()
+    from . import gates, ledger, proclock
     which = args.gate
     if which not in ("1", "2", "3", "4", "all"):
         return {"ok": False, "error": "unknown-gate", "gate": which}
@@ -192,6 +238,7 @@ def cmd_bring_back(root, args) -> dict:
     """
     if root.readonly:
         return root.readonly_payload()
+    from . import gates
     return gates.bring_back(root, args.name, reason=args.reason or "")
 
 
@@ -203,7 +250,12 @@ def cmd_catalog(root, args) -> dict:
         stats=retrieve.hit_stats(root.connect_ro()),
         l1=retrieve.l1_resident(root))
     payload["ok"] = True
+    if getattr(args, "role", None):
+        # sa 兼容 P0：--role 时顶层回显 scope（effective scope 与预算同一口径：
+        # args.scope or "global"）。items[] 七键与不带 --role 的顶层键序不动。
+        payload["scope"] = store.norm_scope(args.scope or "global")
     if args.log_chars is not None and not root.readonly:
+        from . import ledger
         conn = root.connect()
         try:
             ledger.log(conn, "inject_event", {
@@ -237,6 +289,7 @@ def cmd_load(root, args) -> dict:
            "status": it.get("status"), "body": body, "chars": len(body),
            "truncated": truncated}
     if not root.readonly:
+        from . import ledger
         conn = root.connect()
         try:
             conn.execute("INSERT INTO hit(ts,id,kind,query) VALUES (?,?,?,?)",
@@ -280,6 +333,7 @@ def cmd_search(root, args) -> dict:
     # `--limit 8` 会返回最多 32 条（pool 口径），注入账跟着虚增
     hits = hits[:max(1, args.limit)]
     if hits and not root.readonly:
+        from . import ledger
         conn = root.connect()
         try:
             # L1 命中没有可 load 的 id，也不构成"使用证据"——不进 hit 记账
@@ -312,8 +366,12 @@ def cmd_search(root, args) -> dict:
 
 
 def cmd_circles(root, args) -> dict:
+    # **detail 只读一次**（热点 cmd_circles_perscope_full_reread）：旧写法每圈
+    # `catalog_payload(root.items(), …)` 把全部 detail 重读解析一遍，O(圈数×条数)
+    # ——一次读入后逐圈复用同一份（catalog_payload 不改 items，只是过滤排序）。
+    all_items = root.items()
     counts: dict[str, int] = {}
-    for it in root.items():
+    for it in all_items:
         if it.get("status") != "active":
             continue
         sc = it.get("scope") or "global"
@@ -326,17 +384,17 @@ def cmd_circles(root, args) -> dict:
         conn.close()
     items = []
     for sc, n in sorted(counts.items(), key=lambda kv: -kv[1]):
-        budget, limit = store.circle_budget(root.path, sc)
+        budget, limit = store.circle_budget_from(cfg, sc)
         # **必须带真实 hit 统计**：空 stats 会让目录排序与 `catalog` 不同，
         # 于是这里算出的"目录占用"与插件真正注入的字符数对不上（实测差 58 字符）。
-        payload = retrieve.catalog_payload(root.items(), limit=limit, scope=sc,
+        payload = retrieve.catalog_payload(all_items, limit=limit, scope=sc,
                                            budget_chars=budget, stats=stats)
         items.append({
             "id": sc, "count": n,
             "declared": sc in limit_idx,
             "budget_chars": budget, "catalog_limit": limit,
             "catalog_count": payload["count"], "catalog_chars": payload["used_chars"],
-            "readonly": store.circle_readonly(root.path, sc),
+            "readonly": store.circle_readonly_from(cfg, sc),
             "sources": (limit_idx.get(sc, {}) or {}).get("sources", []),
             "match": (limit_idx.get(sc, {}) or {}).get("match", {}),
             "display_name": (limit_idx.get(sc, {}) or {}).get("display_name", ""),
@@ -344,7 +402,7 @@ def cmd_circles(root, args) -> dict:
     # 声明了但还没有条目的圈也要出现（否则 GUI 看不见"空圈"）
     for cid, c in limit_idx.items():
         if cid not in counts:
-            budget, limit = store.circle_budget(root.path, cid)
+            budget, limit = store.circle_budget_from(cfg, cid)
             items.append({"id": cid, "count": 0, "declared": True,
                           "budget_chars": budget, "catalog_limit": limit,
                           "catalog_count": 0, "catalog_chars": 0,
@@ -365,8 +423,14 @@ def cmd_circles(root, args) -> dict:
 
 
 def cmd_route(root, args) -> dict:
-    scope = store.route_circle(root.path, args.cwd) if args.cwd else "global"
-    return {"ok": True, "cwd": args.cwd or "", "scope": scope}
+    role = getattr(args, "role", None)
+    scope = store.route_circle(root.path, args.cwd, role=role) if args.cwd else "global"
+    out = {"ok": True, "cwd": args.cwd or "", "scope": scope}
+    if role:
+        # sa 兼容 P0：--role 时回显 role（键在 scope 之后——不带 --role 的
+        # 输出仍是 {ok,cwd,scope}，与基线逐字节一致）
+        out["role"] = role
+    return out
 
 
 def cmd_charter(root, args) -> dict:
@@ -413,6 +477,7 @@ def cmd_circle_attach(root, args) -> dict:
     """
     if root.readonly:
         return root.readonly_payload()
+    from . import ledger
     cid = store.norm_scope(getattr(args, "circle", ""))
     if not cid or cid == "global":
         return {"ok": False, "error": "invalid-circle", "circle": cid,
@@ -455,6 +520,7 @@ def cmd_circle_detach(root, args) -> dict:
     旧消息随 compaction 自然滚出（设计文档 §4）。"""
     if root.readonly:
         return root.readonly_payload()
+    from . import ledger
     cid = store.norm_scope(getattr(args, "circle", ""))
     if not cid:
         return {"ok": False, "error": "invalid-circle", "circle": "", "exit": 5}
@@ -530,7 +596,11 @@ def cmd_l1(root, args) -> dict:
                            config.L1_INJECT_BUDGET_CHARS))
     except (TypeError, ValueError):
         budget = config.L1_INJECT_BUDGET_CHARS
-    text, truncated, omitted = retrieve.render_l1_injection(l1, max(60, budget))
+    # sa 兼容 P1：--role 时注入文本按角色分野（Router 气候段先进前缀）；
+    # memory/user 两键归属语义与 sections[] 的 text/hash 载体不动——
+    # 插件 {file}:{hash} 增量指纹账靠它们（plugin/index.js:722-830）
+    text, truncated, omitted = retrieve.render_l1_injection(
+        l1, max(60, budget), role=getattr(args, "role", None))
     return {"ok": True, "budget_chars": max(60, budget),
             "inject_text": text, "truncated": truncated, "omitted_sections": omitted,
             "memory": l1["memory"], "user": l1["user"],
@@ -571,8 +641,49 @@ def cmd_stats(root, args) -> dict:
     return out
 
 
+# **health 的 detail 快照**（v3.4.2 热点 health_double_read_detail 第二刀）：
+# 实测分解（bench 读侧沙盒 300 条）：load_detail 一遍 ≈ 84ms ≈ health 全命令，
+# 其中仅 read_text×300 ≈ 36ms——Windows 逐文件 open/close 的固定税，解析压到零
+# 也过不了线。GUI 健康面板**轮询**这条命令（GUI-G2），两次轮询之间 detail 通常
+# 纹丝不动 → 把「逐文件重读解析」换成「scandir 签名校验」：签名 = 目录路径 +
+# (文件名, 大小, mtime_ns)，全部一致才复用上次的 (items, damaged)。仓库写路径
+# 全部走 write_atomic（os.replace）→ mtime 必变；手改/半截写同理——H2 的
+# "损坏必须可见"不受影响。实测签名校验 ≈ 1ms/300 条（scandir 的 stat 取目录
+# 枚举自带元数据，不逐个打开文件）；冷路径（首次/有变更）照旧全量读一遍。
+# **只服务 health 的轮询面**——门/检索等必须见 fresh 的读路径不经过这里。
+_HEALTH_SNAP: dict = {"key": None, "items": [], "damaged": []}
+
+
+def _detail_snapshot(root) -> tuple[list[dict], list[dict]]:
+    """cmd_health 专用的 detail 快照：签名一致即复用，否则全量重读并记住。
+
+    文件名过滤用 fnmatch 对齐 `glob("*.md")` 的平台大小写语义；目录内 symlink
+    不在写路径形态里（stat 取 link 自身、read_text 取目标——有 symlink 就别用
+    它装 detail）。scandir 失败（目录不存在等）不缓存，交回全量路径原口径处理。
+    """
+    d = root.detail
+    try:
+        entries = []
+        with os.scandir(d) as it:
+            for e in it:
+                if fnmatch.fnmatch(e.name, "*.md"):
+                    st = e.stat(follow_symlinks=False)
+                    entries.append((e.name, st.st_size, st.st_mtime_ns))
+        entries.sort()
+    except OSError:
+        return store.load_detail(d)
+    key = (str(d), tuple(entries))
+    if _HEALTH_SNAP["key"] == key:
+        return _HEALTH_SNAP["items"], _HEALTH_SNAP["damaged"]
+    damaged: list[dict] = []
+    items = store.load_detail(d, damaged)
+    _HEALTH_SNAP.update(key=key, items=items, damaged=damaged)
+    return items, damaged
+
+
 def cmd_health(root, args) -> dict:
     """健康快照。**任何单项失败都不能让整个快照失败**（GUI 会白屏）。"""
+    from . import gates, ledger, proclock
     notes: list[str] = []
     conn = None
     recon = None
@@ -621,18 +732,15 @@ def cmd_health(root, args) -> dict:
                 conn.close()
             except Exception:  # noqa: BLE001
                 pass
-    try:
-        items = root.items()
-    except Exception as exc:  # noqa: BLE001
-        notes.append("detail 读取失败：%s" % str(exc)[:120])
-        items = []
     # **H2：损坏的 detail 必须可见**。它们已被排除在目录/检索/门外（不再以
     # 「scope=global」身份泄漏），但"看不见"不等于"没发生"——不报出来就永远修不好。
+    # items 与损坏清单同源于一次读取传递；轮询面上再叠 _detail_snapshot 的
+    # 签名快照——GUI 反复轮询之间 detail 不变时不逐文件重读（首次照旧全量）。
     try:
-        damaged = store.scan_damaged(root.detail)
+        items, damaged = _detail_snapshot(root)
     except Exception as exc:  # noqa: BLE001
-        notes.append("损坏扫描失败：%s" % str(exc)[:120])
-        damaged = []
+        notes.append("detail 读取失败：%s" % str(exc)[:120])
+        items, damaged = [], []
     if damaged:
         notes.append("%d 条 detail 损坏（已隔离，不进目录/检索）：%s"
                      % (len(damaged), "、".join(d["id"] for d in damaged[:5])))
@@ -697,6 +805,7 @@ def cmd_circles_write(root, args) -> dict:
     收到的信号是成功——这类"成功其实是清空"的 API 迟早会吃掉人的配置）。
     显式空对象也不接受：空配置不是合法意图，改成 `--json '{}'` 才会（那至少是明确的）。
     """
+    from . import ledger
     if root.readonly:
         return root.readonly_payload()
     if args.file:
@@ -739,6 +848,7 @@ def cmd_circles_write(root, args) -> dict:
 
 
 def cmd_pack(root, args) -> dict:
+    from . import packs
     if args.action == "list":
         return packs.list_packs(root, verify=not args.no_verify)
     if root.readonly:
@@ -764,6 +874,7 @@ def cmd_pack(root, args) -> dict:
 def cmd_prune(root, args) -> dict:
     if root.readonly:
         return root.readonly_payload()
+    from . import ledger
     conn = root.connect()
     try:
         n = ledger.prune_hit(conn, keep_days=config.HIT_KEEP_DAYS)
@@ -784,7 +895,7 @@ def cmd_prune(root, args) -> dict:
 # ── 参数表 ───────────────────────────────────────────────────────────
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="eco", description="记忆生态核心 CLI（v%s）" % __version__)
+    p = _Parser(prog="eco", description="记忆生态核心 CLI（v%s）" % __version__)
     p.add_argument("--root", default=None,
                    help="数据根（默认：MEMORY_ECOLOGY_ROOT > ~/.dsh/memory-eco-root > 布局派生）")
     p.add_argument("--version", action="version", version=__version__)
@@ -809,6 +920,8 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("catalog", help="目录载荷")
     c.add_argument("--limit", type=int, default=0)
     c.add_argument("--scope", default=None)
+    c.add_argument("--role", default=None,
+                   help="宿主角色：带上时顶层回显 scope（不带 --role 输出不动）")
     c.add_argument("--max-chars", type=int, default=None, dest="max_chars")
     c.add_argument("--log-chars", type=int, default=None, dest="log_chars")
     c.add_argument("--session", default="")
@@ -828,10 +941,16 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("circles", help="列圈")
     rt = sub.add_parser("route", help="cwd → 圈")
     rt.add_argument("--cwd", default="")
+    rt.add_argument("--role", default=None,
+                    help="宿主角色（Router/Worker/…）：只在对该角色开放的圈里匹配"
+                         "（圈 roles 空/缺=全角色开放；不带 --role 语义不变）")
 
     l1p = sub.add_parser("l1", help="L1 常驻段（MEMORY.md/USER.md）载荷与注入文本")
     l1p.add_argument("--budget", type=int, default=0,
                      help="注入文本字符预算（默认 L1_INJECT_BUDGET_CHARS=1500）")
+    l1p.add_argument("--role", default=None,
+                     help="宿主角色（Router/Worker）：注入文本按角色分野"
+                          "（Router 气候段在前；不带 --role 拼装次序不变）")
 
     sub.add_parser("charter", help="主圈物理法则段（前缀字节稳定层）")
 

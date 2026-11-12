@@ -6,9 +6,10 @@
   2. plugin       plugin/test_plugin.mjs      插件：目录稳定/fail-open/多圈/渲染一致
   3. compat       tests/test_compat.py        与旧 Hermes 线数据面的兼容/只读挂载
   4. regress      tests/test_regressions.py   回归（含多生态圈）
-  5. concurrency  tests/test_concurrency.py   多进程并发只追加（--fast 跳过）
-  6. stability    tests/test_stability.py     稳定性
-  7. mutation     tests/test_mutation.py      变异测试（证明前几套真的能抓 bug）——默认跑，`--no-mutation` 跳过
+  5. equiv        tests/test_scanner_equivalence.py  版本扫描器 vs re/json 的等价 harness
+  6. concurrency  tests/test_concurrency.py   多进程并发只追加（--fast 跳过）
+  7. stability    tests/test_stability.py     稳定性
+  8. mutation     tests/test_mutation.py      变异测试（证明前几套真的能抓 bug）——默认跑，`--no-mutation` 跳过
 
 用法：
     python run_tests.py                    # 全量
@@ -63,14 +64,15 @@ GROUPS = [
     ("plugin", ["node", str(REPO / "plugin" / "test_plugin.mjs")], REPO / "plugin", 300, True),
     ("compat", [PY, str(REPO / "tests" / "test_compat.py")], REPO, 300, True),
     ("regress", [PY, str(REPO / "tests" / "test_regressions.py")], REPO, 300, True),
+    ("equiv", [PY, str(REPO / "tests" / "test_scanner_equivalence.py")], REPO, 300, True),
     ("concurrency", [PY, str(REPO / "tests" / "test_concurrency.py")], REPO, 300, False),
     ("stability", [PY, str(REPO / "tests" / "test_stability.py")], REPO, 900, False),
     ("mutation", [PY, str(REPO / "tests" / "test_mutation.py")], REPO, 1800, False),
 ]
-# 观测舱测试**不在本仓库**：真实 GUI 是 `memory-ecology-兼容版/integrations/gui` + `gui-v2.3`，
-# 它的断言在那边 `tests/test_gui_v32.py`（24 条，随那个仓库的 run_tests.py 跑）。
-# 这里曾经有一组 `gui` 指向本仓库的 `gui/`（我一度把服务端复制过来，目标错了），
-# 那份已归档到 `_archive/gui-wrong-target-v0.4/`，测试组同步移除——
+# 观测舱测试**不在本仓库**：GUI 真源是 companion 仓库（C:/Users/qy160/dsh-memory-ecology）
+# 的 `integrations/gui-v3`（Vite/React，构建产物 dist 不入库），其断言随那个仓库
+# 自己的测试跑。这里曾经有一组 `gui` 指向本仓库的 `gui/`（我一度把服务端复制过来，
+# 目标错了），那份已归档到 `_archive/gui-wrong-target-v0.4/`，测试组同步移除——
 # 留着它只会指向一个不存在的目录并超时（实测 300s 超时）。
 
 

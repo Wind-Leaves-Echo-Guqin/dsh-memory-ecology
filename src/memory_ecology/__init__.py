@@ -14,12 +14,14 @@ distill_stage / eco_review）已改为对本包 `gates` 的薄包装。
 四条不变量（测试钉住，不靠纪律）：
   1. **物理删除在代码层不存在**（只有 status/fate 迁移 + superseded 标记 + 隔离区移动）。
   2. **单写入方**：一个根同时只有一个写者；并发只追加靠 pid 唯一临时名 + 单次 O_APPEND
-     + SQLite WAL（三者缺一即丢写，实测 8 进程丢 6/40）。
+     + SQLite WAL（三者缺一即丢写，实测 8 进程丢 6/40）。同一连接不跨线程共享
+     （写路径顺序调 log；机制兜底 = sqlite3 默认 check_same_thread 会直接拒绝，
+     见 ledger._LOG_PLAN 注）。
   3. **核心零依赖**：只 import 标准库；LLM 走 urllib 且可选、缺省不联网。
   4. **根自证**：写前读 `.eco/root.json`，不匹配即只读降级并留痕，不抛错、不阻塞。
 """
 
-__version__ = "3.4.1"
+__version__ = "3.4.2"
 
 # 版本三处对齐（A2A §B5）由 scripts/check_version.py 校验；此处是唯一权威来源。
 VERSION = __version__

@@ -74,12 +74,18 @@ MUTANTS: list[dict] = [
     dict(
         name="M1  write_atomic 临时名去 pid", group="paths",
         rel="src/memory_ecology/paths.py",
+        # 2026-11-12（v3.4.2 热点轮）：write_atomic 改为 write_atomic_bytes
+        # 单实现（str 薄壳 + 合批 fsync），原文片段随之变化——对齐新结构。
         old='    tmp = path.with_name("%s.%d.tmp" % (path.name, os.getpid()))\n'
+            '    done = False\n'
             '    try:\n'
-            '        with open(tmp, "w", encoding="utf-8", newline="\\n") as f:\n',
+            '        try:\n'
+            '            f = open(tmp, "wb")\n',
         new='    tmp = path.with_name("%s.tmp" % (path.name))  # MUTANT: 固定临时名\n'
+            '    done = False\n'
             '    try:\n'
-            '        with open(tmp, "w", encoding="utf-8", newline="\\n") as f:\n',
+            '        try:\n'
+            '            f = open(tmp, "wb")\n',
         why="并发写同一目标会互相踩临时文件（设计文档 §9.6 bug 2）",
         runners=[P(CORE + "::TestPaths::test_atomic_write_tmp_is_pid_unique")],
         hint="现无任何『多进程写同一个目标文件』的用例：deposit 只走 append_line，"
