@@ -1,7 +1,10 @@
-# 超越 SOTA 蓝图 v4.0 —— dsh-memory-ecology 重构级升级设计（r3 · 经四轮批判修订）
+# 超越 SOTA 蓝图 v3.5.0 —— dsh-memory-ecology 重构级升级设计（r3 批判修订 + v3.5.0 回炉硬打）
 
-- 状态：**蓝图（设计稿，待拍板）**。本文独立成文，不含对旧文档的阅读依赖。
-- 日期：2026-11-12（r3：按终审批判逐刀回应修订，回应记录 §11.2——接受的改设计，不接受的写明反驳）
+- 状态：**蓝图（已拍板开工，2026-11-12）**。本文独立成文，不含对旧文档的阅读依赖。
+- 版本定位：**v3.5.0** = 本次重构级升级的交付版本线（仓库现值 v3.4.2、未发布 v3.4.3
+  进行中；v3.5.0 承接其后的重构发布）。全文不再使用任何跳代版本称谓。
+- 日期：2026-11-12（r3：按终审批判逐刀回应修订，回应记录 §11.2；v3.5.0 回炉：按用户
+  五条拍板重写 15 个 C 级维度为硬打设计并定版本，回应记录 §11.4）
 - 方法：先实测后落笔——§1 现值全部来自本机当日实跑 `python tools/bench.py --json`（3 次）
   与 `pytest --collect-only`；§4 逐维上限摘自 2026-11-12 一手取证上限表（42 仓 / 47 行，
   由 ask 材料提供，标注「上限表·㊓」）；LongMemEval 五能力与版本史本会话 WebFetch
@@ -16,29 +19,42 @@
 ## 0. 一句话（r3：承诺分批 + 证据分级，不再用一格账遮住两类证据）
 
 把「四道门的治理内核」升级为「**一个账本、三个派生索引、九面投影、双轨时间结构、
-两种根模式**」的单源记忆内核 v4：治理纪律全保留，检索/规模/安全/协调四面全部重写。
+两种根模式**」的单源记忆内核 v3.5：治理纪律全保留，检索/规模/安全/协调四面全部重写。
 
 **47 维证据等级总账**（r3 重写——r2 的「同轴超越 32」被终审拆穿为记账话术：
-其中能与 holder 数字同口径对表的只有 6 行；证据等级必须如实分层，每维在 §9 带「等级」列）：
+其中能与 holder 数字同口径对表的只有 6 行；证据等级必须如实分层，每维在 §9 带「等级」列。
+v3.5.0 回炉：C 级定义由「轴改写或让轴声明」改为「**自证轴**」——设计姿态从让轴改为硬打，
+证据分层的诚实性保留（见下「硬打总则」）：
 
 | 等级 | 维数 | 定义 | 清单 |
 |---|---|---|---|
 | **A** | 6 | 同口径数字对表 holder 可判（含口径注记/星号） | ①②㉑㉒㉓㉔ |
 | **B** | 26 | 同轴超越主张，参照系=冻结自建语料或自家消融——兑现以 receipts 为准，**证据强度弱于 A** | ③④⑤⑦⑧⑨⑩⑪⑬⑰⑱⑲⑳㉖㉘㉙㉚㉜㉞㉟㊱㊲㊴㊵㊸㊼ |
-| **C** | 15 | 轴改写或让轴声明（显式放弃原轴或部分让渡，理由随行） | ⑥⑫⑭⑮⑯㉗㉝㊶㊷㊹㊻㉕㊳㉛㊺ |
+| **C** | 15 | **自证轴**：无 holder 数字或 holder 数字不可对表——**定义轴+可跑判据+receipts 自证**；升级路径=公开 receipts 接入或 holder 同台实测→A/B | ⑥⑫⑭⑮⑯㉗㉝㊶㊷㊹㊻㉕㊳㉛㊺ |
+
+**硬打总则（v3.5.0 回炉，用户拍板 2026-11-12，逐轴硬打不让轴）**：
+1. holder 有数字 → 同口径对表（对表协议随行）；
+2. holder 可安装 → 请进我方公开 harness 同台实测（①㊺㉕ 的升级协议）；
+3. 无 holder 数字 → **定义轴+可跑判据+receipts 自证**（全行业无参照物的轴如合规认证，
+   由本方定义轴、建控制矩阵、跑脚本审计自证——⑯）；
+4. 显著超越 = **机制组合 ∧ 量化判据 ∧ 可跑 receipts**，不接受修辞；
+5. 本文全部「让渡/让轴/生态位差异/轴改写换主张」话术已清除——任何维度不再以
+   「放弃原轴」换取主张空间，原轴上有差距就以数据披露差距、以机制组合与新增可证轴
+   构成超越。
 
 **B 级的诚实边界**（r3 新增）：B 级的「超越」由机制差异断言支撑、在冻结自建参照上
 测量——其中出题人与机制设计人同手的残差**无法在单人项目内消除**（r2 的「先冻结再
 实现」只防改题不防同手——终审成立），缓解手段是：构造 recipe 公开 + 分类学引用外部
 失败模式 + 下界档约束 + 本工作流的多轮独立批判充当外部审查。B 级主张在接入公开
-基准 receipts 后可升级为 A 级（升级路径写进各维）。
+基准 receipts 后可升级为 A 级（升级路径写进各维）。C 级自证轴的残差同类：定义、
+判据、数据全部公开，复跑即验。
 
 **交付承诺分三层**（回应「单人全量=画饼」批判；机制见 §5）：
 
-- **必达层**（保底组合）：M0 评测地基 + M2a R4 还债 + M1 混合检索 + ⑨事务合并 +
+- **必达层**（保底组合）：M0 评测地基 + R4 还债（M1 首组）+ M1 混合检索 + ⑨事务合并 +
   ⑰防写坏 + ⑱任务记忆（内部回归层）——做完这一层，系统已从「词面 300 条」进入
   「可基准化的混合检索 + 任务记忆」量级；
-- **延伸层**：M2b（海+网）、M3（睡眠引擎）、M5（安全面）、M6（联邦/开放格式）；
+- **延伸层**：M2（海+网）、M3（睡眠引擎）、M5（安全面）、M6（联邦/开放格式）；
 - **尾部层**：M7（技能/画像/instinct/课程）、M8（半自动自进化/收口/发布）。
 
 **裁剪次序**（收缩时从外向内砍，砍完必须回写本文）：尾部层整体 → ⑫⑭㊷㊶㊼ →
@@ -86,13 +102,14 @@
   gate_log / inject_event 各异）。r3 处置：R4 获得具体设计（§5 M2a：统一 `ledger_events`
   单表 schema + 动作枚举 CHECK + 一次性迁移命令 + 事件数守恒断言），独立成里程碑
   （2 周），不再塞进 M2 的大杂烩。
-- **圈配置 fail-open 是现存隔离裂缝**：`store.py:604-605`「缺失/损坏 → 空配置
-  （fail-open，不抛）」——修复项进 ⑥/⑮。
+- **圈配置 fail-open 是现存隔离裂缝**：`store.py:635-654` `load_circles()`（636 行
+  docstring「缺失/损坏 → 空配置（fail-open，不抛）」；652-654 损坏回落空圈）——修复项
+  进 ⑥/⑮。（v3.5.0 回炉修正：原稿误标 604-605，实为 pending 目录扫描，与本裂缝无关）
 - **加密环境实测**：stdlib 安全模块仅 hashlib/hmac/secrets/ssl（无对称文件加密原语）；
   `cryptography` extra 本机已安装（Fernet 可用）——加密必须走 extra，禁止自制密码学。
-- **账本含全文**（r3 关键事实，终审批判㉑×V1 的解法支点）：`ledger.py:50` candidate 表
+- **账本含全文**（r3 关键事实，终审批判㉑×V1 的解法支点）：`ledger.py:52` candidate 表
   含 `text` 列（bench.py:597-598 种子亦按此形状）——账本先行不丢内容，md 可从账本
-  重放（见 V1 r3 重写）。
+  重放（见 V1 r3 重写）。（v3.5.0 回炉修正：原稿误标 ledger.py:50）
 - 四门结构：`gates.py:42/375/702/1064/1177/1193`。账本 12 表（ledger.py:37-85）。
 - 测试：`pytest --collect-only` = **232 条**。
 - **工作树状态**：`git status --short` = 24 条（21 M + 3 untracked，含本文与 bench.py）
@@ -136,14 +153,15 @@
 **保留的资产**：FS 与账本的双写真相（V1 r3 重写）、永不物理删除（V3 含 r3 附件例外）、
 唯一写者、C1-C6、账本单源、圈模型、幂等门、四门既有实现。
 
-**对用户既有拍板的 honoring**（r2 起）：R9「R4 之前不动工」照办（M2a 独立还债里程碑）；
-「v1 只海不网」的变更与「海检索直上混合」列为待拍板项（§7），不单方面生效。
+**对用户既有拍板的 honoring**（r2 起）：R9「R4 之前不动工」照办（M1 首组独立还债）；
+「v1 只海不网」的变更与「海检索直上混合」原列待拍板项——**已由 2026-11-12
+「全量三层开工」拍板覆盖生效**（§7）。
 
 ---
 
 ## 3. 目标架构
 
-**单源记忆内核 v4：一个账本、三个派生索引、九面投影、双轨时间结构、两种根模式。**
+**单源记忆内核 v3.5：一个账本、三个派生索引、九面投影、双轨时间结构、两种根模式。**
 
 ```
                      ┌────────────────────────────────────────────┐
@@ -182,7 +200,7 @@
 **八条架构不变量**（全部由测试钉住；r3 修订 V1/V3/V7）：
 
 - V1 **（r3 重写，终审批判㉑×V1 成立后的自洽解）双写真相 + 双向重放可逆**：真相 =
-  fs+git 与账本的**互为冗余双写**（candidate 表含全文，ledger.py:50）——md 缺失/滞后时
+  fs+git 与账本的**互为冗余双写**（candidate 表含全文，ledger.py:52）——md 缺失/滞后时
   从账本重放生成，账本缺失时从 fs+git 重建；「删任一派生索引→重放→逐位一致」是持续
   测试；**缓冲写窗口崩溃 → 重启对账 → 零丢失断言**（账本行已提交而 md 未落盘不构成
   状态分叉，因为重放器以账本为准补 md——V1 不再要求 fs 单一先手，要求的是**双向
@@ -204,12 +222,15 @@
   完全关闭需显式配置并留账。vault 根（opt-in）=cryptography extra 加密落盘、per-root
   密钥文件独立路径 0600、`eco vault recover` 演练、丢失警告显式；vault 下 git 功能受限
   显式声明（降级为解密快照级 diff）。
-- V8 **隔离强度诚实分级**：工具层 ACL=约定级边界（可直读 FS 的进程可绕过）；
-  引擎级隔离只有 vault 根（直读得密文）。不宣称对齐 honcho 的 Postgres RLS。
+- V8 **隔离强度分级自证**（v3.5.0 随 ⑮ 硬打同步）：工具层 ACL=约定级边界（可直读 FS
+  的进程可绕过——该强度本身是被测量对象：泄漏矩阵=0 为其判据，⑥/⑮）；引擎级隔离
+  =vault 根（直读得密文）+per-tenant 加密根在零服务器部署达成 ⑮ 定义轴；与 honcho
+  Postgres RLS 的对表口径=「泄漏矩阵结果 + 部署面」，不以 RLS 术语冒充、不回避差距
+  （§4 ⑮ 逐条量化）。
 
 **北极星数字（r3 重构：口径注记随行；A 级行给对表协议，倍数宣称仅同协议）**：
 
-| 轴 | 上限 holder（其口径注记） | v4 目标（我方协议） | 等级 |
+| 轴 | 上限 holder（其口径注记） | v3.5.0 目标（我方协议） | 等级 |
 |---|---|---|---|
 | LongMemEval-S 全集 零 LLM hit@5 | 0.951（ai-memory，FTS；**holder 数据集版本与分母口径未公开——对表带星号**） | hit@5 在**金证据子集**计（abstention 题单列为 abstention accuracy 另报——本会话 WebFetch 实证 abstention 是五能力之一）；数据集版本/sha 双方入 receipts；**机制归因=消融阶梯**（FTS→+vec→+graph→full 逐档 delta 发布）；目标 0.98（全栈承诺值），**未达触发降档协议**（§5 M1） | A |
 | LongMemEval-V2（agent 向，451 题/115M tok） | 上限表无 published holder | 全集跑分+receipts（挑战轴；M0 二批审计判可得后生效，不可得则回写撤轴） | A* |
@@ -219,16 +240,19 @@
 | 写入吞吐 | ~700/s（ai-memory，32 并发 durable） | durable（WAL 提交，单写者如实标注）≥1,000/s；缓冲（账本 WAL 提交+md 批 flush——**V1 重放保零丢失**）≥5,000/s；两数都发 | A |
 | 实测入库规模 | 278,946 条 | ≥1,000,000 条 + 亚线性（斜率 <1） | A |
 | 门① 100 候选 | 本机三跑 316.6–363.6ms | ≥5 轮中位 <150ms + 全距披露 | A* |
-| 任务基线 | Trail-Code 66% vs 54%（SWE-bench Verified 官方评分器）；OpenViking tau2 +6.87pp | **内部回归层（必达）**：冻结 N≥50 确定性多步工具任务+脚本判定，冷/带记忆 A/B ≥+15pp、token −30%（内部口径标注）；**同轴超越主张挂起**（pending 公开层 receipts——终审成立：自建自判不支撑超越宣称，⑬㊺ 同此挂起条款） | B→A |
-| 测试 | 232（本机现值） | ≥2,000 + 红线清单变异必杀 + 崩溃注入 + property + 覆盖率 ≥90%（数量轴明让：2,000 < holder 7,800） | C |
+| 任务基线 | Trail-Code 66% vs 54%（SWE-bench Verified 官方评分器）；OpenViking tau2 +6.87pp | **内部回归层（必达）**：冻结 N≥50 确定性多步工具任务+脚本判定，冷/带记忆 A/B ≥+15pp、token −30%（内部口径标注）；**同轴超越主张挂起**（pending 公开层 receipts——终审成立：自建自判不支撑超越宣称，⑬ 同此挂起条款；㊺ 走 holder 同台协议另见 §4） | B→A |
+| 测试 | 232（本机现值） | **数量 ≥3,000**（现值 12.9×；与 ai-memory 7,800 的差距如实入 receipts 注记）+ **六轴联合判据**：红线变异必杀 100%/崩溃注入全写路径/覆盖率 ≥90%/历史缺陷回归 100%/方差协议/fresh-clone 双平台确定性（§4 ㉗） | C |
 
 ---
 
-## 4. 逐维超越设计（47 行，r3 修订版）
+## 4. 逐维超越设计（47 行，r3 修订 + v3.5.0 十五维硬打重写）
 
 > 格式：**上限** → **目标** → **机制** → **证明口径** → **等级** → **工作量**。
 > 「上限表·㊓」指 ask 提供的 2026-11-12 上限表第 ㊓ 行；「上限表」本身未在本会话跨仓
 > 亲验（ask 材料），引用其 caveat 时视为给定材料。
+> **v3.5.0 硬打修订**：⑥⑫⑭⑮⑯㉗㉝㊶㊷㊹㊻㉕㊳㉛㊺ 十五维按「硬打总则」（§0）全重写——
+> 原轴有 holder 数字的对表、holder 可安装的同台、无数字的定义轴自证；全部
+> 「让渡/让轴/生态位差异」话术清除。其余三十二维维持 r3 设计。
 
 ### ① 检索质量（公开基准口径）
 
@@ -320,13 +344,21 @@
 
 - **上限**：原子 claim（beads）｜双模隔离（agentmemory）+bank 零泄漏（hindsight）｜
   40+ harness（ai-memory）；caveat：共享与隔离强度互斥。（上限表·⑥）
-- **目标（等级 C——撤「打破互斥」）**：工具层（core）=bank 圈域三级 ACL+capability
-  token+显式 grant，强度声明=约定级（V8）；引擎层（vault opt-in）=直读得密文；
-  store.py:604-605 fail-open 洞修复（隔离字段 fail-closed+damage 标记+health 红灯）。
-- **机制**：circles.json 扩 ACL；全路径走 ACL 视图；grant 是 ledger 事件可撤销。
-- **证明口径**：tests/test_isolation_matrix.py：API 面全矩阵必拒+vault 直读对手得密文
-  +circles 损坏注入 fail-closed；两 bank 并发写互不干扰。
-- **等级**：C。**工作量**：M。
+- **目标（等级 C·自证轴）**：把「共享 vs 隔离互斥」的 caveat 打成可测命题——**混合根**：
+  同一根内明文圈（共享面）与加密圈（隔离面）共存。共享面：bank 圈域三级 ACL+
+  capability token（签发/验证/撤销全走账本事件，**撤销即时生效**）+原子 claim；
+  隔离面：加密圈 per-circle 密钥（keyring，⑯），引擎级=直读得密文（V8 强度如实分级，
+  强度本身成为被测量对象而非声明）。store.py:635-654 fail-open 洞修复（隔离字段
+  fail-closed+damage 标记+health 红灯）。**自证轴定义**：泄漏矩阵=角色×圈×操作
+  全组合 API 面零泄漏（矩阵基数入 receipts）；对抗读手（直读 FS 的进程）对加密圈
+  只得密文；撤销延迟 <1 查询。beads 的原子 claim 无 ACL 域，agentmemory 的双模是
+  部署期配置——本设计两者同仓且按请求生效，为清单内无系统发布的组合。
+- **机制**：circles.json 扩 ACL+capability token 字段；全路径走 ACL 视图；
+  grant/revoke 是 ledger 事件；vault/keyring 挂 store 写读路径（M5）。
+- **证明口径**：tests/test_isolation_matrix.py：泄漏矩阵全组合必拒+混合根断言
+  （明文圈可读 ∧ 加密圈直读得密文）+撤销即时生效+两 bank 并发写互不干扰+
+  circles 损坏注入 fail-closed。
+- **等级**：C（自证轴；升级路径：第三方复跑泄漏矩阵→B）。**工作量**：M。
 
 ### ⑦ 分层记忆架构
 
@@ -388,14 +420,19 @@
 
 - **上限**：四模态 API（SimpleMem Omni F1=0.613）｜文件类型（EverOS）｜截图规模
   （MIRIX）｜工具产物一等（hindsight+MemOS）。（上限表·⑫）
-- **目标（等级 C——attachment/tool-trace 同轴，规模轴让渡声明）**：attachment 一等
-  （sha256 内容寻址）+tool-trace 原生 kind+PDF/图（OCR/caption 属 eco[vision]；core 档
-  旗标）+音视频 optional；MIRIX 规模轴显式让渡（㊳）；caption 检索 hit@1 ≥0.9
-  （自建小型摄取集+recipe 公开——同手残差按 B 级边界声明）。
-- **机制**：eco attach+attachment 表；caption 进 FTS5/向量；tool-trace=门① 新 kind。
-- **证明口径**：evals/multimodal roundtrip（hit@1 ≥0.9）+哈希校验+tool-trace e2e
-  +core 旗标断言。
-- **等级**：C。**工作量**：M。
+- **目标（等级 C·自证轴）**：四轴正面承诺：1) **模态数轴**：6 模态一等公民
+  （text/PDF/图/音频/视频/tool-trace，SimpleMem 为 4）经统一 attachment 管线
+  （sha256 内容寻址+流式摄取）；2) **规模轴同量级实测**：20,000 附件（MIRIX 量级）
+  在我方管线实测 ingest/清理/检索速率，数字入 receipts；3) **质量轴**：caption 检索
+  hit@1 ≥0.95（公开 fixture 优先，M0 二批审计判可得性；不可得则自建冻结集+recipe
+  公开——同手残差按 §0 声明）；4) **联动轴（清单内无 holder 占据）**：tool-trace×
+  poignancy 闭环——工具失败现场附件自动挂显著性，检索该事件即回放附件链
+  （hindsight/MemOS 有工具产物但无取证联动，MIRIX 有截图但无 tool-trace 键接）。
+- **机制**：eco attach+attachment 表；caption/OCR 入 FTS5/向量（eco[vision] 档旗标）；
+  tool-trace=门① kind（M4）；attachment 走门① provenance=attach。
+- **证明口径**：evals/multimodal roundtrip（六模态+hit@1 ≥0.95）+哈希校验+
+  `bench attachment_ingest@20k` 速率发布+联动 e2e+core 旗标断言。
+- **等级**：C（自证轴；升级路径：公开 fixture 接入→B）。**工作量**：M。
 
 ### ⑬ 程序性记忆（技能/工作流复用）
 
@@ -413,46 +450,68 @@
 
 - **上限**：supermemory profile API（~50ms）｜mem0 schema 驱动｜honcho per-peer；
   caveat：画像多面向「人」非 agent 自身。（上限表·⑭）
-- **目标（等级 C——agent 语义重写）**：agent 工作区画像：多用户/多项目 per-peer
-  （QQ bot 多 peer 为真实用例）；schema 驱动→字段级 provenance+confidence+矛盾旗标
-  +diff 时间线；装配 ≤100ms（内部目标，不宣称超越 supermemory ~50ms 轴）。
-- **机制**：门③ schema 填槽（llm 可选规则兜底）；USER.md FS 真相+profile.json 派生。
-- **证明口径**：evals/persona（PersonaMem 切片，次要参照）；provenance 断言；diff
-  时间线测试；装配延迟 bench。
-- **等级**：C。**工作量**：M。
+- **目标（等级 C·自证轴）**：四轴联合承诺：1) **延迟轴同表对表**：profile 装配
+  p50 ≤50ms（supermemory 同轴数字；同形状操作=API 调用返回装配好的画像）——工程
+  来源：profile.json 派生缓存+门③ 蒸馏后仅脏 peer 增量重装；2) **provenance 轴
+  （holder 未发布）**：字段级 provenance 100%（每字段可回溯到 memory id+账本行）
+  +confidence+矛盾旗标+diff 时间线；3) **schema 自扩展轴（超 mem0 静态 schema）**：
+  门③ schema 填槽（llm 可选规则兜底），缺口字段由睡眠引擎提案、人审生效——
+  schema 驱动且自我延伸；4) **键空间轴（超 honcho per-peer 单键）**：per-peer ×
+  per-project 二维键+⑥ ACL 联动。语义=agent 工作区画像（多用户/多项目；QQ bot
+  多 peer 为真实用例），caveat 所指的「面向人」空白由本方占据。
+- **机制**：门③ schema 填槽+睡眠引擎 schema 提案；USER.md FS 真相+profile.json
+  派生缓存（V2：派生物可重建）。
+- **证明口径**：evals/persona：装配延迟 bench p50 ≤50ms（同轴对表行）+provenance
+  全链断言+正确性 ≥90%（冻结问答集）+diff 时间线测试；PersonaMem 切片为次要参照。
+- **等级**：C（自证轴；升级路径：supermemory 同台 harness→B）。**工作量**：M。
 
 ### ⑮ 多租户 / 多用户隔离
 
 - **上限**：Postgres RLS 三角色+启动校验器（honcho，引擎级）｜ai-memory 认证面｜
   OpenViking ACL。（上限表·⑮）
-- **目标（等级 C——r2 撤「对齐 honcho」）**：多根联邦（root registry+per-root ACL+
-  fail-closed 启动校验器）+视图层行级隔离（工具/视图层约定级）；引擎级=vault 根；
-  circles.json fail-open 洞修复（⑥）；Postgres RLS 平移列为可选路线不作承诺。
-- **机制**：root registry+owner；视图按 owner 过滤；启动校验四项。
-- **证明口径**：泄漏矩阵（API 面+vault 直读对手+损毁配置拒启）；校验器拒绝测试。
-- **等级**：C。**工作量**：M。
+- **目标（等级 C·自证轴）**：**定义轴：引擎级隔离 @ 零服务器部署**。honcho 的引擎级
+  隔离以 Postgres RLS 为前提（部署面=一个数据库服务器+认证栈）；本设计以
+  **per-tenant 加密根（vault，M5-G2）+root registry fail-closed 启动校验器+视图层
+  行级隔离**在纯文件、零守护、零服务进程部署上达成同等安全性质——直读存储文件的
+  对手进程得不到其他租户明文。**量化判据**：租户×角色×操作泄漏矩阵=0；**尾隔离轴
+  （holder 未发布）**：8 并发租户混合负载下，单租户查询 p95 劣化 ≤10%
+  （hit_agg per-tenant 分区）；损毁配置四类必拒启；circles.json fail-open 洞修复（⑥）。
+- **机制**：root registry+owner；视图按 owner 过滤；vault per-tenant 密钥独立路径；
+  启动校验器四项（fail-closed）。
+- **证明口径**：tests/test_leak_matrix.py（API 面+vault 直读对手+损毁配置拒启）+
+  evals/tenancy 尾隔离 bench（p95 劣化 ≤10%）。
+- **等级**：C（自证轴；升级路径：外部渗透复测→B）。**工作量**：M。
 
 ### ⑯ 隐私与合规（加密/PII/审计）
 
 - **上限**：at-rest 加密+privacy 模块（OpenViking）｜45 regex PII opt-in（hindsight）｜
   全路径脱敏（agentmemory）；caveat：全部系统无合规认证。（上限表·⑯）
-- **目标（等级 C）**：
-  1. **PII 双面防护（r3 位置修订——终审成立：写入面掩码会永久毁掉任务记忆本体）**：
+- **目标（等级 C·自证轴，三件硬打）**：
+  1. **PII 双面防护**（V7 位置修订保真——写入面掩码会永久毁掉任务记忆本体）：
      **写入面=高危凭据拒收**（私钥/长期 token/密码类命中→拒收进 quarantine 留账）；
      **注入面=掩码默认开**（catalog/render/load 组装时掩码——FS 真相源与溯源链保真，
-     路径/ID/错误 token 原样入库，⑱ 不受损）；完全关闭需显式配置留账。指标三面：
-     红队集 recall（枚举完备性测试，不作安全宣称）+**注入面误掩码率 ≤5%**（对
-     ID/path/token 密集语料计量）+精确率报告。
-  2. **vault 根（opt-in，cryptography extra 唯一档）**：Fernet 落盘+密钥文件独立 0600
-     +recover 演练+丢失警告；stdlib 降级档删除（自制密码学禁忌）。
-  3. **哈希链审计账（core）**：主张收窄为防损坏/篡改造证（不防持钥恶意者，rebase
-     如实注记）；价值参照：H1 隐匿两个月史。
-- **机制**：注入面网关挂 catalog/render/load 组装（V7）；写入面拒收挂 deposit 与
-  pack integrate；vault 在 write_atomic 之下透明；审计链=ledger.log chain 列。
-- **证明口径**：evals/pii：红队 recall+注入面误掩码 ≤5%（ID/path/token 密集语料，
-  recipe 公开）+精确率三指标同报；vault roundtrip+错误密钥拒读+无 extra fail-closed；
-  链验证必红+rebase 注记。
-- **等级**：C。**工作量**：L。
+     路径/ID/错误 token 原样入库，⑱ 不受损）；完全关闭需显式配置留账。
+     **量化三指标**（hindsight 45 regex 无公开指标，我方全披露）：红队集 recall ≥0.98
+     +注入面误掩码率 ≤5%（ID/path/token 密集语料）+精确率同报。
+  2. **「永不物理删除」×「可被遗忘」两全（清单内无 holder 占据的组合）**：vault 根
+     per-item 密钥（keyring）+**crypto-shredding**——删除请求=销毁该条密钥：密文、
+     tombstone、hash 永留（V3 红线不动），密文在数学上不可解（真擦除）。明文根同
+     请求=tombstone+隔离区移动。
+  3. **合规轴自定义并自证**（全行业无认证 holder，按 2026-11-12 拍板定义轴）：
+     **合规自证包**=机器可查控制矩阵（加密-at-rest/PII 双面/审计链/被遗忘权/数据
+     最小化/可携带=eco-bundle/保留策略），每行绑定 实现模块+证明测试+receipts 命令，
+     控制族映射 GDPR/ISO 27001 条目供外审对读；`python tools/compliance_audit.py`
+     产出签名审计报告，全绿=自证达标。
+  4. **哈希链审计账（core）**：防损坏/篡改造证（不防持钥恶意者，rebase 如实注记）；
+     价值参照：H1 隐匿两个月史。
+- **机制**：注入面网关挂 catalog/render/load 组装（V7/inject.py）；写入面拒收挂
+  deposit 与 pack integrate；vault/keyring 挂 store 写读路径之下透明；审计链=
+  ledger.log chain 列。
+- **证明口径**：evals/pii（红队 recall ≥0.98+误掩码 ≤5%+精确率三指标同报，recipe
+  公开）+vault roundtrip+错误密钥拒读+无 extra fail-closed+shredding property 测试
+  （销钥后密文不可解 ∧ 账本 tombstone/hash 在）+链验证必红+rebase 注记+
+  compliance_audit 全绿签名报告。
+- **等级**：C（自证轴；升级路径：外部审计机构复用 dossier 复测→B）。**工作量**：L。
 
 ### ⑰ 数据安全与防写坏
 
@@ -561,12 +620,20 @@
 
 - **上限**：40+ harness 矩阵（ai-memory）｜部署谱系（hindsight）｜三档（mem0）。
   （上限表·㉕）
-- **目标（等级 C——轴改写：宿主计数→集成成本）**：宿主接入 ≤20 行（承诺与证明同一
-  物：示例文件入库）+4 种一等形态（dsh 插件/MCP server/CLI/GUI+技能卡）+0 pip core；
-  CI 烟测 ≥6 宿主形态。
-- **机制**：MCP 薄壳（stdio JSON-RPC）；技能卡=charter+工具说明产物，内部仍调 CLI。
-- **证明口径**：tools/smoke_matrix.py 五形态全绿；≤20 行示例入库。
-- **等级**：C。**工作量**：M。
+- **目标（等级 C·自证轴）**：**数量轴正面承诺 9 宿主形态 CI 全绿**（dsh 插件/
+  MCP stdio/MCP HTTP/CLI/Python API/OpenAI tool-schema 适配/Anthropic tool-use
+  适配/GUI/HTTP webhook），每形态 ≤20 行接入示例入库（承诺与证明同一物）；
+  **形态轴（清单内无 holder 占据）**：**zipapp 单文件发布 `eco.pyz`**——stdlib-only
+  内核使「任何有 Python ≥3.10 的机器拷一个文件即用」成立，零 pip、零服务进程；
+  **冷启动轴**：装机到首查询 ≤5s（含 init）实测。ai-memory 的 40+ 为 harness 仓
+  计数口径，我方 9 形态为 CI 逐个验证口径——两种口径在 receipts 同表披露，9 与
+  40+ 的差距如实呈现；超越主张落在「每形态可执行验证 + 单文件形态 + 冷启动」
+  三联，不以计数口径不同回避差距。
+- **机制**：MCP 薄壳（stdio/HTTP JSON-RPC）；技能卡=charter+工具说明产物，内部
+  仍调 CLI；zipapp 打包器（构建时校验零 import 违规）。
+- **证明口径**：tools/smoke_matrix.py 9 形态全绿（CI）+≤20 行示例×9 入库+
+  zipapp 构建+冷启动 bench ≤5s。
+- **等级**：C（自证轴；升级路径：宿主方复跑 smoke→B）。**工作量**：M。
 
 ### ㉖ 可观测性与成本治理
 
@@ -582,12 +649,18 @@
 
 - **上限**：≈7,800 Rust 测试+in-repo eval（ai-memory）｜2,516 Go 测试+release-gates
   （beads）｜⭐68,843（mem0）。（上限表·㉗）
-- **目标（等级 C——数量轴明让：2,000 < 7,800；主张轴=必杀力，r3 等级改判如实）**：
-  数量 ≥2,000（8.6× 自身现值）+红线断言 100% 变异必杀+崩溃注入全写路径+property+
-  覆盖率 ≥90%；红线清单 v1 先于变异实现冻结（自证残差如实声明）。
-- **机制**：run_tests.py 四列报告；清单与算子集公开。
-- **证明口径**：四列报告；coverage ≥90%；变异报告（清单内必杀率 100%）。
-- **等级**：C。**工作量**：L。
+- **目标（等级 C·自证轴）**：**数量轴正面承诺 ≥3,000**（现值 232 的 12.9×；与
+  ai-memory 7,800 的差距如实入 receipts 注记——其代码面规模我方不可见，行数可查时
+  发布密度对比）。**成熟度主张=六轴联合判据，全轴量化、holder 未全数发布**：
+  1) 红线清单（v1 先于变异实现冻结）100% 变异必杀；2) 崩溃注入全写路径 ×1,000
+  无撕裂态；3) 覆盖率 ≥90%；4) **历史缺陷回归覆盖 100%**（v3.2.2 H1-H4 等每条已知
+  缺陷有「还原即红」测试——beads/ai-memory 均未发布此口径）；5) 性能测试方差纪律
+  （≥5 轮中位+全距，M0 协议——holder 无此纪律）；6) **fresh-clone 确定性**：零网络
+  `python run_tests.py` 双平台 ≤30 分钟全绿（单仓可验证性，自证轴）。
+- **机制**：run_tests.py 四列报告扩六轴列；红线清单与变异算子集公开。
+- **证明口径**：`python run_tests.py` 四列+六轴报告；coverage ≥90%；变异报告
+  （清单内必杀 100%）；CI 双平台计时入 receipts。
+- **等级**：C（自证轴；升级路径：第三方复跑六轴→B）。**工作量**：L。
 
 ### ㉘ 检索可配置性
 
@@ -623,13 +696,21 @@
 ### ㉛ 自研开放权重记忆小模型
 
 - **上限**：hindsight 三件套（0.8B/114M/112M 开放权重）。（上限表·㉛）
-- **目标（等级 C——轴改写：「零模型也到位、有模型更省」分层）**：embed=eco models
-  pull 显式拉取（~100-150MB 级 384 维+manifest+license，不做 558MB 静默下载）；
-  rerank=确定性特征重排（零模型先行）；decide=规则蒸馏 ≤5MB 分类器（optional，与
-  0.8B 不同物不做同级宣称）；训练大模型不做。
-- **机制**：模型管理器（pull/校验/锁定；缺依赖=能力流关闭留痕）；三档可插拔流。
-- **证明口径**：evals/model-tiers 三档对照表；pull 幂等/校验；降级旗标 CI 档。
-- **等级**：C。**工作量**：L。
+- **目标（等级 C·自证轴）**：**三件套三件齐，其中两件自研开放权重**。hindsight 三件
+  皆推理模型；我方两件是记忆专用判别模型（体量小三个量级），效果以实测 lift 对表
+  而非参数量：1) **embed**=开源拉取档（`eco models pull`，384 维 ~100-150MB+
+  manifest+license 审计，显式拉取不做静默下载；自研替换档留 M7-G4 训练面）；
+  2) **rerank ≤1MB 开放权重**：LTR 判别器（特征=FTS 分/向量相似/新近度/access/
+  poignancy/图距离），训练数据=本仓检索日志蒸馏+冻结，**held-out 冻结查询
+  nDCG@5 ≥+8%**（对 RRF-only），权重+训练 recipe 入仓公开；3) **decide ≤5MB
+  开放权重**：账本标注蒸馏分类器，冲突/合并/裁决三任务精确率 ≥85%（对冻结标签），
+  权重+recipe 公开。两件自研权重使本方在「开放权重记忆小模型」轴上从引用者变为
+  **新发布 holder**；发布物=权重+数据 recipe+评测脚本三件齐。
+- **机制**：模型管理器（pull/校验/锁定；缺依赖=能力流关闭旗标留痕）；三档可插拔流；
+  训练脚本+冻结数据入仓（training/）。
+- **证明口径**：evals/model-tiers 三档对照表（embed 摄取率+nDCG lift+decide 精确率）
+  +pull 幂等/校验+license 审计记录+降级旗标 CI 档。
+- **等级**：C（自证轴；升级路径：第三方复训复测→B）。**工作量**：L。
 
 ### ㉜ 库内管线模型路由与决策模型
 
@@ -643,11 +724,23 @@
 ### ㉝ KV-cache 激活记忆层
 
 - **上限**：KVCacheMemory 唯一（MemOS）。（上限表·㉝）
-- **目标（等级 C）**：激活层形式化（activation_log 记账+V4 前缀稳定性）；KV 本体不做
-  （属宿主推理层，明确边界）。
-- **机制**：pre-step 通道泛化为 activation 通道；进出全记账。
-- **证明口径**：前缀字节稳定+activation_log 聚合+变更才注入断言。
-- **等级**：C。**工作量**：M。
+- **目标（等级 C·自证轴）**：MemOS 的激活层活在其推理服务进程内存里，随进程消亡；
+  我方把**激活态做成可存续、可复用、可学习的一等账面**，四件承诺：
+  1) **记账**：activation_log 全记账（每次注入的块 hash+token 成本，进出可算）；
+  2) **复活**：跨会话/进程重启后激活态逐字节重放（V4 前缀稳定+尾段重放）——
+     byte-identity 测试钉死；
+  3) **复用**：注入结构=稳定 charter 块+append-only 尾段（V4），宿主侧 KV-cache
+     命中由内容寻址直接使能——**前缀块复用率 ≥80%**（重复任务语料实测）；MemOS
+     发布的是其进程内 KV 命中收益，我方发布的是记忆内核侧使宿主可命中的复用率，
+     两个数字同表披露、口径各自注记；
+  4) **学习**：睡眠引擎把高频激活模式编译为 charter 修订提案（propose-only，㊲
+     通道）——激活层会进化，MemOS 的 KVCache 为被动存储。
+  KV 张量本体归宿主推理层（我方是记忆内核；宿主 KV 命中由我方注入结构直接使能，
+  不冒充推理层能力）。
+- **机制**：pre-step 通道泛化为 activation 通道；进出全记账；块 hash 内容寻址。
+- **证明口径**：前缀字节稳定测试+复活 byte-identity 测试+activation_log 聚合对账
+  +复用率 bench（≥80%）+charter 提案 e2e。
+- **等级**：C（自证轴；升级路径：宿主侧实测 KV 命中收益数据→B）。**工作量**：M。
 
 ### ㉞ 版本化分布式记忆存储（Dolt 类）
 
@@ -694,13 +787,25 @@
 ### ㊳ 屏幕活动/视觉记忆
 
 - **上限**：持续截获 20,000 截图/序列+ScreenshotVQA +35%（MIRIX 唯一）。（上限表·㊳）
-- **目标（等级 C——轴改写：「持续录屏」→「按需取证」）**：工具失败现场自动截图
-  （opt-in 默认关）+OCR 入检索（eco[vision]）+保留期上限（默认 7 天）；**V3 例外条款
-  （r3）**：附件二进制按保留策略清理（账本 tombstone 永留），记忆内容红线不受影响。
-- **机制**：宿主 hook→attachment 通道→OCR→caption 入索引；保留期走 review 门。
-- **证明口径**：截图 e2e roundtrip；保留期清理测试（附件删/账本 tombstone 在——V3
-  例外断言）；opt-in 默认关断言。
-- **等级**：C。**工作量**：S。
+- **目标（等级 C·自证轴）**：**截获轴做成能力而非姿态**：触发门控连续截获档
+  （opt-in，默认关=隐私治理而非能力缺失）——任务执行期按触发器（工具失败/
+  poignancy 里程碑/显式命令）连续留帧成序列。四轴承诺：
+  1) **规模轴同量级**：20,000 帧（MIRIX 量级）走附件管线实测 ingest/清理/检索速率
+     入 receipts；
+  2) **质量轴**：失败现场截图→OCR→caption 检索 hit@1 ≥0.95（UI 文本对 OCR 友好，
+     高于 ⑫ 通用档 0.95 同线）；
+  3) **取证问答轴（自证）**：evals/screenqa——「X 失败时屏幕上是什么」证据链问答
+     准确率 ≥75%（冻结回放语料，recipe 公开）；
+  4) **精度轴（无 holder 发布）**：触发精度 ≥95% ∧ 漏触发率 ≤10%。
+  **V3 例外条款**：附件二进制按保留策略清理（默认 7 天），账本 tombstone 永留，
+  记忆内容红线不受影响。MIRIX 的 ScreenshotVQA +35% 为其基准内相对 delta，无绝对
+  分可对表——我方以绝对准确率发布并注记口径差异。
+- **机制**：宿主 hook→触发器→attachment 通道→OCR→caption 入索引；保留期走
+  review 门。
+- **证明口径**：evals/screenqa（≥75%）+触发精度/漏触发（冻结回放语料）+
+  `bench attachment_retention@20k`+roundtrip+opt-in 默认关断言+V3 例外断言
+  （附件删/账本 tombstone 在）。
+- **等级**：C（自证轴；升级路径：公开 screen-QA fixture 接入→B）。**工作量**：M。
 
 ### ㊴ in-repo 可复现评测 harness（全溯源）
 
@@ -727,22 +832,37 @@
 
 - **上限**：端到端语言保留（hindsight 唯一明示）｜CJK 分词器（agentmemory）。
   （上限表·㊶）
-- **目标（等级 C）**：原文零翻译保留（FS 真相源机制性保证——结构性事实非特性宣传）
-  +jieba 可选（eco[nlp]；2-gram 降级保留）+zh/en/ja 评测切片固定入库。
-- **机制**：分词器进 retrieve.terms 可插拔位；FTS5 tokenizer 随语言。
-- **证明口径**：evals/multilingual 三语分档；jieba on/off 对照。
-- **等级**：C。**工作量**：S。
+- **目标（等级 C·自证轴）**：把「保留」打成三条量化判据：
+  1) **原文保真**：FS 真相源机制性保证+property 测试 10,000 条随机 Unicode
+     （CJK/emoji/RTL/bidi 混排）逐字节 roundtrip=10,000/10,000；
+  2) **检索质量**：zh/en/ja 冻结切片 recall@5 各 ≥0.85；jieba（eco[nlp]）on/off
+     消融对照表（2-gram 降级档保留）；
+  3) **跨语检索（超「保留」轴——hindsight 只主张不翻译，未主张跨语命中）**：跨语
+     查询召回 ≥0.75（zh 查询→en 记忆），经双语术语桥（零 LLM，eco[nlp] 术语映射）
+     挂查询扩展——不做静默翻译，原文保真不受损。
+- **机制**：分词器进 retrieve.terms 可插拔位；FTS5 tokenizer 随语言；术语桥挂查询
+  扩展（recipe 可配）。
+- **证明口径**：evals/multilingual 三语分档+跨语档；unicode roundtrip property
+  （10k/10k）；jieba on/off 对照。
+- **等级**：C（自证轴）。**工作量**：S。
 
 ### ㊷ 习惯置信度学习（instincts）
 
 - **上限**：continuous-learning-v2（ECC 唯一）。（上限表·㊷）
-- **目标（等级 C——校准主张收窄：合成日志验自家规则是循环，终审成立）**：instinct 表
-  +adopt 信号学习+SessionStart 按置信度×相关度排序注入（预算内）+/instinct 全套；
-  ECE<0.1 仅作内部一致性检查，真实 adopt 账积累后重测（v4.x 后续项）。
-- **机制**：adopt 信号=inject_event 与后续 tool 事件关联窗口；更新规则显式可配。
-- **证明口径**：evals/instinct（内部一致性口径标注）ECE<0.1；注入排序+预算截断显式
-  标注测试。
-- **等级**：C。**工作量**：M。
+- **目标（等级 C·自证轴）**：ECC 未发布校准/效用数字——我方定义三轴并自证：
+  1) **效用轴**：注入 vs holdout 双组 A/B（冻结分流协议）——被注入 instinct 组采纳率
+     较 holdout 组 ≥+15pp；
+  2) **校准轴**：置信度 ECE <0.1，用**累积真实 adopt 账**（非合成日志——合成日志验
+     自家规则是循环，终审成立）度量并发布校准曲线；低于线的 instinct 自动降级
+     propose-only；
+  3) **自净轴**：滑动窗口效用 <0 的 instinct 自动生成日落提案（人审 apply）。
+  机制全账本化：adopt/reject/override 信号=inject_event 与后续 tool 事件关联窗口；
+  更新规则显式可配可审计；SessionStart 排序=置信度×相关度×新鲜度（预算内截断
+  显式标注）。
+- **机制**：instinct 表+holdout 分流器+日落提案器（㊲ 通道）。
+- **证明口径**：evals/instinct（A/B ≥+15pp+ECE<0.1 真账+日落提案 e2e）；分流与
+  预算截断显式标注测试。
+- **等级**：C（自证轴；升级路径：跨用户真账积累→B）。**工作量**：M。
 
 ### ㊸ agent 状态开放格式（.af 类）
 
@@ -756,37 +876,56 @@
 ### ㊹ 自改进 harness（mods 类）
 
 - **上限**：mods 可重写自身 harness（letta-code 唯一）。（上限表·㊹）
-- **目标（等级 C——有意收窄+propose-only 降级）**：有界自改进：类型化补丁（config
-  权重/同义词表/charter 条文/检索配方）默认 propose-only（人审 apply），补丁范围不含
-  代码（显式让轴声明）；红线不可补丁（独立红线检查器）。
-- **机制**：补丁=结构化提案→review（延迟选项）→guard→apply（git commit）；红线
-  检查器 apply 前硬拒。
-- **证明口径**：补丁生命周期测试；propose-only 默认断言；红线防御测试（试图关掉
-  unlink 禁令必失败留账）。
-- **等级**：C。**工作量**：M。
+- **目标（等级 C·自证轴）**：**能力轴对齐 letta-code（harness 可改写自身），安全面
+  超出**：补丁四级——L1 声明式补丁（config 权重/同义词表/charter 条文/检索配方）；
+  L2 评分器 DSL（受限表达式解释器，白名单算子集公开，无任意代码执行面）；
+  L3 声明式能力件（gate 钩子/scorer 挂点，YAML 声明）；L4 **代码补丁走证明携带
+  协议**：提案自带生成测试→隔离克隆（git worktree）跑全量套+红线检查器+崩溃注入
+  →全绿才可入 review，人审 apply，红即自动回滚。全程 propose-only 默认+延迟选项
+  （提案落账 24h 后方可 apply，可配）+红线不可补丁（独立红线检查器 apply 前硬拒）。
+  **自证判据**：N≥10 种子改进任务端到端接受率 ≥70% ∧ 红线零违例 ∧ 对抗补丁
+  （试图关 unlink 禁令）必失败留账。
+- **机制**：补丁=结构化提案→review（延迟可配）→guard→apply（git commit）；
+  worktree 隔离跑套件；DSL 解释器与算子白名单入仓。
+- **证明口径**：evals/selfimprove（≥70% 接受+红线零违例）；补丁生命周期测试；
+  L4 隔离跑套+自动回滚演示测试；红线防御测试。
+- **等级**：C（自证轴；升级路径：第三方补丁实战→B）。**工作量**：M。
 
 ### ㊺ 上下文文件系统与 xAFS token 效率
 
-- **上限**：SMFS xAFS：Claude 3.0×、Codex 1.75×（supermemory 自报，其自家 harness）。
-  （上限表·㊺）
-- **目标（等级 C——轴改写+超越主张挂起条款同⑱）**：任务导向虚拟视图（/by-topic
-  /timeline /skills 按需物化）+内部回归目标 ≥6× vs naive full-context（我方公开
-  harness 口径声明，supermemory 3.0× 在其不公开 harness 不可对表）；跨口径倍数宣称
-  撤回。
+- **上限**：SMFS xAFS：Claude 3.0×、Codex 1.75×（supermemory 自报，其自家 harness
+  不公开）。（上限表·㊺）
+- **目标（等级 C·自证轴）**：**把不可比打成可比——公开 harness + holder 同台**：
+  1) **公开 harness**：evals/xafs 入仓（N 任务×with/without 记忆×token 全计×判定
+     脚本，判定脚本先于实现提交、sha256 入 receipts），任何人可复跑；
+  2) **同台协议**：supermemory 若 pip/API 可安装，经我方 harness 实测其 xAFS，与我方
+     同表发布；不可安装/不可得则尝试记录+披露行入表，同台主张不虚发；
+  3) **内部下限（必达）**：≥6× vs naive full-context（同 harness 口径）∧ 成功率非劣
+     （差 ≤2pp）；
+  4) **机制来源**：任务导向虚拟视图（/by-topic /timeline /skills 按需物化，视图选择
+     挂㉚预算路由）。
+  supermemory 3.0×（其 harness）与我方数字（公开 harness）同表分列、口径各自注记，
+  不做跨口径合并宣称。
 - **机制**：虚拟视图=物化视图家族新成员；视图选择挂㉚预算路由。
-- **证明口径**：evals/xafs：N 任务 with/without tokens+成功率（harness 公开，口径
-  声明入库）。
-- **等级**：C。**工作量**：M。
+- **证明口径**：evals/xafs（≥6× ∧ 非劣 ≤2pp）+同台表（supermemory 实测行或披露行）
+  +harness 公开可复跑断言。
+- **等级**：C（自证轴；升级路径：同台实测行入表→B）。**工作量**：M。
 
 ### ㊻ 记忆节点情绪显著性（poignancy）
 
 - **上限**：poignancy 字段参与检索打分（generative_agents 谱系唯一）。（上限表·㊻）
-- **目标（等级 C——agent 语义重写）**：任务显著性：poignancy=任务损失/错误严重度
-  信号（工具失败代价、返工量、里程碑中断、用户强调），进④第三因子+dream 优先级；
-  规则赋值+可选 LLM。
-- **机制**：frontmatter 字段+门④ 第三因子+dream 队列优先。
-- **证明口径**：赋值矩阵单元测试；半衰期延长断言；dream 优先级测试。
-- **等级**：C。**工作量**：S。
+- **目标（等级 C·自证轴）**：generative_agents 的 poignancy 是 LLM 打 1-10 分参与
+  检索、无 provenance、无效用证明；我方做**任务显著性三源融合+效用证明**：
+  1) 赋值三源——规则源（工具失败代价=cost 账本、返工量=supersede 链长、里程碑
+     中断=handoff 中断事件、用户强调=显式旗标）+可选 LLM 源+人工源，**每条带
+     provenance（哪条规则/哪次事件，holder 无此字段）**；
+  2) 生效三处——④第三因子+dream 队列优先+**高显著性保护下限（永不进 evicted 档）**；
+  3) **效用轴（自证）**：冻结回归 A/B——带/不带显著性，关键损失事件召回 ≥+10pp
+     且 faithfulness 不降；赋值矩阵 golden+敏感性扫描。
+- **机制**：frontmatter 字段+门④ 第三因子+dream 优先级+evicted 保护名单。
+- **证明口径**：赋值矩阵单元测试+provenance 100% 断言+evals/poignancy A/B
+  （≥+10pp ∧ faithfulness 不降）+dream 优先级测试。
+- **等级**：C（自证轴）。**工作量**：S（A/B 借 ⑱ 任务 harness）。
 
 ### ㊼ 自动课程（探索驱动任务生成）
 
@@ -810,14 +949,14 @@
 |---|---|---|---|---|
 | M0 | **评测与数据地基** | eval.py+receipts+bench 方差协议（≥5 轮+全距）+**数据集两批审计**（一批承重：LongMemEval-S/HaluMem/⑱任务集源；二批：LoCoMo-v2/PersonaMem/τ²/BEAM/.af fixture——license/可得性/pinned 下载脚本/存储预算）+**审计判不可得→北极星表回写触发器** | **4 周**（终审成立：r2 的 3 周塞 6+ 份语料必跳票——冻结语料族下放 M3/M4/M7） | eval.py --suite all 出首份 receipts；一批审计表入库；方差协议生效 |
 | M2a | **R4 五账一形（还债）** | **具体设计（r3 补——终审成立：全仓无设计物）**：统一账表 `ledger_events(ts, gate, action, target, subject_id, note, evidence, chain)` 单表+动作枚举 CHECK+一次性迁移命令 `eco migrate-ledger`（旧 12 表→新形态，账行逐行搬运+chain 重建）+runner 零正则（动作枚举约束） | 2 周 | 账形统一断言（五账查询全走单一事件表+字段集统一）；迁移后事件数守恒断言；R9「R4 之前不动工」被 honoring |
-| M1 | **检索引擎 v5 + serve** | FTS5+图局部 hop+RRF+per-hit 解释+预算路由+两通道注入+eco serve 常驻；**消融阶梯**（FTS→+vec→+graph→full 逐档 delta） | 5-6 周 | ①钉 1-3 全落地（分母/版本锚点/消融阶梯完整出数）∧ FTS 基线追平 0.951（同口径工程预期）∧ 全栈测量值发布；**0.98 未达→降档协议**（回写挑战值+差距分析，非全有全无）；前缀稳定+bench 双报 |
-| M2b | **知识网+记忆海** | rel 双时态五边+trace+blast radius；sea+唤醒计账（R9 拍板变更两处待拍板，§7） | 4-5 周 | ③双对照（vs dense ≥+7pp ∧ vs BM25-only ≥+10pp）；㊱ e2e；海断言 |
+| M1 | **检索引擎 v5 + serve** | FTS5+图局部 hop+RRF+per-hit 解释+预算路由+两通道注入+eco serve 常驻+写入管线缓冲化；**消融阶梯**（FTS→+vec→+graph→full 逐档 delta） | 5-6 周 | ①钉 1-3 全落地（分母/版本锚点/消融阶梯完整出数）∧ FTS 基线追平 0.951（同口径工程预期）∧ 全栈测量值发布；**0.98 未达→降档协议**（回写挑战值+差距分析，非全有全无）；前缀稳定+bench 双报；㉑㉒㉓ 新 bench target 出数（durable ≥1,000/s/缓冲 ≥5,000/s、5k-1M 延迟矩阵、scale@1M 斜率 <1——护栏基线同步） |
+| M2b | **知识网+记忆海** | rel 双时态五边+trace+blast radius；sea+唤醒计账（R9 变更两处已由 2026-11-12 拍板覆盖生效，§7） | 4-5 周 | ③双对照（vs dense ≥+7pp ∧ vs BM25-only ≥+10pp）；㊱ e2e；海断言 |
 | M3 | **睡眠引擎+去重** | dream 五作业+幂等/lease/续跑+四段去重+事务合并+**⑤场景库 v1/⑨语料 v1 冻结交付** | 3-4 周 | ⑧双档门（rich ≥+5pp ∧ sparse ≥0 ∧ golden ≥0）；⑨ P/R+崩溃注入 |
 | M4 | **任务记忆+协调原语** | Handoff 协议+claim-once+tool-trace+五原语+**⑱内部任务集 v1 冻结交付** | 4-5 周 | ⑱内部层 ≥+15pp/token −30%（内部口径）；㉟四场景 |
-| M5 | **安全面** | PII 双面防护+vault 根+审计链+多根联邦+WAL/guard/crash+circles fail-open 修复 | 3-4 周 | ⑯三指标；crash ×1,000；泄漏矩阵两腿；缓冲窗口崩溃零丢失 |
+| M5 | **安全面** | PII 双面防护+vault 根+keyring（crypto-shredding）+审计链+合规自证包+多根联邦+WAL/guard/crash+circles fail-open 修复 | 3-4 周 | ⑯三指标+shredding property+compliance_audit 全绿；crash ×1,000；泄漏矩阵+尾隔离 p95 劣化 ≤10%；缓冲窗口崩溃零丢失 |
 | M6 | **git 联邦+开放格式+冷启动** | 门跑自动 commit+push/pull 合并驱动+eco-bundle+bootstrap | 2-3 周 | roundtrip 无损；双克隆同步；自举 bench |
-| M7 | **认知增量层** | 技能蒸馏+schema 画像+instinct+课程+poignancy+**⑬⑫㊼语料 v1 冻结交付** | 4-5 周 | 各 evals 出数（内部口径标注） |
-| M8 | **半自动自进化+收口+发布** | evolve propose-only+观测舱 v5+SLO 化+测试 ≥2,000+smoke matrix | 2-3 周 | 四列报告全绿；五形态 smoke 绿；发版 |
+| M7 | **认知增量层** | 技能蒸馏+schema 画像+instinct+课程+poignancy+attachment/取证+模型三件套+虚拟视图+**⑬⑫㊼语料 v1 冻结交付** | 4-5 周 | 各 evals 出数（内部口径标注）：⑭ 装配 p50 ≤50ms+provenance 100%；㊷ A/B ≥+15pp；㉛ 两件开放权重 lift 出数；⑫ hit@1 ≥0.95+20k 速率；㊻ 效用 ≥+10pp；㊶ 三语 ≥0.85+跨语 ≥0.75 |
+| M8 | **半自动自进化+收口+发布** | evolve propose-only+㊹类型化/代码补丁+⑪SLO 契约+⑲review/CAS+㉜路由注册表+观测舱 v5+SLO 化+测试 ≥3,000 六轴+smoke 9 形态+zipapp+操作面精益 | 2-3 周 | 六轴报告全绿（≥3,000）；㊹ selfimprove ≥70%+红线零违例；㊺ 同台表；9 形态 smoke+zipapp 冷启动 ≤5s 绿；⑪ SLO 违反必红；⑲ CAS 必拒+terminal 不可改；㉜ 路由三态断言；发版 |
 
 总计 ≈ **33-41 周**（单人业余）≈ 3 个月全职。每步交付不依赖后续步。
 
@@ -825,6 +964,33 @@
 回写：§0 等级账+§9 判据表改「放弃/降档」态）+保底组合失败→蓝图标「部分交付」并改写
 §0 头条。**数字未达降档协议**（r3 新增，终审成立）：A 级承诺值未达时，测量值照发
 receipts+目标回写挑战值+差距分析入 CHANGELOG——测量与承诺分离，永不静默。
+
+### 5.1 实施组织与质量闸门（v3.5.0 拍板落地，2026-11-12）
+
+- **组织**：大块（=本表里程碑 M0-M8 九块；M2a 折进 M1 首组，执行序不变——R4 仍在
+  海/网与检索重构之前）→ 小组（2-4 个/块）→ 工作项（2-5 个/组，**组内文件互斥可
+  并行**；全切分=30 组 88 项，见工作流 TaskBreakdown 交付物）；块间串行（组组全过
+  才进下一大块），组内并行，跨组/跨块撞文件的依赖显式标注（如 M1 的 R4 前置组先行、
+  cli.py 段错峰合入）。
+- **工作项级**：实施者对自己代码跑最小验证（verify 命令绿）。
+- **小组级闸门**（四件全过才算组过）：**最小验证全绿 + code review + 安全性检查 +
+  变异性测试**；组组全过才进下一大块。
+- **质量五条硬标准**贯穿全部工作项：性能极致（护栏 2×+北极星对表）、操作简单
+  （CLI/文档面显式工作项，M8-G4）、逻辑闭环（每维证明口径可跑）、代码干净
+  （core 纯 stdlib+extras 显式档）、GUI 精益求精（显式工作项，M8-G3）。
+- **全局硬约束（任何工作项不得破坏）**：sa 兼容契约（`route`/`catalog`/`l1` 不带
+  --role 输出逐字节一致，cli.py:254/430/599、retrieve.py:202；可跑命令
+  `python tests/test_sa_contract.py`——v3.5.0 起由 M0-G3-3 纳入 run_tests 组与每块
+  闸门，ROLE_PENDING 翻绿后含 role 套件）；四道门治理内核（gates.py 结构与语义
+  回归绿）；`tools/bench.py` 既有口径与达标线（护栏 2×——bench.py:711-724 **既有
+  12 项** TARGETS 名单与 note 逐字不变；**允许追加新 target**：追加项自带口径
+  note，落地时同步写护栏基线并进同一护栏测试；M0-G3 基线测试钉死）。
+- **verify 文件归属规则**：凡工作项 verify 指向的文件，必须出现在本项或更早项的
+  files[]——新文件由本项创建并列入 files[]；既有文件列入 files[] 以纳入互斥检查。
+- **每块完成判据**：组组闸门全过 ∧ bench 全量护栏绿 ∧ sa 契约回归绿
+  （`python tests/test_sa_contract.py`）∧ 四门行为回归绿 ∧ 本表验收行勾稽。
+- 打磨标准：反复打磨到能当**发布产品**的水平——每个工作项的验收口径就是发布验收
+  口径，不存在「先过再打磨」的二档。
 
 ---
 
@@ -844,12 +1010,17 @@ receipts+目标回写挑战值+差距分析入 CHANGELOG——测量与承诺分
 9. **解释器性能包络** → 热点下沉 SQLite C 层+serve 常驻+剩余差距入分档声明。
 10. **数据集可得性/license** → 两批审计+pinned 脚本+合成替身标注+**判不可得→北极星
     回写触发器**（r3 新增）。
-11. **历史兑现率** → R4=M2a 独立还债里程碑（有具体设计物，r3 补）；范围对账使挂账
-    可见。
+11. **历史兑现率** → R4=独立还债里程碑（有具体设计物，r3 补；v3.5.0 切分折进 M1
+    首组先行）；范围对账使挂账可见。
 12. **自证同手残差**（r3 新增，终审成立：冻结只防改题不防出题人=设计人同手）→
     B 级边界声明（§0）+构造 recipe 公开+下界档约束+本工作流多轮独立批判充当外部
     审查+公开基准接入后升级 A。
 13. **M0 跳票连锁**（r3 新增）→ M0 扩 4 周+语料下放对应里程碑+两批审计分轻重。
+14. **小模型训练可行性**（v3.5.0 新增，㉛）→ rerank/decide 为判别小模型（非生成大
+    模型）；数据=本仓日志蒸馏+冻结；训练失败降档=回退确定性特征重排+规则裁决
+    （能力流关闭旗标留痕）；北极星主张不依赖模型档。
+15. **holder 同台协议依赖可安装性**（v3.5.0 新增，㊺/①/㉕）→ 不可得时尝试记录+
+    披露行入表，同台宣称不虚发；自证轴判据独立成立，不因同台落空而失去量化承诺。
 
 ---
 
@@ -859,19 +1030,22 @@ R9 两块地基采纳升格；对用户拍板的 honoring（r2 起）：
 
 | R9 拍板 | 蓝图处置 |
 |---|---|
-| 「R4 之前不动工」 | **照办**：R4=M2a 独立还债里程碑（2 周，r3 补具体设计物），海/网排其后 |
-| 「v1 只海不网」 | 变更列为待拍板项①（不单方面生效） |
-| 海检索「先词面后向量」 | 变更列为待拍板项②（海 v1 直上混合，向量 M1 已就绪） |
+| 「R4 之前不动工」 | **照办**：R4=M1 首组（独立还债里程碑，2 周，r3 补具体设计物——v3.5.0 切分折进 M1-G1 先行，执行序不变），海/网排其后 |
+| 「v1 只海不网」 | 原列待拍板项①——**已由 2026-11-12「全量三层开工」拍板覆盖生效：海+网同批做（M2）** |
+| 海检索「先词面后向量」 | 原列待拍板项②——**已由同次拍板覆盖生效：海 v1 直上混合（向量 M1 已就绪）** |
 | 海/网数据形态三原则 | 保留（零并行存储/账本派生/动作旁账） |
 
 ---
 
 ## 8. 明确不做（诚实边界）
 
-- Parametric 参数记忆；KV-cache 本体管理；持续录屏（做按需取证）；训练自有大模型；
-  合规认证（做可审计证据面）；**自制密码学**（⑯ r2 起）；静默模型下载；engine 级 RLS
-  冒充；默认路径上的 PPR 全图迭代；「业界第一」类修辞；写入面 PII 掩码（r3 起：掩码
-  移注入面，写入面只拒收高危凭据）；陪伴式对话记忆。
+- Parametric 参数记忆；KV-cache 张量本体管理（激活态记忆内核侧四件照做，见㉝）；
+  全帧无差别录屏（触发门控截获已覆盖取证需求，精度/成本判据见㊳）；训练生成式大
+  模型（判别小模型训练属 ㉛ 在做）；对外资质认证发证（依赖发证机构；⑯ 以控制矩阵
+  +脚本审计自证轴覆盖可审计面并映射 GDPR/ISO 控制族）；**自制密码学**（⑯ r2 起）；
+  静默模型下载；engine 级 RLS 冒充（引擎级隔离以 vault 加密根自证，见⑮）；默认路径
+  上的 PPR 全图迭代；「业界第一」类修辞；写入面 PII 掩码（r3 起：掩码移注入面，
+  写入面只拒收高危凭据）；陪伴式对话记忆。
 
 ---
 
@@ -884,17 +1058,17 @@ R9 两块地基采纳升格；对用户拍板的 honoring（r2 起）：
 | ③ | B | `evals/multihop` 双对照 | graph-deep vs dense ≥+7pp ∧ vs BM25-only ≥+10pp；时点断言；默认模式延迟不破 |
 | ④ | B | `evals/decay-sweep` | 敏感性表+语料构造说明入库；判据序断言 |
 | ⑤ | B | `evals/contradictions`（场景库 v1 先冻结+recipe 公开） | 审计模式零改写（机制断言）；自动模式精确率 ≥90%；全留痕 |
-| ⑥ | C | `tests/test_isolation_matrix.py` | API 面全拒+vault 直读得密文+circles 损坏 fail-closed |
+| ⑥ | C | `tests/test_isolation_matrix.py` | 泄漏矩阵=0（角色×圈×操作全组合必拒）+混合根（明文圈可读∧加密圈直读得密文）+capability 撤销即时生效+双 bank 并发不互扰+损坏 fail-closed |
 | ⑦ | B | 全生命周期遍历+面归属 golden | 遍历绿；归属纯函数断言 |
 | ⑧ | B | `evals/dream-delta` 双档 | rich ≥+5pp ∧ sparse ≥0 ∧ golden ≥0 ∧ 幂等；recipe 公开 |
 | ⑨ | B | `evals/dedup`（语料 v1 冻结+recipe） | P/R 曲线；无半合并态；分档 F1 |
 | ⑩ | B | explain golden+rebuild+缓冲崩溃对账 | 逐字段断言；diff 为空；零丢失 |
 | ⑪ | B | SLO 注入+遍历 | sla-violated 必红 |
-| ⑫ | C | `evals/multimodal` roundtrip | caption hit@1 ≥0.9；哈希校验；core 旗标 |
+| ⑫ | C | `evals/multimodal`+`bench attachment_ingest@20k` | 六模态 roundtrip；hit@1 ≥0.95（公开 fixture 优先）；20k 速率发布；tool-trace×poignancy 联动 e2e；core 旗标 |
 | ⑬ | B | `evals/skills`（语料 v1 冻结）+任务重放 | 蒸馏 P/R；token −30%/+10pp（内部口径，公开层接入前超越主张挂起） |
-| ⑭ | C | `evals/persona`+provenance | 字段可回溯；装配 ≤100ms（内部目标） |
-| ⑮ | C | 泄漏矩阵+校验器 | API 面零泄漏+vault 直读密文+拒启 |
-| ⑯ | C | `evals/pii`+vault roundtrip+链测试 | 红队 recall（完备性测试）+注入面误掩码 ≤5%+精确率同报；无 extra fail-closed；篡改必红 |
+| ⑭ | C | `evals/persona`+provenance | 装配 p50 ≤50ms 同轴对表 supermemory；provenance 100%（字段→memory id→账本行）；正确性 ≥90%（冻结集）；diff 时间线 |
+| ⑮ | C | `tests/test_leak_matrix.py`+`evals/tenancy` | 引擎级@零服务器（vault per-tenant 直读得密文）+泄漏矩阵=0+损毁拒启+尾隔离 p95 劣化 ≤10% |
+| ⑯ | C | `evals/pii`+vault/shred 测试+`tools/compliance_audit.py` | 红队 recall ≥0.98+注入面误掩码 ≤5%+精确率同报；shredding（销钥密文不可解∧tombstone 在）；无 extra fail-closed；链必红；控制矩阵全绿签名报告 |
 | ⑰ | B | `evals/crash` ×1,000 | 无撕裂态；guard 必拒；恢复演练 diff 为空；缓冲窗口零丢失 |
 | ⑱ | B→A | `evals/task-continuation`（N≥50，判定脚本先提交） | 内部层 ≥+15pp/token −30%（内部口径）；公开层待 M0 二批审计 |
 | ⑲ | B | 并发编辑+review e2e | CAS 必拒；terminal 不可改；延迟选项可配 |
@@ -903,35 +1077,35 @@ R9 两块地基采纳升格；对用户拍板的 honoring（r2 起）：
 | ㉒ | A* | bench 5k/50k/500k/1M × {cold,warm} | FTS p50 <10ms@50k；hybrid <30ms；向量档 <50ms；环境注记+双报 |
 | ㉓ | A | bench scale @1M+曲线 | 亚线性（斜率 <1）；10M token 摄取；fixtures 审计；不可得→回写撤轴 |
 | ㉔ | A | `evals/token-accounting` | **总注入账（常驻+按需合计）≤522.9 同协议对表**；常驻 ≤200 内部目标分列；faithfulness ≥95% |
-| ㉕ | C | `tools/smoke_matrix.py`+≤20 行示例入库 | 五形态全绿；示例与承诺同一物 |
+| ㉕ | C | `tools/smoke_matrix.py`+zipapp 构建+冷启动 bench | 9 形态 CI 全绿；≤20 行示例×9 入库（承诺与证明同一物）；`eco.pyz` 单文件冷启动 ≤5s；与 ai-memory 40+ 口径差异同表注记 |
 | ㉖ | B | 指标契约+故障看板 e2e | 契约断言；必红 |
-| ㉗ | C | `run_tests.py` 四列报告 | ≥2,000 条（数量轴明让 <7,800）；覆盖率 ≥90%；红线清单（v1 冻结）必杀 100%；crash 全写路径 |
+| ㉗ | C | `run_tests.py` 四列+六轴报告 | ≥3,000（与 7,800 差距注记入 receipts）；红线清单（v1 冻结）必杀 100%；crash 全写路径 ×1,000；coverage ≥90%；历史缺陷回归 100%；fresh-clone 双平台 ≤30min |
 | ㉘ | B | recipe 测试+`evals/recipe-grid` | 网格表产出 |
 | ㉙ | B | rebuild+time-travel | 逐位一致；昨日口径断言；vault 受限测试 |
 | ㉚ | B | `evals/tier-accounting`+前缀测试 | 曲线入库；prefix 逐字节相等 |
-| ㉛ | C | `evals/model-tiers`+models pull 测试 | 三档对照表；显式拉取幂等/校验；降级旗标 |
+| ㉛ | C | `evals/model-tiers`+pull 测试+训练 recipe | 三件套对照表；rerank ≤1MB 开放权重 nDCG@5 ≥+8%（held-out）；decide ≤5MB 精确率 ≥85%；权重+recipe+license 公开；pull 幂等/校验；降级旗标 |
 | ㉜ | B | 路由契约测试 | 三态断言；成本落账 |
-| ㉝ | C | 前缀稳定+activation 账 | 字节相等；进出可算 |
+| ㉝ | C | 前缀稳定+复活测试+复用率 bench+activation 账 | 复活 byte-identity；前缀块复用率 ≥80%；进出可算；charter 提案 e2e |
 | ㉞ | B | 双克隆同步+time-travel | 字段级合并断言；冲突入隔离 |
 | ㉟ | B | 协调四场景测试套 | 互斥/送达/接管/回收 |
 | ㊱ | B | 闭包 golden+重物化 e2e | 视图已变断言 |
 | ㊲ | B | `evals/evolve` | +10% ∧ held-out 零回归；propose-only 默认；坏提案必滚；外部效度残差声明 |
-| ㊳ | C | 截图 e2e+保留期+V3 例外断言 | roundtrip；默认关；附件删/账本 tombstone 在 |
+| ㊳ | C | `evals/screenqa`+触发精度+`bench attachment_retention@20k`+V3 例外断言 | 问答 ≥75%（冻结回放语料）；触发精度 ≥95%∧漏触发 ≤10%；20k 速率；默认关；附件删/账本 tombstone 在 |
 | ㊴ | B | `python tools/eval.py --suite all` | receipts 样张+两批审计表入库；判不可得→北极星回写触发器 |
 | ㊵ | B | 自举 bench+pack roundtrip | sanity 断言 |
-| ㊶ | C | `evals/multilingual` | 三语分档输出；jieba on/off |
-| ㊷ | C | `evals/instinct` | ECE<0.1（内部一致性口径）；排序断言 |
+| ㊶ | C | `evals/multilingual`+unicode property | 三语 recall@5 各 ≥0.85；跨语 ≥0.75（术语桥）；roundtrip 10k/10k；jieba on/off 对照 |
+| ㊷ | C | `evals/instinct`（A/B 分流） | 效用 ≥+15pp（vs holdout）；ECE<0.1（累积真账+校准曲线）；自动日落提案 e2e；截断显式标注 |
 | ㊸ | B | spec+roundtrip+.af 导入 | 无损；导入绿；license 记录 |
-| ㊹ | C | 补丁生命周期+红线防御 | propose-only 默认；必滚；红线必守 |
-| ㊺ | C | `evals/xafs` | 内部回归目标 ≥6× vs naive full-context（口径声明）；跨口径倍数宣称撤回 |
-| ㊻ | C | 赋值矩阵+衰减/dream 联动 | 半衰期延长断言；agent 语义 |
+| ㊹ | C | `evals/selfimprove`+补丁生命周期+红线防御 | 四级补丁（含 L4 代码补丁 worktree 隔离全量套）；≥70% 接受+红线零违例；对抗补丁必拒留账；自动回滚演示；propose-only 默认 |
+| ㊺ | C | `evals/xafs`（公开 harness）+同台表 | ≥6× vs naive full-context ∧ 成功率非劣 ≤2pp；supermemory 同台实测行或披露行；harness 公开可复跑断言 |
+| ㊻ | C | `evals/poignancy` A/B+赋值矩阵 | 关键损失事件召回 ≥+10pp ∧ faithfulness 不降；provenance 100%；dream 优先级 |
 | ㊼ | B | `evals/curriculum`（盲区集 v1 冻结+recipe） | 闭合率 ≥50%；claim-once |
 
 ---
 
 ## 10. 现值 → 目标对照（诚实表，含方差）
 
-| 轴 | 本机现值（2026-11-12 实测） | v4 目标 |
+| 轴 | 本机现值（2026-11-12 实测） | v3.5.0 目标 |
 |---|---|---|
 | 检索 | 纯词面线性扫描，无向量/图 | 三路混合+解释面（core=FTS+图；向量属 extra） |
 | search e2e | 56.0ms @300 条（单跑） | FTS p50 <10ms @50k（≥5 轮中位+全距） |
@@ -939,10 +1113,10 @@ R9 两块地基采纳升格；对用户拍板的 honoring（r2 起）：
 | 写入 | write_atomic 0.573-0.653ms/条（口径不含独立 fsync，与旧基线不可比——bench note 自注） | durable ≥1,000/s / 缓冲 ≥5,000/s（两口径分列） |
 | 规模 | bench 口径 300 条 | 1M 条实测 |
 | 注入成本 | 目录 600 字符 ≈400 token+L1 增量 | 总账 ≤522.9 对表；常驻面 ≤200 内部目标 |
-| 测试 | 232 条（pytest collect） | ≥2,000+必杀力四列（数量轴明让） |
+| 测试 | 232 条（pytest collect） | ≥3,000+六轴联合判据（必杀/崩溃/覆盖/历史缺陷回归/方差/fresh-clone） |
 | 基准分 | 无（从未跑过） | ①A 级协议三钉+挑战轴+receipts |
 | 任务基线 | 无 | 内部套件 ≥+15pp（挂起条款标注） |
-| 海/网/技能/PII/协调/多租户 | 不存在（store.py:605 圈 fail-open 为现存裂缝；R4 无设计物→r3 已补 M2a 设计） | 全部落地；R4=M2a 独立还债 |
+| 海/网/技能/PII/协调/多租户 | 不存在（store.py:635-654 圈 fail-open 为现存裂缝；R4 无设计物→r3 已补设计） | 全部落地；R4=独立还债里程碑（v3.5.0 切分折进 M1 首组先行） |
 
 ---
 
@@ -961,10 +1135,10 @@ R4 honoring/serve 常驻/方差协议；反驳并记档：不砍 47 行设计（
 |---|---|---|---|
 | 1 | ㉔「2.6×，同为注入面口径」是拆账比较，违反自家 §6.3——522.9 是对方总账，我方总账含无上限的按需列 | 接受 | ㉔ 重写：**总注入账（常驻+按需合计，同冻结题集同协议）≤522.9 对表**；常驻 ≤200 降为内部结构目标；2.6× 撤回；等级 A（同账对表）。北极星表同步修 |
 | 2 | ① 0.98 无机制因果+abstention 分母未定义（WebFetch 实证 abstention 是五能力之一）+holder 数据集版本不可审计+M1 全有全无无降档协议 | 接受 | ① 协议三钉：金证据子集分母+abstention accuracy 单列；双方数据集版本/sha 入 receipts（LongMemEval v1/v2 日期本会话 WebFetch 实证）；**消融阶梯**（FTS→+vec→+graph→full 逐档 delta）作机制归因；M1 验收改「机制落地+消融完整+FTS 追平 0.951+全栈测量发布」，0.98 未达触发**降档协议**（回写挑战值+差距分析） |
-| 3 | §0「同轴超越 32」记账话术：真正同口径可对照仅 ~5-6 行；㉗ 数量让轴却记混合 | 接受 | §0 重写为证据等级 A6/B26/C15（A=同口径对表可判；B=同轴自建参照、强度弱于 A、升级路径写明；C=轴改写/让轴）；㉗ 改 C（数量轴明让）；B 级诚实边界声明入 §0 |
+| 3 | §0「同轴超越 32」记账话术：真正同口径可对照仅 ~5-6 行；㉗ 数量让轴却记混合 | 接受 | §0 重写为证据等级 A6/B26/C15（A=同口径对表可判；B=同轴自建参照、强度弱于 A、升级路径写明；C=轴改写/让轴——**v3.5.0 已改：C=自证轴，见 §11.4**）；㉗ 改 C（数量轴明让——**v3.5.0 已改：数量 ≥3,000 正面承诺+六轴判据**）；B 级诚实边界声明入 §0 |
 | 4 | ⑱⑬㊺ 自建自判按自家口径纪律永远支撑不了「同轴超越」，公开层又可砍 | 接受 | **超越主张挂起条款**：三维的超越宣称在公开层 receipts 出来前挂起（内部层=回归口径必达）；等级 B（升级路径：公开层→A）；r1 的跨口径倍数早已撤，r3 补挂起机制 |
 | 5 | ③ +7pp 对自家弱基线与 HippoRAG 对强 SOTA 的 +7% 不可同日而语；⑧ duplicate-rich 语料构造成分即注水阀；冻结不防同手 | 接受 | ③ 改「机制增量证明」定位+双对照（vs dense ≥+7pp ∧ vs BM25-only ≥+10pp）；⑧ 双档门（rich 上界档+sparse 下界档 ≥0+golden）+recipe 公开；§0 B 级边界声明（同手残差无法单人消除，缓解=recipe 公开+下界档+多轮独立批判+公开基准升级路径） |
-| 6 | ㉑ 缓冲写路径使 V1 静默降级：账本先行+md 异步 → V1 反转或静默丢 | 接受 | V1 重写为**双写真相+双向重放可逆**（账本 candidate 行含全文，ledger.py:50 实证——md 缺失从账本重放，零丢失有断言）；缓冲窗口崩溃→重启对账→零丢失进 ⑩/⑰/㉑ 证明口径 |
+| 6 | ㉑ 缓冲写路径使 V1 静默降级：账本先行+md 异步 → V1 反转或静默丢 | 接受 | V1 重写为**双写真相+双向重放可逆**（账本 candidate 行含全文，ledger.py:50 实证——md 缺失从账本重放，零丢失有断言；v3.5.0 修正：实为 ledger.py:52）；缓冲窗口崩溃→重启对账→零丢失进 ⑩/⑰/㉑ 证明口径 |
 | 7 | ㊳ 保留期清理与 V3 永不物理删除正面冲突，无 carve-out | 接受 | V3 增附件例外条款：记忆内容永不删；**附件二进制按保留策略清理（账本 tombstone 永留）**——隐私与红线以「内容 vs 载体」划界；㊳ 证明口径加 V3 例外断言 |
 | 8 | ⑯ 写入面 PII 掩码永久毁任务记忆本体（路径/ID/token 恰是 ⑱ 最需要的），与主攻互斥 | 接受 | V7/⑯ 位置修订：**写入面只拒收高危凭据类**（进 quarantine 留账）；**掩码移注入面**（默认开）——FS 真相源与溯源链保真，⑱ 不受损；误掩码率改在注入面对 ID/path/token 密集语料计量 |
 | 9 | M2a(R4) 全仓无设计物、范围不明、锁死海/网、5-6 周无依据 | 接受 | R4 独立成 M2a（2 周）+具体设计物入蓝图（统一 ledger_events 单表 schema+动作枚举 CHECK+eco migrate-ledger 一次性迁移+事件数守恒断言）；M2b 海/网 4-5 周 |
@@ -972,9 +1146,19 @@ R4 honoring/serve 常驻/方差协议；反驳并记档：不砍 47 行设计（
 
 ### 11.3 终审中站不住而反驳的（无整项；两处半反驳已记）
 
-- 「㉗ 数量 2,000 也是堆砌」——数量目标保留但已声明为副产品（C 级让轴+必杀力主张轴），
-  r2 处置不变。
+- 「㉗ 数量 2,000 也是堆砌」——数量目标保留但已声明为副产品（C 级让轴+必杀力主张轴
+  ——**v3.5.0 已改：数量 ≥3,000 正面承诺+六轴判据，见 §11.4**），r2 处置不变。
 - 「冻结语料同手残差使 B 级自证循环」——残差成立且已声明（§0 B 级边界）；但「循环」
   不等于「无效」：下界档约束（⑧ sparse 档）+BM25 强参照（③）+recipe 公开+多轮独立
   批判已把同手风险压到可披露、可升级（公开基准接入→A）的程度。单人项目里这是
   能做到的诚实上限，不是伪装的免疫。
+
+### 11.4 v3.5.0 回炉（用户拍板 2026-11-12：五条处置）
+
+| # | 拍板 | 处置 |
+|---|---|---|
+| 1 | 全量三层开工（M0-M8 全做），版本号定为 v3.5.0（否决跳代称谓方案） | 全文版本定位改 v3.5.0；「内核」称谓改 v3.5；文档改名《超越SOTA蓝图-v3.5.0-设计.md》且旧文件删除；r3 的「待拍板项①②」（海+网同批/海检索直上混合）由「全量三层开工」拍板覆盖生效 |
+| 2 | 15 个 C 级维度逐轴硬打不让轴：撤「让渡/让轴/生态位差异」话术，重新设计成真实的显著超越；无 holder 的轴（如合规认证）定义轴并自证 | §0 硬打总则（五条）+C 级定义改「自证轴」；§4 十五维全重写（⑥⑫⑭⑮⑯㉗㉝㊶㊷㊹㊻㉕㊳㉛㊺——同口径对表/holder 同台/定义轴自证三路打法）；§9/§10 判据同步；§8 措辞清理 |
+| 3 | 质量五条硬标准（性能极致/操作简单/逻辑闭环/代码干净/GUI 精益求精） | §5.1 质量闸门落地；GUI（M8-G3）与操作面（M8-G4）为显式工作项 |
+| 4 | 实施组织：大块→小组→工作项；工作项级最小验证；小组级四件闸门（最小验证+code review+安全性+变异性测试）；组组全过才进下一大块 | §5.1 实施组织与质量闸门；TaskBreakdown（九大块 30 组 88 工作项）另行交付 |
+| 5 | 全局硬约束：sa 兼容契约/四道门治理内核/bench.py 既有口径与达标线（护栏 2×） | §5.1 硬约束条（含代码锚点 cli.py:254/430/599、retrieve.py:202、bench.py:711-724）+M0-G3 护栏基线测试 |
