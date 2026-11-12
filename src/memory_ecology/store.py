@@ -444,7 +444,8 @@ def iter_candidates(pending_dir: Path, scope: str | None = None, text_cache: dic
     `text_cache`（可选 dict）：本生成器每读一个候选文件就把 `(file → 正文)`
     记进去——调用方（门① 归档段）据此**复用同一遍读**，不再回磁盘重读
     （v3.4.2 热点 9 收口：在读文件只读一遍）。键是被打开的文件 Path，
-    因此它同时是"本轮真正读过的文件"的准确清单。
+    因此它同时是"本轮真正读过的文件"的准确清单。值 `None` 是**读失败哨兵**
+    （strict 读、OSError 时留痕）——不是正文，归档段不得据此判消费。
     """
     p = Path(pending_dir)
     if not p.is_dir():
@@ -462,7 +463,18 @@ def iter_candidates(pending_dir: Path, scope: str | None = None, text_cache: dic
         if scope and sc not in (scope, "global"):
             continue
         sess = session_of_file(f)
-        raw = paths.read_text(f)
+        # **读失败不吞**（H2：损坏必须可见）：非 strict 的 read_text 会把
+        # 「读不了」伪装成「空文件」，门① 归档段据此判「无未消费候选」→
+        # mark_consumed 静默改名 .done.md，候选无声丢失且无损坏痕。改 strict
+        # 读：OSError 时在 text_cache 里留 None 哨兵（与"空文件=空串"可区分）
+        # 并跳过本文件——文件留在 pending 原地，本轮不产出候选；门① 看到哨兵
+        # 落损坏账（gates.integrate 的读失败留痕段）。
+        try:
+            raw = paths.read_text(f, strict=True)
+        except OSError:
+            if text_cache is not None:
+                text_cache[f] = None
+            continue
         if text_cache is not None:
             text_cache[f] = raw
         for i, raw in enumerate(raw.splitlines(), 1):
@@ -563,8 +575,13 @@ def unconsumed_in_file(f: Path, known: set, body_max: int = BODY_MAX,
     否则相似合并掉的文件会被判成"未消费"，pending 永远不空（实测复现）。
 
     读失败**向上抛**（strict，与 load_detail/scan_damaged 同口径）：吞成 0 =
-    "读不到 ≡ 全部可归档"——本函数是门① 归档判定的依据，那会把读失败的
-    候选文件静默改名归档、候选无声丢失（损坏必须可见，H2）。
+    "读不到 ≡ 全部可归档"，会把读失败的候选文件静默改名归档、候选无声丢失
+    （损坏必须可见，H2）。
+
+    门① 的**运行路径**已不走本函数：integrate 用 iter_candidates(text_cache=)
+    的一遍读 + `unconsumed_counts` 在内存里判定（读失败留 None 哨兵、文件留在
+    pending 并落损坏账——见 gates.integrate 的读失败留痕段）。本函数是同一
+    口径的落盘版，现在只剩 tests / tools（口径校验、bench）在调用。
     """
     raw = paths.read_text(f, strict=True)
     n, _ = unconsumed_counts(raw, scope_of_file(f, pending_root), known, body_max)

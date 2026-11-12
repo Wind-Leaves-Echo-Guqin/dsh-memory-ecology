@@ -5,9 +5,10 @@
 
   no-role 套件（现在就必须全绿）：
     重建临时 root（init → circles-write → deposit×2 → reconcile 固定种子），
-    逐条重放六条命令——route --cwd / catalog / l1 / health / circle-attach /
-    gate all（末位；钉 v3.4.2 新增的 auto_prune，见 golden[6] 注），输出与
-    2026-11-12 抓取的基线**逐字节**一致（UTF-8 字节级比对）。
+    逐条重放 GOLDEN 里的基线命令——route --cwd / catalog / l1 / health /
+    circle-attach，及 golden[6]（gate all，仅其所在仓参与重放；两仓差异见
+    下方 SA-CONTRACT-DIVERGENCE 标记），输出与 2026-11-12 抓取的基线
+    **逐字节**一致（UTF-8 字节级比对）。
 
   role 套件（enforcement：ROLE_PENDING=False，任何红都算失败）：
     route/catalog/l1 的 --role 契约 + 关键回归断言：**不带 --role** 调用
@@ -37,6 +38,11 @@
        （历史注：sa 实施落地前 ROLE_PENDING=True，role 套件按"预期红签名"
        放行；实施落地后已翻 False，现在是纯 enforcement——该开关只在
        下一轮契约基线重抓时才允许再动。）
+
+双仓同步（防漂移）：本文件与镜像仓（C:/Users/qy160/dsh-memory-ecology 的
+core/tests/test_sa_contract.py）是同一契约的两份副本，**golden 单源在本仓**。
+剥掉 SA-CONTRACT-DIVERGENCE 标记段后两份必须逐字节一致；对拍/同步跑
+本仓 `python tools/sync_sa_contract.py --check`（不一致即退出码 1）。
 """
 from __future__ import annotations
 
@@ -149,11 +155,14 @@ GOLDEN = [
      '- mem-20261112-7da9e181 │ semantic │ 契约基线测试条目：路由最长前缀匹配验证用\\n'
      '- mem-20261112-8191c5b6 │ semantic │ 全局圈候选：契约基线第二条"}',
      False),
+    # >>> SA-CONTRACT-DIVERGENCE（两仓唯一差异段：剥掉本段（含标记行）后，
+    #     两仓副本必须逐字节一致；对拍/同步见 tools/sync_sa_contract.py）
     # golden[6]（gate all）：钉住 v3.4.2 新增的 auto_prune 字段（成功形态
     # skipped=""；失败形态 skipped="error:…" 由 tests/test_core.py 的回归
     # 断言钉）。抓取与重放都必须在 no-role 根、前五条重放之后（同状态）。
-    # 本条在 D 仓（3.4.2）抓取——C 仓 core（3.4.1）尚无 auto_prune 字段，
-    # 两仓同步后再把本条补进 C 侧副本。
+    # 本条在 D 仓（3.4.2）抓取——镜像仓 core（3.4.1）尚无 auto_prune 字段，
+    # 钉不了 gate all。两仓 core 同步 3.4.2 后：删掉两侧标记行（本条保留为
+    # 普通内容），再跑 tools/sync_sa_contract.py --sync --full 整文件收口。
     (["gate", "all"], 0,
      '{"ok":true,"gate1":{"ok":true,"scanned":0,"new":0,"dups":0,"merged":0,"s'
      'uperseded_total":0,"consumed_files":0,"ids":[],"rescoped":[],"blocked":['
@@ -174,6 +183,7 @@ GOLDEN = [
      'e":{"skipped":"","hit_rows_deleted":0,"circle_hit_rows_deleted":0,"backu'
      'ps_archived":0}}',
      False),
+    # <<< SA-CONTRACT-DIVERGENCE
 ]
 
 # 嵌入自检：golden 必须是合法 JSON（防粘贴/转义手误让比对变成空转）
@@ -367,7 +377,7 @@ def compare_golden(tag: str, idx: int, actual_code: int, actual_out: str,
 
 
 def suite_no_role(freeze_dir: Path, results: list) -> None:
-    """重建临时 root 并逐条重放六条命令（+init），与基线逐字节比对。"""
+    """重建临时 root 并逐条重放 GOLDEN（+init），与基线逐字节比对。"""
     root = freeze_dir.parent / "root"
     tmp = root.parent
     # 基线①：init 必须抓在全新根上的第一次（fresh:true）
@@ -377,7 +387,7 @@ def suite_no_role(freeze_dir: Path, results: list) -> None:
                     "exit=%d out=%s" % (code, out.strip()[:200])))
     compare_golden("no-role", 0, code, out, tmp, root, results)
     seed(root, freeze_dir, results, "no-role")
-    for idx in (1, 2, 3, 4, 5, 6):
+    for idx in range(1, len(GOLDEN)):
         argv, _g_code, _g, _p = GOLDEN[idx]
         code, out, err = run_cli(root, freeze_dir, replay_argv(argv, tmp))
         compare_golden("no-role", idx, code, out, tmp, root, results)

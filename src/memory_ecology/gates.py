@@ -221,6 +221,27 @@ def integrate(root, archive: bool = True, dry_run: bool = False,
             per_file[f.relative_to(root.pending).as_posix()] = \
                 per_file.get(f.relative_to(root.pending).as_posix(), 0) + 1
 
+        # **读失败留痕**（H2：损坏必须可见）：iter_candidates 对读不了的候选
+        # 文件不再吞成空串（空串会让归档段判「无未消费候选」→ mark_consumed
+        # 静默改名 .done.md，候选无声丢失），而是留 None 哨兵并把文件留在
+        # pending 原地。这里把哨兵如实落账（与 load_detail/scan_damaged 的
+        # 「读不了」清单同口径）；顺带复检一次区分瞬时/持续——复检成功的文件
+        # 下轮门① 自然重整，持续失败的每轮都留痕，不会被翻篇。
+        damaged: list[dict] = []
+        for p in sorted(file_text):
+            if file_text[p] is not None:
+                continue
+            try:
+                paths.read_text(p, strict=True)
+                why = "读不了：门① 当轮读失败、复检成功（瞬时错误，文件留在 pending 下轮重整）"
+            except OSError as exc:
+                why = "读不了：%s" % str(exc)[:80]
+            damaged.append({"id": p.stem, "path": str(p), "why": why})
+        if damaged and not dry_run:
+            for d in damaged:
+                ledger.event(conn, "gate1.pending-read-failed", d["id"],
+                             "%s %s" % (d["path"], d["why"]))
+
         # 显式取代（外部调用 `supersede` 落账；此处只统计供报告）
         superseded = int(conn.execute(
             "SELECT count(*) FROM gate_log WHERE action='SUPERSEDE'").fetchone()[0] or 0)
@@ -251,12 +272,16 @@ def integrate(root, archive: bool = True, dry_run: bool = False,
             #   · 顺带修 H3 的时序 bug：旧代码在 mark_consumed 改名**之后**才回读
             #     `pending/<rel>`（此时已是 .done.md，读失败落空）→ known.discard
             #     全程 no-op，防回退实际没生效；现在指纹在改名前收集，剔除真正发生。
+            #   · 读失败的文件在 file_text 里是 **None 哨兵**（iter_candidates 已
+            #     strict 化）——与 limit 截断的"没读过"一样不判消费：宁可留在
+            #     pending 下轮重整，绝不把读不了的文件当"全部已消费"改名归档
+            #     （损坏留痕见上方 damaged 段）。
             consumable: set[str] = set()
             consumed_fps: set[str] = set()
             for p in live:
                 raw = file_text.get(p)
                 if raw is None:
-                    continue
+                    continue   # 没读过（limit 截断）或读失败哨兵——都不判消费
                 unconsumed, fps = store.unconsumed_counts(
                     raw, store.scope_of_file(p, root.pending), known, body_max)
                 if unconsumed == 0:
@@ -274,11 +299,16 @@ def integrate(root, archive: bool = True, dry_run: bool = False,
             n = 0
         if not dry_run:
             conn.commit()
-        return {"ok": True, "scanned": scanned, "new": new, "dups": dup,
-                "merged": merged, "superseded_total": superseded,
-                "consumed_files": n, "ids": ids[:50],
-                "rescoped": rescoped[:50],
-                "blocked": blocked[:10], "dry_run": dry_run}
+        out = {"ok": True, "scanned": scanned, "new": new, "dups": dup,
+               "merged": merged, "superseded_total": superseded,
+               "consumed_files": n, "ids": ids[:50],
+               "rescoped": rescoped[:50],
+               "blocked": blocked[:10], "dry_run": dry_run}
+        if damaged:
+            # **增量字段，仅损坏时出现**：happy path 输出形态逐字节不动
+            # （契约 golden 钉着 gate1），调用方按"未知字段忽略"消化。
+            out["damaged"] = damaged
+        return out
     finally:
         conn.close()
 

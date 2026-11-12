@@ -67,6 +67,29 @@
   `_auto_prune` + cli.py `cmd_prune`）：hit 保留期此前读常量 `config.HIT_KEEP_DAYS`
   （circle_hit 走 `config.get`）——eco.toml 里配 `HIT_KEEP_DAYS` 不生效；两处
   统一 `config.get(root, "HIT_KEEP_DAYS", …)`，与 `CIRCLE_HIT_KEEP_DAYS` 同口径。
+- **prune 归档窗口改本地水位**（src/memory_ecology/ledger.py `prune_hit`/
+  `prune_circle_hit`）：归档窗口此前用 sqlite `julianday('now')`（UTC）对
+  `paths.now()` 写入的**本地** ISO 时间戳——错一个时区，归档窗口随时区漂移。
+  改为 Python 侧 `datetime.now()` 算好本地水位再下发（字符串比较，字典序即
+  时间序）。**附带行为变化（如实登记）**：比较从 julianday 算术改字符串后，
+  `ts` 为空串/短截畸形的行从「julianday 解析得 NULL、比较不成立=**永不被删**」
+  变为「`'' < 水位` 成立=**会被删**」——hit/circle_hit 的 ts 由 `paths.now()`
+  写入、生产上不会为空（遥测账本下无实害），但语义确有变化，特此对号。
+  **受影响：手动 `prune` 与 `gate all` 的自动归档**——归档时间窗不再随时区漂移。
+- **`unconsumed_in_file` 读失败由吞 0 改 strict 上抛**（src/memory_ecology/
+  store.py + `iter_candidates`）：吞成 0 =「读不到 ≡ 全部可归档」，会把读
+  失败的候选文件静默改名 `.done.md`、候选无声丢失（H2「损坏必须可见」）。
+  本轮续收口：**门① 生产链路同样 strict 化**——`iter_candidates` 对读不了的
+  候选文件留 `None` 哨兵（不再吞成空串进 text_cache），文件留在 pending
+  原地、下轮门① 自动重整，`gate1` 输出损坏时新增 `damaged` 字段并落
+  `gate1.pending-read-failed` event 账。**受影响：门① 调用方**（happy path
+  输出逐字节不变，`damaged` 仅在损坏时出现；未知字段忽略即可）。
+- **`catalog` 非归一 `--scope` 口径统一**（src/memory_ecology/cli.py
+  `cmd_catalog`）：effective scope 一次 `norm_scope` 归一，预算/过滤/`--role`
+  回显同一变量——传 `"Proj Demo"` 这类非归一值时旧实现两套口径对不上（预算
+  查不到圈、条目过滤不到）。**受影响：传非归一 `--scope` 的调用方**——行为
+  从「两处不一致」变为「与条目落库口径一致」；归一 scope 与不带 `--scope`
+  的输出不变。
 
 ## v3.4.2（2026-11-12）—— 运行时性能收口：12 热点基线→复测 + `tools/bench.py` 交付
 
