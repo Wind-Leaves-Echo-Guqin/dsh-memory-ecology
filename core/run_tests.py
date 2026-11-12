@@ -5,10 +5,11 @@
   1. core         tests/test_core.py          核心：四门/圈/包/数据安全
   2. plugin       plugin/test_plugin.mjs      插件：目录稳定/fail-open/多圈/渲染一致
   3. compat       tests/test_compat.py        与旧 Hermes 线数据面的兼容/只读挂载
-  4. regress      tests/test_regressions.py   回归（含多生态圈）
-  5. concurrency  tests/test_concurrency.py   多进程并发只追加（--fast 跳过）
-  6. stability    tests/test_stability.py     稳定性
-  7. mutation     tests/test_mutation.py      变异测试（证明前几套真的能抓 bug）——默认跑，`--no-mutation` 跳过
+  4. sa-contract  tests/test_sa_contract.py   sa 兼容契约：no-role 基线逐字节重放（必绿）
+  5. regress      tests/test_regressions.py   回归（含多生态圈）
+  6. concurrency  tests/test_concurrency.py   多进程并发只追加（--fast 跳过）
+  7. stability    tests/test_stability.py     稳定性
+  8. mutation     tests/test_mutation.py      变异测试（证明前几套真的能抓 bug）——默认跑，`--no-mutation` 跳过
 
 用法：
     python run_tests.py                    # 全量
@@ -62,6 +63,9 @@ GROUPS = [
     ("core", [PY, str(REPO / "tests" / "test_core.py")], REPO, 300, True),
     ("plugin", ["node", str(REPO / "plugin" / "test_plugin.mjs")], REPO / "plugin", 300, True),
     ("compat", [PY, str(REPO / "tests" / "test_compat.py")], REPO, 300, True),
+    # sa 兼容契约：no-role 基线逐字节重放（现在必须全绿）+ role 套件（sa 实施
+    # 前按预期红、实施后翻 ROLE_PENDING 转 enforcement）——先于任何实现改动落地
+    ("sa-contract", [PY, str(REPO / "tests" / "test_sa_contract.py")], REPO, 300, True),
     ("regress", [PY, str(REPO / "tests" / "test_regressions.py")], REPO, 300, True),
     ("concurrency", [PY, str(REPO / "tests" / "test_concurrency.py")], REPO, 300, False),
     ("stability", [PY, str(REPO / "tests" / "test_stability.py")], REPO, 900, False),

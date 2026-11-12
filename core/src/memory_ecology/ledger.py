@@ -386,29 +386,26 @@ def prune_hit(conn, keep_days: int = 180) -> int:
 
     **这不是"物理删除记忆"**（红线 1 只禁删记忆条目）；hit 是遥测，无界增长会让
     目录排序查询变慢（旧项目已知边界 7）。返回删除行数，调用方必须记账。
+    sqlite3.Error **向上抛、不吞**：吞掉会让失败被记成 0 行（与"无可归档"不可
+    区分），调用方（自动调度水位）会把失败误记成"今天已归档"。
     """
     if conn is None or keep_days <= 0:
         return 0
-    try:
-        cur = conn.execute(
-            "DELETE FROM hit WHERE julianday('now') - julianday(substr(ts,1,19)) > ?",
-            (keep_days,))
-        conn.commit()
-        return int(cur.rowcount or 0)
-    except sqlite3.Error:
-        return 0
+    cur = conn.execute(
+        "DELETE FROM hit WHERE julianday('now') - julianday(substr(ts,1,19)) > ?",
+        (keep_days,))
+    conn.commit()
+    return int(cur.rowcount or 0)
 
 
 def prune_circle_hit(conn, keep_days: int = 180) -> int:
     """`circle_hit` 跨圈命中账归档（同 hit 口径——二轮安全测试：60 次检索
-    刷出 1204 行且 prune 不覆盖它，高频会话可无界刷爆 eco.db）。"""
+    刷出 1204 行且 prune 不覆盖它，高频会话可无界刷爆 eco.db）。
+    sqlite3.Error 同样向上抛（口径见 prune_hit）。"""
     if conn is None or keep_days <= 0:
         return 0
-    try:
-        cur = conn.execute(
-            "DELETE FROM circle_hit WHERE julianday('now') - julianday(substr(ts,1,19)) > ?",
-            (keep_days,))
-        conn.commit()
-        return int(cur.rowcount or 0)
-    except sqlite3.Error:
-        return 0
+    cur = conn.execute(
+        "DELETE FROM circle_hit WHERE julianday('now') - julianday(substr(ts,1,19)) > ?",
+        (keep_days,))
+    conn.commit()
+    return int(cur.rowcount or 0)

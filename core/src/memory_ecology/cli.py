@@ -203,6 +203,10 @@ def cmd_catalog(root, args) -> dict:
         stats=retrieve.hit_stats(root.connect_ro()),
         l1=retrieve.l1_resident(root))
     payload["ok"] = True
+    if getattr(args, "role", None):
+        # sa 兼容 P0：--role 时顶层回显 scope（effective scope 与预算同一口径：
+        # args.scope or "global"）。items[] 七键与不带 --role 的顶层键序不动。
+        payload["scope"] = store.norm_scope(args.scope or "global")
     if args.log_chars is not None and not root.readonly:
         conn = root.connect()
         try:
@@ -365,8 +369,14 @@ def cmd_circles(root, args) -> dict:
 
 
 def cmd_route(root, args) -> dict:
-    scope = store.route_circle(root.path, args.cwd) if args.cwd else "global"
-    return {"ok": True, "cwd": args.cwd or "", "scope": scope}
+    role = getattr(args, "role", None)
+    scope = store.route_circle(root.path, args.cwd, role=role) if args.cwd else "global"
+    out = {"ok": True, "cwd": args.cwd or "", "scope": scope}
+    if role:
+        # sa 兼容 P0：--role 时回显 role（键在 scope 之后——不带 --role 的
+        # 输出仍是 {ok,cwd,scope}，与基线逐字节一致）
+        out["role"] = role
+    return out
 
 
 def cmd_charter(root, args) -> dict:
@@ -530,7 +540,11 @@ def cmd_l1(root, args) -> dict:
                            config.L1_INJECT_BUDGET_CHARS))
     except (TypeError, ValueError):
         budget = config.L1_INJECT_BUDGET_CHARS
-    text, truncated, omitted = retrieve.render_l1_injection(l1, max(60, budget))
+    # sa 兼容 P1：--role 时注入文本按角色分野（Router 气候段先进前缀）；
+    # memory/user 两键归属语义与 sections[] 的 text/hash 载体不动——
+    # 插件 {file}:{hash} 增量指纹账靠它们（plugin/index.js:722-830）
+    text, truncated, omitted = retrieve.render_l1_injection(
+        l1, max(60, budget), role=getattr(args, "role", None))
     return {"ok": True, "budget_chars": max(60, budget),
             "inject_text": text, "truncated": truncated, "omitted_sections": omitted,
             "memory": l1["memory"], "user": l1["user"],
@@ -766,7 +780,8 @@ def cmd_prune(root, args) -> dict:
         return root.readonly_payload()
     conn = root.connect()
     try:
-        n = ledger.prune_hit(conn, keep_days=config.HIT_KEEP_DAYS)
+        n = ledger.prune_hit(conn, keep_days=int(
+            config.get(root.path, "HIT_KEEP_DAYS", config.HIT_KEEP_DAYS)))
         n2 = ledger.prune_circle_hit(conn, keep_days=int(
             config.get(root.path, "CIRCLE_HIT_KEEP_DAYS", config.CIRCLE_HIT_KEEP_DAYS)))
         moved = 0
@@ -809,6 +824,8 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("catalog", help="目录载荷")
     c.add_argument("--limit", type=int, default=0)
     c.add_argument("--scope", default=None)
+    c.add_argument("--role", default=None,
+                   help="宿主角色：带上时顶层回显 scope（不带 --role 输出不动）")
     c.add_argument("--max-chars", type=int, default=None, dest="max_chars")
     c.add_argument("--log-chars", type=int, default=None, dest="log_chars")
     c.add_argument("--session", default="")
@@ -828,10 +845,16 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("circles", help="列圈")
     rt = sub.add_parser("route", help="cwd → 圈")
     rt.add_argument("--cwd", default="")
+    rt.add_argument("--role", default=None,
+                    help="宿主角色（Router/Worker/…）：只在对该角色开放的圈里匹配"
+                         "（圈 roles 空/缺=全角色开放；不带 --role 语义不变）")
 
     l1p = sub.add_parser("l1", help="L1 常驻段（MEMORY.md/USER.md）载荷与注入文本")
     l1p.add_argument("--budget", type=int, default=0,
                      help="注入文本字符预算（默认 L1_INJECT_BUDGET_CHARS=1500）")
+    l1p.add_argument("--role", default=None,
+                     help="宿主角色（Router/Worker）：注入文本按角色分野"
+                          "（Router 气候段在前；不带 --role 拼装次序不变）")
 
     sub.add_parser("charter", help="主圈物理法则段（前缀字节稳定层）")
 

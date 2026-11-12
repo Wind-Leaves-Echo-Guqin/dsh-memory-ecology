@@ -179,8 +179,15 @@ def l1_search_hits(l1: dict, query: str) -> list[dict]:
     return out
 
 
-def render_l1_injection(l1: dict, budget: int) -> tuple[str, bool, int]:
+def render_l1_injection(l1: dict, budget: int,
+                        role: str | None = None) -> tuple[str, bool, int]:
     """L1 载荷 → 插件首轮注入文本（MEMORY.md 全文 + USER.md 摘要）。
+
+    `role`（sa 兼容 P1 分野）：Router（编排者）用户气候段先进前缀，
+    Worker 维持基础段在前的现序。只动 inject_text 的**拼装次序**——
+    memory/user 两键归属语义与 sections[] 的 text/hash 载体不动
+    （插件 `{file}:{hash}` 增量指纹账靠它们，plugin/index.js:722-830）。
+    role=None（不带 --role）次序与 3.4.x 逐字节一致。
 
     预算按字符（与目录段 600 字符同一哲学）；超限**按 § 段从最旧端丢弃**
     并显式标注（L1 是 append-only，尾部是最新条目，保新弃旧）。
@@ -192,14 +199,16 @@ def render_l1_injection(l1: dict, budget: int) -> tuple[str, bool, int]:
         return "", False, 0
 
     def build(kept: list[str]) -> str:
-        parts = []
+        mem_part = []
         if kept:
-            parts.append("L1 常驻记忆（memories/MEMORY.md，%d/%d 段）："
-                         % (len(kept), len(mem_secs)))
-            parts.append("\n§\n".join(kept))
+            mem_part.append("L1 常驻记忆（memories/MEMORY.md，%d/%d 段）："
+                            % (len(kept), len(mem_secs)))
+            mem_part.append("\n§\n".join(kept))
+        user_part = []
         if user_secs:
-            parts.append("用户画像（memories/USER.md 摘要，%d 条）：" % len(user_secs))
-            parts.append("；".join(paths.norm_text(s)[:40] for s in user_secs))
+            user_part.append("用户画像（memories/USER.md 摘要，%d 条）：" % len(user_secs))
+            user_part.append("；".join(paths.norm_text(s)[:40] for s in user_secs))
+        parts = user_part + mem_part if role == "Router" else mem_part + user_part
         return "\n".join(parts)
 
     text = build(mem_secs)

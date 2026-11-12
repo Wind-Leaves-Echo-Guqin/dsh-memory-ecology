@@ -554,6 +554,13 @@ def save_circles(root: Path, data: dict) -> Path:
             "display_name": re.sub(r"[\x00-\x1f\x7f]+", " ",
                                    str(c.get("display_name") or c.get("id") or ""))[:80],
             "match": {"cwd_prefix": [str(x) for x in (c.get("match", {}) or {}).get("cwd_prefix", [])]},
+            # sa 兼容 role 维（P0）：圈声明只对哪些宿主角色开放（Router/Worker/…）。
+            # 空/缺 = 全角色开放——不带 roles 的旧配置语义一字不变（向后兼容硬要求）。
+            # 读侧 _role_allows 对 roles 缺省时兜底读 match.roles（手改文件通道）——
+            # 写侧必须同口径**归位**，否则手配的 match.roles 会在下一次 circles-write
+            # 被剥成 roles:[]（全角色开放）无声扩权。顶层已声明时以顶层为准（读侧同序）。
+            "roles": [str(x) for x in ((c.get("roles") if c.get("roles") is not None
+                                        else (c.get("match") or {}).get("roles")) or [])],
             "budget_chars": int(c.get("budget_chars") or CIRCLE_DEFAULT_BUDGET),
             "catalog_limit": int(c.get("catalog_limit") or CIRCLE_DEFAULT_LIMIT),
             "readonly": bool(c.get("readonly", False)),
@@ -614,6 +621,18 @@ def validate_circles(data: dict) -> list[str]:
                 for pre in prefixes:
                     if not isinstance(pre, str) or not pre.strip():
                         errs.append("circles[%d] cwd_prefix 含空项" % i)
+        roles = c.get("roles")
+        if roles is None:
+            # 与 save_circles 归位 / _role_allows 读侧兜底同口径：match.roles 也
+            # 是合法的声明位，同样要拦畸形形态（否则写侧归位时 dict 会被迭代成
+            # 键列表，静默变成另一种角色集）
+            roles = (c.get("match") or {}).get("roles")
+        if roles is not None:
+            # sa 兼容 role 维（P0）：要声明就声明对——字符串/数字等模糊形态
+            # 会在路由匹配时变成说不清的语义，写侧就拦下
+            if not isinstance(roles, list) or any(
+                    not isinstance(x, str) or not x.strip() for x in roles):
+                errs.append("circles[%d].roles 必须是非空字符串数组（缺省=全角色开放）" % i)
         try:
             b = int(c.get("budget_chars") or CIRCLE_DEFAULT_BUDGET)
             if b < 60 or b > 20000:
@@ -623,8 +642,33 @@ def validate_circles(data: dict) -> list[str]:
     return errs
 
 
-def route_circle(root: Path, cwd: str | None) -> str:
+def _role_allows(c: dict, role: str | None) -> bool:
+    """圈对该角色是否开放。role=None（不带 --role 的旧调用方）**不感知**
+    roles 维——永远放行，匹配语义与 3.4.x 逐字节一致（向后兼容硬要求）。
+    roles 空/缺 = 全角色开放；手改文件允许把 roles 写在 match 里（读侧兜底）。
+    畸形 roles（对象等非数组形态）**fail-closed** 拒绝放行——与 load_circles
+    的 fail-closed 方针一致：说不清的授权语义宁可收窄，不许静默扩权。"""
+    if role is None:
+        return True
+    roles = c.get("roles")
+    if roles is None:
+        roles = (c.get("match") or {}).get("roles")
+    if roles is None:
+        return True       # 完全缺省 = 全角色开放（不要与畸形形态混淆）
+    if isinstance(roles, str):
+        roles = [roles]   # 容错：单个字符串当单元素数组（写侧校验拦得住，读侧别崩）
+    if not isinstance(roles, (list, tuple)):
+        return False      # 畸形形态：fail-closed（写侧 validate_circles 已拦，这里兜底）
+    if not roles:
+        return True
+    return str(role) in [str(x) for x in roles]
+
+
+def route_circle(root: Path, cwd: str | None, role: str | None = None) -> str:
     """cwd → 圈名。**前缀最长匹配**（最近祖先圈）；都不中 → global。
+
+    `role`（sa 兼容 P0）：给了 role 就只在**对该角色开放**的圈里匹配——
+    对该角色全不开放时自然回落 global。role=None（不带 --role）不感知 roles 维。
 
     前缀比较前把分隔符统一成 `/`、去尾分隔符、Windows 下忽略大小写
     （`D:\\Work` 与 `d:\\work` 必须是同一个圈，否则同一项目会因为 shell 起法不同
@@ -634,6 +678,8 @@ def route_circle(root: Path, cwd: str | None) -> str:
     target = _norm_cwd(cwd)
     best, best_len = "global", -1
     for c in data.get("circles", []):
+        if not _role_allows(c, role):
+            continue
         for pre in (c.get("match", {}) or {}).get("cwd_prefix", []) or []:
             p = _norm_cwd(pre)
             if not p:
