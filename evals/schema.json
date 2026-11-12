@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "title": "dsh-memory-ecology 评测 receipts 字段契约（蓝图 ㊴/㉓）",
+  "comment": "单一事实源：必填字段、版本锚点、星号注记规则、回写触发器参数全部只在这里定义；evals/receipts.py 只加载执行，不复制清单（双源必漂移）。蓝图：docs/超越SOTA蓝图-v3.5.0-设计.md §4 ㊴（行 810-819）与 §4 ㉓（行 593-600）。",
+  "receipts": {
+    "required": [
+      "schema_version",
+      "suite",
+      "dataset",
+      "dataset_version",
+      "dataset_sha256",
+      "commit",
+      "hardware",
+      "mode",
+      "answering_model",
+      "created_utc",
+      "metrics",
+      "caliber_notes"
+    ],
+    "field_notes": {
+      "schema_version": "receipts 契约版本，必须等于本文件的 schema_version（契约升级时旧 receipts 可判读）",
+      "suite": "评测套件名（tools/eval.py --suite 的值）",
+      "dataset": "数据集名（小写连字符，与 datasets 表一致，如 longmemeval-s）",
+      "dataset_version": "我方实测所用数据集版本（有锚点的数据集必须命中 version_anchors）",
+      "dataset_sha256": "数据集文件 sha256（全溯源钉 2；pinned 下载脚本可复算）",
+      "commit": "产生该 receipts 的仓库 commit（可复跑锚点）",
+      "hardware": "硬件环境注记（㊴：硬件入 receipts；延迟/吞吐行对表依赖它）",
+      "mode": "运行档位（如 fts / +vec / +graph / full —— 消融阶梯逐档出数）",
+      "answering_model": "答题模型 id 锚点（蓝图 ㊴：答题模型锚点）",
+      "created_utc": "产生时间（ISO-8601 UTC）",
+      "metrics": "指标 dict，非空（每个指标一行，口径注记随行）",
+      "caliber_notes": "口径注记（北极星表 r3 规则：口径注记随行；与上限表口径差异写在这里）"
+    },
+    "formats": {
+      "dataset_sha256": "^[0-9a-f]{64}$",
+      "commit": "^[0-9a-f]{7,40}$"
+    },
+    "formats_comment": "dataset_sha256=64 位十六进制（全溯源钉 2，pinned 下载脚本可复算）；commit=git 短/完整哈希 7-40 位十六进制（可复跑锚点）",
+    "asterisk_rule": {
+      "when": "record 含 holder 字段（对表上限数字）且 holder 缺 dataset_version 或缺 denominator（分母口径）",
+      "require": "record 必须带非空 asterisk 星号注记（例：holder 数据集版本与分母口径未公开——对表带星号）",
+      "blueprint": "§4 钉 2：holder 侧版本未公开处对表带星号；北极星表 0.951 行（ai-memory）即此情形"
+    }
+  },
+  "version_anchors": {
+    "longmemeval-s": ["2024-10-14"],
+    "longmemeval-v2": ["2025-03-04"],
+    "anchor_note": "2026-11-12 蓝图会话 WebFetch 实证（§4 ① 钉 2 · 版本锚点）；对表双方版本/sha 双方入 receipts"
+  },
+  "writeback": {
+    "comment": "审计判不可得 → 北极星表回写触发器（㉓「本行回写撤轴」/ ㊴ 判据 / §6.10 第 10 条）。队列文件 JSONL 追加，人工按队列改北极星表后划掉条目——触发器只负责留痕，不改蓝图。",
+    "action": "撤轴",
+    "trigger_refs": ["㉓", "㊴"],
+    "queue_file": "receipts/writeback_queue.jsonl",
+    "required": [
+      "type",
+      "action",
+      "dataset",
+      "audit_batch",
+      "north_star_row",
+      "trigger_refs",
+      "reason",
+      "created_utc"
+    ]
+  }
+}

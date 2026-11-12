@@ -1,0 +1,336 @@
+{
+  "version": "v3.5.0",
+  "source": "docs/超越SOTA蓝图-v3.5.0-设计.md §0 等级总账 + §9 证明口径总表（r3，2026-11-12）",
+  "note": "47 维证明口径注册表。command 是该维的主口径（可解析、可跑）；判据全文以 criteria 为准（蓝图 §9 判据列逐字保留）。部分引用的 eval 套件/测试文件属 M0 后续批次，落地前该行记『口径已挂、命令未通』，不虚报达成。",
+  "dims": [
+    {
+      "glyph": "①",
+      "name": "检索质量",
+      "grade": "A",
+      "command": "python tools/eval.py --suite longmemeval-s,longmemeval-v2,halumem",
+      "criteria": "金证据子集 hit@5 ≥0.98（消融阶梯归因+双方版本锚点+ai-memory 0.951 对表带星号）∧ 常驻 ≤200 ∧ ≥50k 条 ∧ FTS p50 <10ms；abstention accuracy 单列；未达→降档协议回写"
+    },
+    {
+      "glyph": "②",
+      "name": "语义/向量长期记忆",
+      "grade": "A",
+      "command": "python tools/bench.py --only fts_ingest,vec_backfill_rate,vec_query --json",
+      "criteria": "FTS <500s（同口径）；backfill ≥30/s；向量 p50 <50ms@50k 分区档；重建逐位一致；core 旗标断言"
+    },
+    {
+      "glyph": "③",
+      "name": "知识图谱与关系推理",
+      "grade": "B",
+      "command": "python tools/eval.py --suite multihop",
+      "criteria": "graph-deep vs dense ≥+7pp ∧ vs BM25-only ≥+10pp；时点断言；默认模式延迟不破"
+    },
+    {
+      "glyph": "④",
+      "name": "时序记忆与衰减遗忘",
+      "grade": "B",
+      "command": "python tools/eval.py --suite decay-sweep",
+      "criteria": "敏感性表+语料构造说明入库；判据序断言"
+    },
+    {
+      "glyph": "⑤",
+      "name": "矛盾处理与一致性",
+      "grade": "B",
+      "command": "python tools/eval.py --suite contradictions",
+      "criteria": "审计模式零改写（机制断言）；自动模式精确率 ≥90%；全留痕"
+    },
+    {
+      "glyph": "⑥",
+      "name": "多 agent / 多会话记忆共享与隔离",
+      "grade": "C",
+      "command": "python tests/test_isolation_matrix.py",
+      "criteria": "泄漏矩阵=0（角色×圈×操作全组合必拒）+混合根（明文圈可读∧加密圈直读得密文）+capability 撤销即时生效+双 bank 并发不互扰+损坏 fail-closed"
+    },
+    {
+      "glyph": "⑦",
+      "name": "分层记忆架构",
+      "grade": "B",
+      "command": "python tools/eval.py --suite lifecycle-golden",
+      "criteria": "全生命周期遍历绿；面归属 golden 纯函数断言"
+    },
+    {
+      "glyph": "⑧",
+      "name": "主动遗忘与整合",
+      "grade": "B",
+      "command": "python tools/eval.py --suite dream-delta",
+      "criteria": "rich ≥+5pp ∧ sparse ≥0 ∧ golden ≥0 ∧ 幂等；recipe 公开"
+    },
+    {
+      "glyph": "⑨",
+      "name": "记忆去重与合并",
+      "grade": "B",
+      "command": "python tools/eval.py --suite dedup",
+      "criteria": "P/R 曲线；无半合并态；分档 F1"
+    },
+    {
+      "glyph": "⑩",
+      "name": "溯源与可解释性",
+      "grade": "B",
+      "command": "python tools/eval.py --suite explain-golden",
+      "criteria": "explain 逐字段断言；rebuild diff 为空；缓冲崩溃对账零丢失"
+    },
+    {
+      "glyph": "⑪",
+      "name": "记忆生命周期管理",
+      "grade": "B",
+      "command": "python tools/eval.py --suite slo-injection",
+      "criteria": "SLO 注入+遍历；sla-violated 必红"
+    },
+    {
+      "glyph": "⑫",
+      "name": "跨模态记忆",
+      "grade": "C",
+      "command": "python tools/eval.py --suite multimodal",
+      "criteria": "六模态 roundtrip；hit@1 ≥0.95（公开 fixture 优先）；20k 速率发布（bench attachment_ingest@20k）；tool-trace×poignancy 联动 e2e；core 旗标"
+    },
+    {
+      "glyph": "⑬",
+      "name": "程序性记忆（技能/工作流复用）",
+      "grade": "B",
+      "command": "python tools/eval.py --suite skills",
+      "criteria": "蒸馏 P/R；token −30%/+10pp（内部口径，公开层接入前超越主张挂起）"
+    },
+    {
+      "glyph": "⑭",
+      "name": "用户画像与个性化建模",
+      "grade": "C",
+      "command": "python tools/eval.py --suite persona",
+      "criteria": "装配 p50 ≤50ms 同轴对表 supermemory；provenance 100%（字段→memory id→账本行）；正确性 ≥90%（冻结集）；diff 时间线"
+    },
+    {
+      "glyph": "⑮",
+      "name": "多租户 / 多用户隔离",
+      "grade": "C",
+      "command": "python tests/test_leak_matrix.py",
+      "criteria": "引擎级@零服务器（vault per-tenant 直读得密文）+泄漏矩阵=0+损毁拒启+尾隔离 p95 劣化 ≤10%（evals/tenancy 同挂）"
+    },
+    {
+      "glyph": "⑯",
+      "name": "隐私与合规（加密/PII/审计）",
+      "grade": "C",
+      "command": "python tools/eval.py --suite pii",
+      "criteria": "红队 recall ≥0.98+注入面误掩码 ≤5%+精确率同报；shredding（销钥密文不可解∧tombstone 在）；无 extra fail-closed；链必红；控制矩阵全绿签名报告（vault/shred 测试+tools/compliance_audit.py 同挂）"
+    },
+    {
+      "glyph": "⑰",
+      "name": "数据安全与防写坏",
+      "grade": "B",
+      "command": "python tools/eval.py --suite crash",
+      "criteria": "×1,000 无撕裂态；guard 必拒；恢复演练 diff 为空；缓冲窗口零丢失"
+    },
+    {
+      "glyph": "⑱",
+      "name": "agent 任务记忆专用能力",
+      "grade": "B→A",
+      "command": "python tools/eval.py --suite task-continuation",
+      "criteria": "N≥50，判定脚本先提交；内部层 ≥+15pp/token −30%（内部口径）；公开层待 M0 二批审计"
+    },
+    {
+      "glyph": "⑲",
+      "name": "记忆编辑与人工修正",
+      "grade": "B",
+      "command": "python tools/eval.py --suite edit-review",
+      "criteria": "并发编辑 CAS 必拒；terminal 不可改；延迟选项可配；review e2e"
+    },
+    {
+      "glyph": "⑳",
+      "name": "记忆导入导出与迁移",
+      "grade": "B",
+      "command": "python tools/eval.py --suite roundtrip-af",
+      "criteria": "roundtrip 无损；secrets null；.af fixture 向后一版导入器绿"
+    },
+    {
+      "glyph": "㉑",
+      "name": "写入吞吐与延迟",
+      "grade": "A",
+      "command": "python tools/bench.py --only write_pipeline_endtoend_durable,write_pipeline_endtoend_buffered --json",
+      "criteria": "durable ≥1,000/s ∧ 缓冲 ≥5,000/s（两口径分列，≥5 轮中位+全距）；gate1 中位 <150ms；缓冲崩溃零丢失"
+    },
+    {
+      "glyph": "㉒",
+      "name": "读取/检索延迟",
+      "grade": "A*",
+      "command": "python tools/bench.py --only fts_query,hybrid_query,vec_query --json",
+      "criteria": "5k/50k/500k/1M × {cold,warm}；FTS p50 <10ms@50k；hybrid <30ms；向量档 <50ms；环境注记+双报"
+    },
+    {
+      "glyph": "㉓",
+      "name": "规模上限",
+      "grade": "A",
+      "command": "python tools/bench.py --only scale_curve --json",
+      "criteria": "bench scale @1M+曲线；亚线性（斜率 <1）；10M token 摄取；fixtures 审计；不可得→回写撤轴"
+    },
+    {
+      "glyph": "㉔",
+      "name": "成本（每查询 token/元成本）",
+      "grade": "A",
+      "command": "python tools/eval.py --suite token-accounting",
+      "criteria": "**总注入账（常驻+按需合计）≤522.9 同协议对表**；常驻 ≤200 内部目标分列；faithfulness ≥95%"
+    },
+    {
+      "glyph": "㉕",
+      "name": "部署形态与集成生态",
+      "grade": "C",
+      "command": "python tools/smoke_matrix.py",
+      "criteria": "9 形态 CI 全绿；≤20 行示例×9 入库（承诺与证明同一物）；zipapp 构建+`eco.pyz` 单文件冷启动 ≤5s；与 ai-memory 40+ 口径差异同表注记"
+    },
+    {
+      "glyph": "㉖",
+      "name": "可观测性与成本治理",
+      "grade": "B",
+      "command": "python tools/eval.py --suite metrics-contract",
+      "criteria": "指标契约断言；故障看板 e2e 必红"
+    },
+    {
+      "glyph": "㉗",
+      "name": "工程成熟度",
+      "grade": "C",
+      "command": "python run_tests.py",
+      "criteria": "≥3,000（与 7,800 差距注记入 receipts）；红线清单（v1 冻结）必杀 100%；crash 全写路径 ×1,000；coverage ≥90%；历史缺陷回归 100%；fresh-clone 双平台 ≤30min；六轴报告"
+    },
+    {
+      "glyph": "㉘",
+      "name": "检索可配置性",
+      "grade": "B",
+      "command": "python tools/eval.py --suite recipe-grid",
+      "criteria": "recipe 测试+网格表产出"
+    },
+    {
+      "glyph": "㉙",
+      "name": "记忆即文件系统",
+      "grade": "B",
+      "command": "python tools/eval.py --suite time-travel",
+      "criteria": "rebuild 逐位一致；time-travel 昨日口径断言；vault 受限测试"
+    },
+    {
+      "glyph": "㉚",
+      "name": "渐进式披露 / token 分层加载",
+      "grade": "B",
+      "command": "python tools/eval.py --suite tier-accounting",
+      "criteria": "分层曲线入库；prefix 逐字节相等"
+    },
+    {
+      "glyph": "㉛",
+      "name": "自研开放权重记忆小模型",
+      "grade": "C",
+      "command": "python tools/eval.py --suite model-tiers",
+      "criteria": "三件套对照表；rerank ≤1MB 开放权重 nDCG@5 ≥+8%（held-out）；decide ≤5MB 精确率 ≥85%；权重+recipe+license 公开；pull 幂等/校验；降级旗标"
+    },
+    {
+      "glyph": "㉜",
+      "name": "库内管线模型路由与决策模型",
+      "grade": "B",
+      "command": "python tools/eval.py --suite router-contract",
+      "criteria": "路由三态断言；成本落账"
+    },
+    {
+      "glyph": "㉝",
+      "name": "KV-cache 激活记忆层",
+      "grade": "C",
+      "command": "python tools/eval.py --suite kv-activation",
+      "criteria": "复活 byte-identity；前缀块复用率 ≥80%；进出可算；charter 提案 e2e；前缀稳定+复用率 bench+activation 账"
+    },
+    {
+      "glyph": "㉞",
+      "name": "版本化分布式记忆存储（Dolt 类）",
+      "grade": "B",
+      "command": "python tools/eval.py --suite clone-sync",
+      "criteria": "双克隆同步字段级合并断言；冲突入隔离；time-travel"
+    },
+    {
+      "glyph": "㉟",
+      "name": "多 agent 协调原语",
+      "grade": "B",
+      "command": "python tools/eval.py --suite coordination",
+      "criteria": "互斥/送达/接管/回收四场景测试套"
+    },
+    {
+      "glyph": "㊱",
+      "name": "变更影响分析（blast radius）",
+      "grade": "B",
+      "command": "python tools/eval.py --suite blast-radius",
+      "criteria": "闭包 golden；重物化 e2e 视图已变断言"
+    },
+    {
+      "glyph": "㊲",
+      "name": "检索配置自进化",
+      "grade": "B",
+      "command": "python tools/eval.py --suite evolve",
+      "criteria": "+10% ∧ held-out 零回归；propose-only 默认；坏提案必滚；外部效度残差声明"
+    },
+    {
+      "glyph": "㊳",
+      "name": "屏幕活动/视觉记忆",
+      "grade": "C",
+      "command": "python tools/eval.py --suite screenqa",
+      "criteria": "问答 ≥75%（冻结回放语料）；触发精度 ≥95%∧漏触发 ≤10%；20k 速率（bench attachment_retention@20k）；默认关；附件删/账本 tombstone 在；V3 例外断言"
+    },
+    {
+      "glyph": "㊴",
+      "name": "in-repo 可复现评测 harness（全溯源）",
+      "grade": "B",
+      "command": "python tools/eval.py --suite all",
+      "criteria": "receipts 样张+两批审计表入库；判不可得→北极星回写触发器"
+    },
+    {
+      "glyph": "㊵",
+      "name": "团队冷启动（save-file）",
+      "grade": "B",
+      "command": "python tools/eval.py --suite bootstrap",
+      "criteria": "自举 bench+pack roundtrip sanity 断言"
+    },
+    {
+      "glyph": "㊶",
+      "name": "多语言端到端保留",
+      "grade": "C",
+      "command": "python tools/eval.py --suite multilingual",
+      "criteria": "三语 recall@5 各 ≥0.85；跨语 ≥0.75（术语桥）；roundtrip 10k/10k；jieba on/off 对照；unicode property"
+    },
+    {
+      "glyph": "㊷",
+      "name": "习惯置信度学习（instincts）",
+      "grade": "C",
+      "command": "python tools/eval.py --suite instinct",
+      "criteria": "效用 ≥+15pp（vs holdout，A/B 分流）；ECE<0.1（累积真账+校准曲线）；自动日落提案 e2e；截断显式标注"
+    },
+    {
+      "glyph": "㊸",
+      "name": "agent 状态开放格式（.af 类）",
+      "grade": "B",
+      "command": "python tools/eval.py --suite agent-format",
+      "criteria": "spec+roundtrip 无损；.af 导入绿；license 记录"
+    },
+    {
+      "glyph": "㊹",
+      "name": "自改进 harness（mods 类）",
+      "grade": "C",
+      "command": "python tools/eval.py --suite selfimprove",
+      "criteria": "四级补丁（含 L4 代码补丁 worktree 隔离全量套）；≥70% 接受+红线零违例；对抗补丁必拒留账；自动回滚演示；propose-only 默认"
+    },
+    {
+      "glyph": "㊺",
+      "name": "上下文文件系统与 xAFS token 效率",
+      "grade": "C",
+      "command": "python tools/eval.py --suite xafs",
+      "criteria": "≥6× vs naive full-context ∧ 成功率非劣 ≤2pp；supermemory 同台实测行或披露行；公开 harness 可复跑断言"
+    },
+    {
+      "glyph": "㊻",
+      "name": "记忆节点情绪显著性（poignancy）",
+      "grade": "C",
+      "command": "python tools/eval.py --suite poignancy",
+      "criteria": "关键损失事件召回 ≥+10pp ∧ faithfulness 不降（A/B）；provenance 100%；dream 优先级；赋值矩阵"
+    },
+    {
+      "glyph": "㊼",
+      "name": "自动课程（探索驱动任务生成）",
+      "grade": "B",
+      "command": "python tools/eval.py --suite curriculum",
+      "criteria": "闭合率 ≥50%；claim-once；盲区集 v1 冻结+recipe"
+    }
+  ]
+}
