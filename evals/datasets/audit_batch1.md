@@ -17,7 +17,7 @@
 | 3 | HaluMem | GitHub `MemTensor/HaluMem` + HF `IAAR-Shanghai/HaluMem`（官方） | CC-BY-NC-ND-4.0（GitHub README SPDX + HF tag 一致；**NC/ND 红线见 §6**） | arXiv 2511.03506（2025-11）；EMNLP 2026 Main 录用；HF lastModified 2025-11-06 | **可得**（官方 HF 在架） | `fetch_halumem.py` | 133.6 MiB（Medium+Long） |
 | 4 | ⑱ 任务集源 | **自建冻结集**（本仓 `evals/task-continuation`，后续批次按 freeze_protocol 落地） | 随本仓库（无第三方依赖） | 蓝图 ⑱：N≥50 确定性多步工具任务+判定脚本先提交，sha256 入 receipts | **自证可得**（不依赖外部源） | 不适用（pinned=任务集+判定脚本自身 sha256） | <1 MiB |
 
-**一批判定：三项全部可得/自建，无「判不可得」条目 → 北极星表回写触发器本批不触发**（§6）。
+**一批判定：三项全部可得/自建，无「判不可得」条目 → 北极星表回写触发器本批不触发**（§7）。
 
 ## 1. LongMemEval-S（① 主张轴：零 LLM 金证据子集 hit@5 ≥0.98）
 
@@ -29,7 +29,8 @@ interference on answer correctness」）→ 2026/05 宣布 V2（§2）。
 2025-09-19）：上游 README 的数据下载指令已指向清洗版文件；v1 原始仓
 （`xiaowu0162/longmemeval`，HF lastModified 2025-09-19）保留不钉。钉定清单
 （sha256 = HF LFS oid，`tree/main` API 实证；**判定源在本表，脚本 `PINNED` 常量是
-执行抄本——换源先改本表再改脚本，两边逐字一致**）：
+执行抄本——换源先改本表再改脚本，两边逐字一致；该一致由各 pinned 脚本 --check
+的审计表↔PINNED 逐行机器断言钉死（2026-11-13 收口），单方改一侧必红**）：
 
 | 文件 | size (B) | sha256 | 用途 |
 |---|---|---|---|
@@ -110,15 +111,25 @@ license 约束），落 `evals/task-continuation`（后续批次按 `evals/freez
 
 ## 7. 回写触发器与复验记录
 
+- **跑分边界**：本工作项交付止于「sha 锚点 + pinned 脚本 + 本审计表入库」，本表
+  不含任何分数主张；三套件跑分执行（`python tools/eval.py --suite
+  longmemeval-s,longmemeval-v2,halumem`，蓝图 ① 行）归 **M1-G4-2** 出数。
 - **回写触发器**：一批三项判定均为可得/自建——`evals/receipts/writeback_queue.jsonl`
   本批**无新增**（该文件是「判不可得 → 北极星表回写」的留痕通道，只在出不可得项时
-  追加并随收口 commit 入库）。
+  追加并随收口 commit 入库；2026-11-13 复验：现存唯一条目 `locomo-v2` 来自二批）。
 - **复验命令**（--check 离线不联网；缺失 exit 2、损坏 exit 1、全一致 exit 0）：
 
 ```
-python evals/datasets/fetch_longmemeval.py --check   # exit 0：2/2 sha256 一致（2026-11-12 实测）
-python evals/datasets/fetch_halumem.py --check       # exit 0：2/2 sha256 一致（2026-11-12 实测）
+python evals/datasets/fetch_longmemeval.py --check   # exit 0：2/2 sha256 一致 + 审计表↔PINNED 逐行断言过（2026-11-12 实测；2026-11-13 复验）
+python evals/datasets/fetch_halumem.py --check       # exit 0：2/2 sha256 一致 + 审计表↔PINNED 逐行断言过（2026-11-12 实测；2026-11-13 复验）
 ```
+
+- **2026-11-13 源侧复验**（hf-mirror API 独立重证，非缓存）：四个 pinned 文件的
+  size/sha256 与镜像侧 LFS oid 逐一相符；license 双侧再证（longmemeval-cleaned
+  `mit`、HaluMem `cc-by-nc-nd-4.0`、v2 `apache-2.0`）；§1 的 oracle v1/cleaned
+  逐字节同物再证（v1 仓 `longmemeval_oracle` 同 oid `821a2034…`）；§2 判可得再证
+  （v2 `questions.jsonl` 实测 451 行、官方 DATA_CARD 记 1,870 条轨迹、tag 带
+  `arxiv:2605.12493`）。
 
 - 下载命令（huggingface.co 在本取证环境不可达，镜像实测可用；sha256 为源侧 LFS
   oid，镜像不改变逐字节内容——下载后 --check 复核即证）：

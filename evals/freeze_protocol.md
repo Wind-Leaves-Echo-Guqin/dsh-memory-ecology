@@ -44,7 +44,7 @@
 | `dream-delta` | ⑧ | M3 | 语料双档（rich/sparse）+ 构造 recipe 公开（行 380）→ evals/dream-delta |
 | `dedup` | ⑨ | M3 | 0/10/30% 重复率固定种子语料 v1 冻结 + recipe 公开（行 394）→ evals/dedup |
 | `skills` | ⑬ | M7 | 冻结语料 v1 + recipe 公开（行 445）→ evals/skills |
-| `curriculum` | ㊼ | M7 | 盲区集 v1 先冻结（构造 recipe 公开，行 934）→ evals/curriculum |
+| `curriculum` | ㊼ | M7 | 盲区集 v1 先冻结（构造 recipe 公开，行 935-936）→ evals/curriculum |
 
 族名与套件名同串：`evals/registry.json` 里 ⑤⑧⑨⑬㊼ 五行的 `--suite` 值就是这五个
 名字（`tests/test_freeze_manifest.py` 对此互证，漂移必红）。

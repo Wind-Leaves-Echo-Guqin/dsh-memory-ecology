@@ -70,8 +70,8 @@ sha 锚点+现场下载、原始数据不入库）。三档上下文：32k/128k/
 
 | 文件 | size (B) | sha256 | 用途 |
 |---|---|---|---|
-| `questions_32k.csv` | 1,305,366 | `cccd34cf53e0bc4d9536c04cff5ca045156d9a4e227e83327112482840bbc93c` | ⑭ 切片问答集 |
-| `shared_contexts_32k.jsonl` | 5,613,210 | `217247ebfec9e8442fc53570c795ab69f21aad08745f7de78d9beab51b122d4a` | ⑭ 切片上下文 |
+| `personamem_questions_32k.csv` | 1,305,366 | `cccd34cf53e0bc4d9536c04cff5ca045156d9a4e227e83327112482840bbc93c` | ⑭ 切片问答集（上游 `questions_32k.csv`，落盘加 personamem_ 前缀防撞名） |
+| `personamem_shared_contexts_32k.jsonl` | 5,613,210 | `217247ebfec9e8442fc53570c795ab69f21aad08745f7de78d9beab51b122d4a` | ⑭ 切片上下文（上游 `shared_contexts_32k.jsonl`，同前缀） |
 
 ## 3. τ²-bench（⑱ 公开层对照源；一批 §4 明列「公开层对照归二批」）
 
@@ -97,12 +97,13 @@ code MIT（LICENSE 现场实证）、**数据 CC BY-SA 4.0**（HF tag；README �
 - **GitHub in-repo** `chats/`：100 会话分 100K/500K/1M/10M 档（目录 API 实测四档
   全在），10M 档 10 会话，
   抽样实测 `chats/10M/1/chat.json` 55,680,741 B + 同目录 pickle/截断变体——10M 档
-  json 口径 ≈ 10×52.6 MiB ≈ **526 MiB**；`chats/10M/topics.json` 5,541 B 实测；
+  json 口径 ≈ 10×53.1 MiB ≈ **531 MiB**（55,680,741 B ÷ 2²⁰ = 53.1 MiB，与自报
+  字节数自洽）；`chats/10M/topics.json` 5,541 B 实测；
 - **HF** `Mohammadta/BEAM-10M`：2 个 parquet（153,844,664 + 189,980,875 B ≈
   327.9 MiB，HEAD 200 实测）；`Mohammadta/BEAM`（128K/500K/1M 档）同在架。
 
 **㉓ 判定：不撤轴**（BEAM 官方 fixtures 可得——蓝图行 1078「判不可得→回写撤轴」
-不触发）。10M 语料本批不取（526 MiB > 本批 16 MiB 预算帽，§5 记账），取数随 ㉓
+不触发）。10M 语料本批不取（531 MiB > 本批 16 MiB 预算帽，§5 记账），取数随 ㉓
 bench 批另立；本批只钉 `topics.json` 作 10M 档在架性锚点：
 
 | 文件 | size (B) | sha256 | 用途 |
@@ -116,12 +117,14 @@ bench 批另立；本批只钉 `topics.json` 作 10M 档在架性锚点：
 
 - **.af fixture**：官方格式仓 `letta-ai/agent-file`（Apache-2.0，LICENSE 现场实证；
   format spec 在 letta 仓 `serialize_schemas` + 本仓 `specs/`）。样例 agents/
-  目录在架，钉 `agents/@letta-ai/loop/loop.af`（89,367 B，sha256
-  `0b9f0b76dd96c3b513a9b9c601151efbbdee8baf2af3b9af22564503262ecf01` 现场逐字节实测，
-  与 `fetch_batch2.py` PINNED 逐字一致；
-  官方自述 secrets 导出置 null——与 ⑳/㊸ 的 secrets-null 判据同向）。⑳「.af fixture
-  导入」与 ㊸「.af 导入器+license 记录进 M0 审计表」的 fixture 依赖**满足**；
-  license（Apache-2.0）按 ㊸ 要求记录于本表 §0 第 6 行。
+  目录在架，钉 `agents/@letta-ai/loop/loop.af`（钉定清单见下表，sha256 现场逐字节
+  实测；官方自述 secrets 导出置 null——与 ⑳/㊸ 的 secrets-null 判据同向）。
+  ⑳「.af fixture 导入」与 ㊸「.af 导入器+license 记录进 M0 审计表」的 fixture
+  依赖**满足**；license（Apache-2.0）按 ㊸ 要求记录于本表 §0 第 6 行。
+
+| 文件 | size (B) | sha256 | 用途 |
+|---|---|---|---|
+| `loop.af` | 89,367 | `0b9f0b76dd96c3b513a9b9c601151efbbdee8baf2af3b9af22564503262ecf01` | ⑳/㊸ .af 导入 fixture（agents/@letta-ai/loop/loop.af，与 `fetch_batch2.py` PINNED 逐字一致——一致由该脚本 --check 机器断言钉死） |
 - **公开 caption fixture（⑫）**：COCO Captions（S3 直连 HEAD 200 实测：
   `annotations_trainval2017.zip` 252,907,541 B（241.2 MB，Last-Modified
   2018-07-10，ETag `f4bbac642086de4f52a3fdda2de5fa2c`）+ `val2017.zip`
@@ -142,7 +145,7 @@ bench 批另立；本批只钉 `topics.json` 作 10M 档在架性锚点：
   CC BY-NC 4.0 绝不入库；receipts 只带 sha256+版本（钉 2）。
 - **不取挂账**（判可得、超帽，取数随对应批次另立单项预算审批）：
   PersonaMem 128k/1M 档（78.9 MB+160.9 MB，⑭ 只需 32k 切片）；BEAM 10M 档
-  （json 口径 ≈526 MiB 或 HF parquet 327.9 MiB，随 ㉓ bench 批）；COCO captions
+  （json 口径 ≈531 MiB 或 HF parquet 327.9 MiB，随 ㉓ bench 批）；COCO captions
   （1.02 GB，随 ⑫ 语料批）；τ² 其余域（telecom 14.0 MB 等，随 ⑱ 扩域）。
   建议沿用一批提议的「全库评测语料 ≤8 GiB」帽累计记账。
 
@@ -156,13 +159,14 @@ bench 批另立；本批只钉 `topics.json` 作 10M 档在架性锚点：
   合成替身标注：
   `locomo-style-synth`（用官方 locomo10.json 冻结切片、永不与真分对表）。
 - **㉓ 回写触发器不触发**：BEAM 官方 fixtures 可得（§4），不撤轴。
-- **回写队列断言**：`fetch_batch2.py --check` 内置三处一致性断言
-  （UNAVAILABLE ↔ writeback_queue.jsonl ↔ 本表），判不可得项缺留痕/多留痕/字段
-  漂移即 exit 1——防「判了不可得却没人回写」的静默漂移。
+- **回写队列断言**：`fetch_batch2.py --check` 内置四处一致性断言
+  （UNAVAILABLE ↔ writeback_queue.jsonl ↔ 本表 ↔ evals/receipts.DATASETS
+  登记表），判不可得项缺留痕/多留痕/字段漂移即 exit 1——防「判了不可得却没人
+  回写」的静默漂移。
 - **复验命令**（--check 离线不联网；缺失 exit 2、损坏 exit 1、全一致 exit 0）：
 
 ```
-python evals/datasets/fetch_batch2.py --check   # exit 0：7/7 sha256 一致 + 回写断言过（2026-11-12 实测）
+python evals/datasets/fetch_batch2.py --check   # exit 0：7/7 sha256 一致 + 回写断言过 + 审计表↔PINNED 逐行断言过（2026-11-12 实测；2026-11-13 复验）
 ```
 
 - 下载命令（GitHub 源直连；HF 源在本环境直连超时，镜像实测可用——sha256 为现场

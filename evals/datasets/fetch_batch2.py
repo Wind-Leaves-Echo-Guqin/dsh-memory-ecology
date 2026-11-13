@@ -21,11 +21,13 @@ pinned 清单的 sha256/size 为 2026-11-12 本会话实测（GitHub API content
 同款——三脚本刻意互为镜像，不共享模块，改动须同步）：
   python evals/datasets/fetch_batch2.py            # 下载缺失/不符的 pinned 文件
   python evals/datasets/fetch_batch2.py --check    # 离线校验：sha256 一致性 + 回写队列断言
+                                                    # + 审计表钉定清单↔PINNED 逐行断言
   python evals/datasets/fetch_batch2.py --mirror https://hf-mirror.com
                                                     # HF 源不可达时换镜像（GitHub 源不受影响）
 
-退出码：0=全部 pinned 文件在位且 sha256 一致、回写队列断言过；1=有文件损坏或
-回写队列断言失败；2=--check 有文件缺失（先跑下载，--check 绝不联网）。落盘目录
+退出码：0=全部 pinned 文件在位且 sha256 一致、回写队列断言与审计表↔PINNED 断言过；
+1=有文件损坏或回写队列断言/审计表↔PINNED 断言失败，或下载失败（网络/源侧不可达，
+含契约加载失败）；2=--check 有文件缺失（先跑下载，--check 绝不联网）。落盘目录
 默认 <repo>/data/evals/batch2/（.gitignore 的 /data/ 已盖——NC license 的原始数据
 绝不入库）。
 """
@@ -33,6 +35,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
+import importlib.util
 import json
 import os
 import sys
@@ -46,8 +50,40 @@ DEFAULT_MIRROR = "https://huggingface.co"
 AUDIT_MD = REPO / "evals" / "datasets" / "audit_batch2.md"
 WRITEBACK_QUEUE = REPO / "evals" / "receipts" / "writeback_queue.jsonl"
 
+
+def _load_receipts():
+    """spec 直载本仓 evals/receipts.py（north_star_row 登记表，回写断言的第三方，
+    见 _assert_writeback_queue）：REPO 不往 sys.path 前插——根下未来同名模块
+    （如 json.py）会借 sys.path[0] 劫持本脚本对 stdlib 的 import；receipts.py
+    只依赖 stdlib 与其同目录 schema.json（按其自身 __file__ 解析），直载无包副作用。
+
+    契约加载失败（receipts.py 缺失/语法损坏/依赖炸）不 fail-open——但门红走约定
+    形态：打印「契约加载失败」❌ 行后 exit 1，不在 import 期裸 traceback（
+    --help/--check 同一形态；评审必改：同一门两种门红呈现不一致）。"""
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "evals.receipts", REPO / "evals" / "receipts.py")
+        if spec is None or spec.loader is None:
+            raise RuntimeError("evals/receipts.py 不存在或不可加载（spec 直载失败）")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception as exc:  # noqa: BLE001 - 契约损坏必须硬失败，但呈现走约定门红
+        for s in (sys.stdout, sys.stderr):
+            try:
+                s.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:  # noqa: BLE001 - 非 TextIO（如测试的 StringIO）无 reconfigure
+                pass
+        print("❌ 契约加载失败：evals/receipts.py（回写断言的登记表）缺失或损坏，"
+              "不 fail-open：%s" % exc, file=sys.stderr)
+        raise SystemExit(1) from exc
+
+
+receipts = _load_receipts()
+
 # ── pinned 清单（sha256/size 实证于 2026-11-12；判定源=audit_batch2.md，本表是
-#    执行抄本——换源先改审计表再改这里，两边逐字一致）─────────────────────
+#    执行抄本——换源先改审计表再改这里，两边逐字一致；该一致由 --check 的
+#    _assert_audit_pins 机器断言钉死，单方改一侧必红，不再只是注释约定）─────
 
 PINNED: dict[str, dict] = {
     "locomo10.json": {
@@ -100,7 +136,7 @@ PINNED: dict[str, dict] = {
 
 # ── 回写触发器（蓝图 ㊴/㉓：审计判不可得 → 北极星表回写触发器）────────────
 # 断言口径：本批判不可得的条目必须与 writeback_queue.jsonl 的本批留痕**逐条对上**，
-# 也必须出现在审计表 §0 表的「判不可得」行里——三处不一致即 exit 1（回写队列
+# 也必须出现在审计表 §0 表的「判不可得」行里——四处不一致即 exit 1（回写队列
 # 断言，上一轮反馈点名）。本批判不可得：仅 LoCoMo-v2（官方再校准版）。
 # 留痕行的字段单源是 evals/schema.json 的 writeback 段（与 evals/receipts.py
 # writeback_unavailable 同一 schema——此前触发器通道写 type/action/dataset/…、
@@ -111,9 +147,11 @@ PINNED: dict[str, dict] = {
 BATCH = 2
 UNAVAILABLE = {
     "locomo-v2": {
-        # type/action 与 schema.json writeback 段同值（触发器通道 receipts.py 写同串）。
+        # type/action/trigger_refs 与 schema.json writeback 段同值（触发器通道
+        # receipts.py 写同串，--check 与 receipts.py 查重命中分支都比对）。
         "type": "north_star_writeback",
         "action": "撤轴",
+        "trigger_refs": ["㉓", "㊴"],
         "north_star_row": "北极星表·① 次要参照行（LoCoMo-v2）",
         "reason": "官方再校准版不存在（snap-research/locomo 无 releases/tags、README 无 v2，"
                   "2026-11-12 实证）；唯一可得为非官方社区仓（CC BY-NC 4.0，非同协议源）"
@@ -171,6 +209,9 @@ def check(dest: Path) -> int:
         else:
             print("✅ %s sha256 一致（%s）" % (name, _mib(pin["size"])))
     rc = _assert_writeback_queue()
+    if rc == 0:
+        # 审计表↔PINNED 逐行断言（次序同回写断言：口径漂移先于文件缺失报出）。
+        rc = _assert_audit_pins()
     if bad:
         print("❌ %d 个文件损坏（删除后重跑下载）" % len(bad), file=sys.stderr)
         return 1
@@ -185,15 +226,49 @@ def check(dest: Path) -> int:
 
 
 def _assert_writeback_queue() -> int:
-    """回写队列断言：UNAVAILABLE ↔ writeback_queue.jsonl ↔ audit_batch2.md 三处一致。
+    """回写队列断言：UNAVAILABLE ↔ writeback_queue.jsonl ↔ audit_batch2.md ↔
+    evals/receipts.DATASETS（north_star_row 同串）四处一致。
 
     writeback_queue.jsonl 是「判不可得 → 北极星表回写」的留痕通道（一批无不可得项，
     文件空置）；本批有 locomo-v2 一条。留痕行按 evals/schema.json writeback 段的
     必填字段（type/action/dataset/audit_batch/…，触发器通道 receipts.py 同 schema）
     断言，审计扩展字段（placeholder/evidence）带了就必须与 UNAVAILABLE 一致；
+    receipts.DATASETS 的 north_star_row 必须与本表同串（只改登记表一处的静默
+    漂移在此拦截——该「四处一致口径」此前只是 receipts.py 注释承诺，无断言）；
     缺行/多行/字段不符/同 dataset 多条留痕都算失败（exit 1）——防止「判了不可得
     却没人回写」「回写了审计表却没改」「同事件落两份异 schema 留痕」的静默漂移。
     """
+    # 本脚本自身口径先自查（约定化门红，不许裸 KeyError）：UNAVAILABLE 条目缺
+    # 五必带字段之一 = 脚本侧口径不全，先改齐再断言（评审必改：此前缺字段会在
+    # 下方比对处裸 KeyError 崩栈，门红不以约定文案呈现）。
+    for item, meta in UNAVAILABLE.items():
+        missing = [f for f in ("type", "action", "north_star_row", "trigger_refs",
+                               "reason") if f not in meta]
+        if missing:
+            print("❌ 回写队列断言失败：本脚本 UNAVAILABLE 条目 %s 缺必带字段 %s"
+                  "（脚本侧口径不全，先改齐再断言）" % (item, "、".join(missing)),
+                  file=sys.stderr)
+            return 1
+    # 登记表比对先于队列检查（与 check() 的次序同理：口径漂移比留痕缺失更要紧）。
+    for item, meta in UNAVAILABLE.items():
+        reg = receipts.DATASETS.get(item)
+        if reg is None:
+            print("❌ 回写队列断言失败：判不可得项 %s 未登记进 evals/receipts.DATASETS"
+                  "（判了不可得却指不到登记表行，拒绝静默回写）" % item, file=sys.stderr)
+            return 1
+        reg_row = reg.get("north_star_row")
+        if reg_row is None:
+            # 条目在而 north_star_row 键缺失/被改名：走与「未登记」同款的干净 ❌
+            # 路径（exit 1 + 约定文案），不许裸 KeyError——门红要以约定方式呈现。
+            print("❌ 回写队列断言失败：登记表条目 %s 缺 north_star_row（行名缺失/"
+                  "被改名，判不可得却指不到北极星行）" % item, file=sys.stderr)
+            return 1
+        if reg_row != meta["north_star_row"]:
+            print("❌ 回写队列断言失败：%s 的 north_star_row 两处口径不一致——"
+                  "receipts.DATASETS %r ≠ 本脚本 UNAVAILABLE %r（以审计表为单源改齐）"
+                  % (item, reg["north_star_row"], meta["north_star_row"]),
+                  file=sys.stderr)
+            return 1
     queued: dict[str, dict] = {}
     if WRITEBACK_QUEUE.is_file():
         for ln, line in enumerate(WRITEBACK_QUEUE.read_text(encoding="utf-8").splitlines(), 1):
@@ -204,6 +279,14 @@ def _assert_writeback_queue() -> int:
                 row = json.loads(line)
             except json.JSONDecodeError as exc:
                 print("❌ writeback_queue.jsonl 第 %d 行不是合法 JSON：%s" % (ln, exc),
+                      file=sys.stderr)
+                return 1
+            if not isinstance(row, dict):
+                # 合法 JSON 但非对象（如 [1,2]）= 异 schema 行混入，账不平——同
+                # evals/receipts.py 查重分支（isinstance+ValueError）的立场：约定
+                # ❌ + exit 1，不许裸 AttributeError（门红要以约定方式呈现）。
+                print("❌ writeback_queue.jsonl 第 %d 行是合法 JSON 但非对象（%s）"
+                      "——异 schema 行混入，账不平" % (ln, type(row).__name__),
                       file=sys.stderr)
                 return 1
             dataset = row.get("dataset")
@@ -223,13 +306,22 @@ def _assert_writeback_queue() -> int:
             print("❌ 回写队列断言失败：本批判不可得项 %s 在 writeback_queue.jsonl "
                   "无 audit_batch=%d 留痕（回写触发器未落账）" % (item, BATCH), file=sys.stderr)
             return 1
-        for field in ("type", "action", "north_star_row", "reason"):
+        for field in ("type", "action", "north_star_row", "trigger_refs", "reason"):
             if row.get(field) != meta[field]:
                 print("❌ 回写队列断言失败：%s 的 %s 与本脚本口径不一致——以审计表/本脚本"
                       "为单源改齐" % (item, field), file=sys.stderr)
                 return 1
         for field in ("placeholder", "evidence"):   # 审计扩展字段：带了就必须对上
-            if field in row and row[field] != meta[field]:
+            if field not in row:
+                continue
+            if field not in meta:
+                # 留痕行带扩展字段而脚本侧 UNAVAILABLE 未带：无法对上=账不平，
+                # 约定 ❌ 呈现（此前此处裸 KeyError，同上方必带字段预检的口径）。
+                print("❌ 回写队列断言失败：%s 留痕行带扩展字段 %s 而本脚本 "
+                      "UNAVAILABLE 未带（扩展字段口径不齐，以审计表/本脚本为单源改齐）"
+                      % (item, field), file=sys.stderr)
+                return 1
+            if row[field] != meta[field]:
                 print("❌ 回写队列断言失败：%s 的扩展字段 %s 与本脚本口径不一致——"
                       "以审计表/本脚本为单源改齐" % (item, field), file=sys.stderr)
                 return 1
@@ -239,7 +331,7 @@ def _assert_writeback_queue() -> int:
                   "（本脚本 UNAVAILABLE 无此条——两边改齐）" % (BATCH, item), file=sys.stderr)
             return 1
     if not AUDIT_MD.is_file():
-        print("❌ 审计表 %s 不存在——判定源缺位，三处一致无从对起（不 fail-open）"
+        print("❌ 审计表 %s 不存在——判定源缺位，四处一致无从对起（不 fail-open）"
               % AUDIT_MD.name, file=sys.stderr)
         return 1
     text = AUDIT_MD.read_text(encoding="utf-8")
@@ -248,8 +340,76 @@ def _assert_writeback_queue() -> int:
             print("❌ 回写队列断言失败：%s 未出现在审计表 %s（判定源缺行）"
                   % (item, AUDIT_MD.name), file=sys.stderr)
             return 1
-    print("✅ 回写队列断言过：%d 条判不可得项（%s）三处一致（queue/脚本/审计表）"
+    print("✅ 回写队列断言过：%d 条判不可得项（%s）四处一致（queue/脚本/审计表/登记表）"
           % (len(UNAVAILABLE), ", ".join(sorted(UNAVAILABLE))))
+    return 0
+
+
+def _parse_audit_pin_table(md_text: str) -> dict[str, tuple[int, str]]:
+    """重解析审计表的钉定清单 md 表格（表头含 文件 / size (B) / sha256 列）→
+    {文件名: (size, sha256)}。判定源是审计表，脚本 PINNED 只是执行抄本——本函数
+    把「两边逐字一致」交给 _assert_audit_pins 机器断言（此前只是注释约定，单方
+    改一侧 --check 依旧绿，与本闸拦的回写队列静默漂移同类，评审必改）。表头无
+    该三列的表格（§0 一览、档位规模表等）与非数据行跳过，不炸。"""
+    pins: dict[str, tuple[int, str]] = {}
+    header: list[str] | None = None
+    for line in md_text.splitlines():
+        if not line.lstrip().startswith("|"):
+            header = None                     # 表格中断（回正文）→ 退出当前表
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if header is None:
+            if ("文件" in cells and "sha256" in cells
+                    and any(c.startswith("size") for c in cells)):
+                header = cells                # 钉定清单表头 → 开始收数据行
+            continue
+        if all(c.strip("-: ") == "" for c in cells):
+            continue                          # 表头分隔行 |---|---|
+
+        def cell(col: str) -> str:
+            if col in header and header.index(col) < len(cells):
+                return cells[header.index(col)].strip("` ")
+            return ""
+
+        name, sha, size_raw = cell("文件"), cell("sha256"), \
+            cell("size (B)").replace(",", "")   # 审计表千分位先剥离再验数字
+        if not name or not sha or not size_raw.isdigit():
+            continue                          # 非数据行（防御性跳过，不炸）
+        pins[name] = (int(size_raw), sha)
+    return pins
+
+
+def _assert_audit_pins() -> int:
+    """审计表钉定清单 ↔ PINNED 逐行机器断言（执行抄本↔判定源「逐字一致」的
+    可执行化身，exit 1 不 fail-open）：
+      - 本脚本每个 pin 必须在审计表钉定清单有同名行，且 size/sha256 逐字一致
+        （执行抄本单方漂移 → 红）；
+      - 审计表每个钉定行必须已被本脚本抄进 PINNED（判定源新增行而抄本未跟上
+        → 红）。本脚本是 audit_batch2.md 唯一的 pinned 执行抄本，可双向断言；
+        一批两脚本共分 audit_batch1.md 一张清单，由 fetch_longmemeval/
+        fetch_halumem 各断言自己那一半（同名行存在 + size/sha 一致），审计新增
+        行由对应脚本随后抄齐，那边不互拦新增行。
+    """
+    audit_pins = _parse_audit_pin_table(AUDIT_MD.read_text(encoding="utf-8"))
+    for name, pin in PINNED.items():
+        row = audit_pins.get(name)
+        if row is None:
+            print("❌ 审计表断言失败：%s 在 %s 钉定清单无同名行（判定源缺行/被改名，"
+                  "执行抄本无从对起）" % (name, AUDIT_MD.name), file=sys.stderr)
+            return 1
+        if row[1] != pin["sha256"] or row[0] != pin["size"]:
+            print("❌ 审计表断言失败：%s 的 size/sha256 两处不一致——审计表 "
+                  "size=%s sha=%s ≠ 本脚本 PINNED size=%d sha=%s（以审计表为单源改齐）"
+                  % (name, row[0], row[1], pin["size"], pin["sha256"]), file=sys.stderr)
+            return 1
+    extra = sorted(set(audit_pins) - set(PINNED))
+    if extra:
+        print("❌ 审计表断言失败：%s 有钉定清单行 %s 而本脚本 PINNED 未抄"
+              "（判定源新增行，执行抄本落后——先改审计表再改脚本两边同步）"
+              % (AUDIT_MD.name, "、".join(extra)), file=sys.stderr)
+        return 1
+    print("✅ 审计表断言过：%s 钉定清单 %d 行与 PINNED 逐行一致"
+          % (AUDIT_MD.name, len(PINNED)))
     return 0
 
 
@@ -268,11 +428,22 @@ def fetch(dest: Path, mirror: str) -> int:
         os.close(fd)
         tmp = Path(tmp_name)
         try:
-            with urllib.request.urlopen(url, timeout=120) as resp, tmp.open("wb") as out:
-                got = 0
-                while block := resp.read(_CHUNK):
-                    out.write(block)
-                    got += len(block)
+            try:
+                with urllib.request.urlopen(url, timeout=120) as resp, \
+                        tmp.open("wb") as out:
+                    got = 0
+                    while block := resp.read(_CHUNK):
+                        out.write(block)
+                        got += len(block)
+            except (OSError, http.client.HTTPException) as exc:
+                # 网络错不许裸 traceback（退出码契约见模块 docstring，网络错归 1：
+                # 下载未成）：urlopen 超时/DNS 失败/HTTP 4xx-5xx 都以 URLError/
+                # HTTPError/TimeoutError 形态出现（OSError 子类），传输中途断流是
+                # http.client.IncompleteRead——约定 ❌ + exit 1，.part 由外层
+                # finally 清理不泄漏，重跑即重试。
+                print("❌ %s 下载失败（网络/源侧不可达）：%s——重跑即重试"
+                      % (name, exc), file=sys.stderr)
+                return 1
             if got != pin["size"] or _file_sha256(tmp) != pin["sha256"]:
                 print("❌ %s 下载后校验不过（got=%d sha=%s）——弃置"
                       % (name, got, _file_sha256(tmp)), file=sys.stderr)
