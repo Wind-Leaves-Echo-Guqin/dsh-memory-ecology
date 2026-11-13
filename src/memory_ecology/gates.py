@@ -32,7 +32,6 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 from . import config, ledger, paths, retrieve, similarity, store
@@ -635,9 +634,51 @@ def _extrude(root, items, entries, trigger, dry_run, protect: set, hi_value: set
     return [e for e in cur if e is not None], extruded
 
 
+_HIST_SEPS = frozenset("-/.年")
+
+
+def _dec10(c: str) -> int | None:
+    r"""ASCII 数字位 → 值；其余（含全角数字）→ None。
+
+    原正则的 `[0-2]`/`[0-5]` 是 ASCII 字面字符类，而 `\d` 位认 Unicode 数字
+    （isdecimal）——两种位型必须分开判，这里就是那个"ASCII 位"的判据。
+    """
+    return int(c) if "0" <= c <= "9" else None
+
+
 def _has_hist_date(text: str) -> bool:
-    return bool(re.search(r"(?:19\d{2}|20[0-2]\d)年|(?:19\d{2}|20(?:0\d|1\d|2[0-5]))[-/.年]\d{1,2}",
-                          text or ""))
+    r"""L1 条目里是否出现「历史日期」（决定挤出优先级：带历史日期的先挤）。
+
+    零正则口径（R4 · runner 零正则）：四门 runner 里不许留正则解析面，本判定
+    改为纯字符扫描，断言语义与原正则逐条对齐——
+      · 分支 A：四位年份后跟「年」。年份 = 任意 19xx，或 20[0-2]x（2000-2029）；
+      · 分支 B：四位年份后跟 `-`/`/`/`.`/`年` 之一，且再跟至少一位数字。
+        年份收紧为 19xx 或 2000-2025（更远的 2026-2029 不算"历史"日期）。
+    位型口径与旧正则逐位一致：世纪前缀 `19`/`20` 是 ASCII 字面（全角
+    `１９９８年` 旧实现也不认）；`\d` 位认 Unicode 数字（`isdecimal`）；20xx
+    的十位/个位上限（`[0-2]`/`[0-5]`）是 ASCII 字面类（`_dec10`）。从每个
+    下标起扫、命中即真，与旧 search 的起点枚举一致。
+    """
+    s = text or ""
+    for i in range(len(s) - 4):
+        if s[i:i + 2] not in ("19", "20"):
+            continue
+        c3, c4 = s[i + 2], s[i + 3]
+        if not (c3.isdecimal() and c4.isdecimal()):
+            continue   # 两位年份尾必须是数字（\d 的 Unicode 口径）
+        if s[i] == "1":                     # 19\d{2}：两个分支都认
+            year_a = year_b = True
+        else:                               # 20 …：十位是 ASCII [0-2]
+            d3, d4 = _dec10(c3), _dec10(c4)
+            year_a = d3 in (0, 1, 2)
+            # 分支 B 收紧为 2000-2025：202x 档的个位是 ASCII [0-5]
+            year_b = d3 in (0, 1) or (d3 == 2 and d4 is not None and d4 <= 5)
+        nxt = s[i + 4]
+        if year_a and nxt == "年":
+            return True
+        if year_b and nxt in _HIST_SEPS and i + 5 < len(s) and s[i + 5].isdecimal():
+            return True
+    return False
 
 
 def _write_extruded_detail(root, entry: str, scope: str = "global") -> None:
@@ -943,7 +984,11 @@ def distill(root, dry_run: bool = False, llm=None) -> dict:
         conn.close()
 
 
-_MARKED_RE = re.compile(r"\.(?:promoted|rejected|approved)(?:\.|$)")
+# 候选终态的**动作枚举**（R4 · runner 零正则）：门③ 对一个候选的全部处置只有
+# 这三种落点。旧实现把枚举值编码进文件名、再用正则解析回来——现在枚举即约束：
+# `_mark_candidate` 只接受枚举内的动作，`_is_marked_candidate` 按点号段做成员
+# 测试，不再有正则解析面。
+_CAND_TERMINAL = frozenset({"promoted", "rejected", "approved"})
 
 
 def _is_marked_candidate(name: str) -> bool:
@@ -953,10 +998,13 @@ def _is_marked_candidate(name: str) -> bool:
     在目标名已存在时走 `"%s.%s.%s.md" % (cf.name, status, stamp_ms())`，
     产出 `xxx.promoted.1730000000000.md`——不以 `.promoted.md` 结尾，于是
     下一轮又把它当活候选再晋升一次、再改名一次，文件与账本无界增长。
-    这里按「`.promoted` / `.rejected` / `.approved` 出现在点号段」判定，
-    两种命名都能识别。
+
+    零正则口径：终态标记是动作枚举（`_CAND_TERMINAL`），判定 = 文件名按点号
+    切段后对枚举做成员测试。**首段必须跳过**——它是不带点号前缀的 slug 本身，
+    一个恰好叫 `promoted.md.bak` 的普通文件不能因为首段同名字被误判成终态
+    （活候选被误判 → 永远不会被晋升，test_core 钉着这条反例）。
     """
-    return bool(_MARKED_RE.search(str(name or "")))
+    return any(seg in _CAND_TERMINAL for seg in str(name or "").split(".")[1:])
 
 
 def _mark_candidate(cf: Path, status: str) -> None:
@@ -964,7 +1012,14 @@ def _mark_candidate(cf: Path, status: str) -> None:
 
     这是**候选标记的改名**，不是记忆删除：内容已在 `.promoted.md` / `.rejected.md` 里。
     `load_candidates` / 阶段 2 都按后缀跳过它们，所以不会再重复处理。
+
+    动作枚举约束（R4 · runner 零正则）：`status` 必须落在 `_CAND_TERMINAL` 里，
+    枚举外的动作在此就地拒绝——不再靠调用方自律，改名文件名与判定口径永远
+    由同一份枚举背书。
     """
+    if status not in _CAND_TERMINAL:
+        raise ValueError("非法候选终态动作：%r（枚举=%s）"
+                         % (status, ",".join(sorted(_CAND_TERMINAL))))
     try:
         target = cf.with_name("%s.%s.md" % (cf.name, status))
     except (ValueError, OSError):

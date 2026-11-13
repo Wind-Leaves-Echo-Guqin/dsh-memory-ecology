@@ -1,12 +1,16 @@
-"""ledger —— 账本（eco.db）单写入层：四门账 + 注入账 + 成本账。
+"""ledger —— 账本（eco.db）单写入层：统一事件账 + 注入账 + 成本账。
 
 设计取舍：
+  - **五账一形（R4，蓝图 §5 M2a）**：gate_log/quota_log/distill_log/review_log/event
+    五张异构账收敛为一张 `ledger_events`（ts/gate/action/target/subject_id/note/
+    evidence/chain）——五账查询全走这张物理单表；旧五表名降为**同列兼容视图**
+    （裸 SQL 读方与旧种子不用改，见 _LEGACY_VIEWS）。
   - **一张表一列趋势，不做通用 KV**。因为 GUI 要按 `action` 聚合算"最后一次真实动作"，
     通用 KV 会让每个视图自己写一遍聚合（正是"双口径漂移"的来源）。
   - **`idle` 与真实动作分开统计**：旧项目的病就是 `quota_log` 246 行 idle 把 52 行
     extrude 淹了，导致"门在跑"看起来像"门在工作"。`effective()` 只数真实动作。
-  - 每张门表都有 `gate` 概念：本实现用表名承载（gate_log/quota_log/distill_log/review_log），
-    保持与既有库同名，便于迁移与 GUI 复用。
+  - 每张门账都有 `gate` 概念：R4 后由 `ledger_events.gate` 列承载（gate1..gate4/sys），
+    旧表名只活在兼容视图里，便于迁移与 GUI 复用。
 
 **只读打开**走 `paths.connect_ro`（mode=ro），GUI 与体检绝不升级为写锁。
 """
@@ -19,6 +23,8 @@ from pathlib import Path
 from . import config as _config, paths
 
 GATES = {
+    # spec["table"] 自 R4 起只是兼容视图名（_LEGACY_VIEWS），不再是查询入口——
+    # 查询一律按本 dict 的键（=ledger_events.gate 列值）过滤统一表。
     "gate1": {"table": "gate_log", "name": "门① 写入整合",
               "effective": ("ADD", "UPDATE", "SUPERSEDE", "MERGE", "EXTRUDE", "REFER"),
               "label": "ADD"},
@@ -33,15 +39,87 @@ GATES = {
               "label": "demote"},
 }
 
+# ── R4 五账一形（蓝图 §5 M2a）：统一账表 ────────────────────────────
+# 五账的公共骨架是"什么时候、哪道账、干了什么、作用于谁、凭据是什么"，统一形态
+# 把它钉成八列：
+#   gate       账名（gate1..gate4/sys；sys=系统事件账，即旧 event 表）
+#   action     动作枚举（ACTIONS；CHECK 约束在落账时即拒未知动作——旧 runner
+#              「正则猜动作」的口径被枚举钉死，M2a「runner 零正则」的地基）
+#   target     人读目标（条目名/路径/圈 id）
+#   subject_id 动作作用于的条目机器 id（条目名/slug；⑩ 溯源 join 用）
+#   note       人读备注（各账旧 note/reason/detail 列）
+#   evidence   结构化凭据（门② 的 L1 预览对账凭据就落这里；⑩ evidence 地基）
+#   chain      事件链指针（SUPERSEDE→RESTORE 这类前后环；随 migrate-ledger
+#              一次性迁移重建，本项先占列）
+# 物理表是普通 rowid 表——⑩「溯源到账本行号级」的地基（rowid 即行号）。
+# 枚举是全仓唯一事实源：GATES[].effective ⊆ ACTIONS[gate]（test_r4_ledger 钉住）。
+ACTIONS = {
+    "gate1": ("ADD", "UPDATE", "SUPERSEDE", "MERGE", "EXTRUDE", "REFER",
+              "RESCOPE", "RESTORE", "QUARANTINE", "SELFCHECK_OK", "idle"),
+    "gate2": ("promote", "extrude", "extrude-manual", "rollback", "idle"),
+    "gate3": ("promote", "demote", "merge", "candidate", "rejected", "skip", "idle"),
+    "gate4": ("demote", "archive", "merge_candidate", "verify", "bring_back", "revive"),
+    # sys 账（旧 event 表）的 kind 同样枚举化：全仓 12 个写入点逐一收录；
+    # 新增 kind 必须显式改这份枚举，不是随手写个新串。
+    "sys": ("init", "pack.install", "pack.enable", "pack.disable",
+            "gate1.pending-read-failed", "prune", "gate.lock-blocked",
+            "gate.lock-stale-cleared", "gate.lock-degraded",
+            "circle.attach", "circle.detach", "circles.write"),
+}
+
+# CHECK 一条式：每个账门一个 (gate, action∈枚举) 析取支——未知 (gate, action)
+# 组合 INSERT 即拒（sqlite3.IntegrityError）。直接写统一表与走兼容视图写行
+# 是同一约束：视图的 INSTEAD OF 触发器最终也落到这张表。
+_LEDGER_EVENTS_CHECK = " OR ".join(
+    "(gate='%s' AND action IN (%s))" % (g, ",".join("'%s'" % a for a in acts))
+    for g, acts in ACTIONS.items())
+
+# 旧五表 → 兼容视图（同名、**同列序同列集**、 WHERE gate=? 投影）+ INSTEAD OF
+# INSERT 触发器把直接插旧表名的行也路由进统一表（CHECK 一视同仁）。仓库里既有
+# 裸 SQL 读方（gates 的取代统计与 reconcile 对账、cli health 计数、demo 工具、
+# 既有测试的种子与读回）不经本模块——视图保住它们的行为，它们不用跟着改。
+# 旧 gate_log.fingerprint（(action,target) 的派生哈希）可由 action+target 重算、
+# 全仓无读方（grep 实证），统一形态由 subject_id（条目名）承担机器可查身份。
+# **老库注意**：五账还是实体表的旧库上，同名视图建不出来、INSTEAD OF 触发器也
+# 不能建在表上——显式迁移（`eco migrate-ledger`，蓝图 M2a）之前该库保持旧形态：
+# 新落账进 ledger_events、旧表冻结（不隐式升级、不自动搬数，root.py 的迁移纪律）。
+_LEGACY_VIEWS = {
+    "gate_log": ("gate1",
+                 "SELECT ts, subject_id AS fingerprint, action, target, note "
+                 "FROM ledger_events WHERE gate='gate1'",
+                 "INSERT INTO ledger_events(ts, gate, action, target, subject_id, note) "
+                 "VALUES (COALESCE(NEW.ts,''), 'gate1', COALESCE(NEW.action,''), "
+                 "COALESCE(NEW.target,''), COALESCE(NEW.target,''), COALESCE(NEW.note,''))"),
+    "quota_log": ("gate2",
+                  "SELECT ts, action, subject_id AS slug, evidence AS l1_preview, "
+                  "note AS reason FROM ledger_events WHERE gate='gate2'",
+                  "INSERT INTO ledger_events(ts, gate, action, target, subject_id, "
+                  "evidence, note) VALUES (COALESCE(NEW.ts,''), 'gate2', "
+                  "COALESCE(NEW.action,''), '', COALESCE(NEW.slug,''), "
+                  "COALESCE(NEW.l1_preview,''), COALESCE(NEW.reason,''))"),
+    "distill_log": ("gate3",
+                    "SELECT ts, action, target, note "
+                    "FROM ledger_events WHERE gate='gate3'",
+                    "INSERT INTO ledger_events(ts, gate, action, target, subject_id, note) "
+                    "VALUES (COALESCE(NEW.ts,''), 'gate3', COALESCE(NEW.action,''), "
+                    "COALESCE(NEW.target,''), COALESCE(NEW.target,''), COALESCE(NEW.note,''))"),
+    "review_log": ("gate4",
+                   "SELECT ts, action, subject_id AS slug, note AS reason "
+                   "FROM ledger_events WHERE gate='gate4'",
+                   "INSERT INTO ledger_events(ts, gate, action, target, subject_id, note) "
+                   "VALUES (COALESCE(NEW.ts,''), 'gate4', COALESCE(NEW.action,''), '', "
+                   "COALESCE(NEW.slug,''), COALESCE(NEW.reason,''))"),
+    "event": ("sys",
+              "SELECT ts, action AS kind, target, note AS detail "
+              "FROM ledger_events WHERE gate='sys'",
+              "INSERT INTO ledger_events(ts, gate, action, target, note) "
+              "VALUES (COALESCE(NEW.ts,''), 'sys', COALESCE(NEW.kind,''), "
+              "COALESCE(NEW.target,''), COALESCE(NEW.detail,''))"),
+}
+
 _SCHEMA = [
-    """CREATE TABLE IF NOT EXISTS gate_log(
-        ts TEXT, fingerprint TEXT, action TEXT, target TEXT, note TEXT)""",
-    """CREATE TABLE IF NOT EXISTS quota_log(
-        ts TEXT, action TEXT, slug TEXT, l1_preview TEXT, reason TEXT)""",
-    """CREATE TABLE IF NOT EXISTS distill_log(
-        ts TEXT, action TEXT, target TEXT, note TEXT)""",
-    """CREATE TABLE IF NOT EXISTS review_log(
-        ts TEXT, action TEXT, slug TEXT, reason TEXT)""",
+    # R4 统一事件账（五账一形）：DDL 在下方 _LEDGER_EVENTS_SCHEMA 组装——
+    # CHECK 的动作枚举以 ACTIONS 为唯一事实源，不在这里手抄第二份。
     """CREATE TABLE IF NOT EXISTS inject_event(
         ts TEXT, session TEXT, source TEXT, form TEXT, items INTEGER,
         chars INTEGER, ids TEXT, tokens INTEGER)""",
@@ -50,8 +128,6 @@ _SCHEMA = [
     """CREATE TABLE IF NOT EXISTS candidate(
         fp TEXT PRIMARY KEY, id TEXT, kind TEXT, scope TEXT,
         text TEXT, session TEXT, first_seen TEXT)""",
-    """CREATE TABLE IF NOT EXISTS event(
-        ts TEXT, kind TEXT, target TEXT, detail TEXT)""",
     """CREATE TABLE IF NOT EXISTS pack(
         id TEXT PRIMARY KEY, version TEXT, kind TEXT, mode TEXT,
         enabled INTEGER, hash TEXT, provenance TEXT, path TEXT,
@@ -67,11 +143,22 @@ _SCHEMA = [
         ts TEXT, routed TEXT, scope TEXT, id TEXT, via TEXT)""",
 ]
 
+_LEDGER_EVENTS_SCHEMA = [
+    """CREATE TABLE IF NOT EXISTS ledger_events(
+        ts TEXT NOT NULL, gate TEXT NOT NULL, action TEXT NOT NULL,
+        target TEXT NOT NULL DEFAULT '', subject_id TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '', evidence TEXT NOT NULL DEFAULT '',
+        chain TEXT NOT NULL DEFAULT '',
+        CHECK (%s))""" % _LEDGER_EVENTS_CHECK,
+]
+
 _INDEXES = [
     "CREATE INDEX IF NOT EXISTS ix_hit_id ON hit(id)",
     "CREATE INDEX IF NOT EXISTS ix_hit_ts ON hit(ts)",
     "CREATE INDEX IF NOT EXISTS ix_inject_ts ON inject_event(ts)",
-    "CREATE INDEX IF NOT EXISTS ix_event_ts ON event(ts)",
+    # 旧 ix_event_ts（event 表）随五账一形取消——last_event 走统一表的
+    # (gate, ts) 索引；老库上残留的旧索引无害，不做删索引的隐式升级。
+    "CREATE INDEX IF NOT EXISTS ix_ledger_events_gate_ts ON ledger_events(gate, ts)",
 ]
 
 # hit 汇总表（v3.4.2 · 热点 hit_stats_groupby_growth）：目录排序/检索加权/四门的
@@ -158,15 +245,31 @@ def _ensure_hit_agg(conn) -> None:
             raise
 
 
+def _ensure_unified_views(conn) -> None:
+    """把旧五表名立成兼容视图 + INSTEAD OF INSERT 触发器（幂等；见 _LEGACY_VIEWS）。
+
+    名字已被实体表占用（老库）→ 整组跳过：视图建不出来、INSTEAD OF 触发器也
+    不能建在表上，该库保持旧形态等显式迁移，绝不隐式改结构。
+    """
+    for name, (_gate, select, ins) in _LEGACY_VIEWS.items():
+        row = conn.execute("SELECT type FROM sqlite_master WHERE name=?", (name,)).fetchone()
+        if row is not None:
+            continue  # 已是视图（幂等跳过）或还是实体表（老库：迁移前保持旧形态）
+        conn.execute("CREATE VIEW %s AS %s" % (name, select))
+        conn.execute("CREATE TRIGGER %s_ins INSTEAD OF INSERT ON %s BEGIN %s; END"
+                     % (name, name, ins))
+
+
 def open_rw(db: Path) -> sqlite3.Connection:
-    """**唯一写入口**。建表 + 索引幂等 + 向前迁移。"""
+    """**唯一写入口**。建表 + 索引幂等 + 向前迁移 + 五账一形（R4）。"""
     conn = paths.connect(db)
-    for stmt in _SCHEMA:
+    for stmt in _SCHEMA + _LEDGER_EVENTS_SCHEMA:
         conn.execute(stmt)
     for stmt in _INDEXES:
         conn.execute(stmt)
     _migrate(conn)
     _ensure_hit_agg(conn)
+    _ensure_unified_views(conn)
     conn.commit()
     return conn
 
@@ -267,34 +370,56 @@ def log(conn, table: str, row: dict) -> None:
                      else [row[k] for k in known])
 
 
+# 五账落账助手（R4）：签名不变、行形统一——全部落 ledger_events，八列字段集
+# 一致（不落的列置空串）。各账旧列 → 统一列的映射：
+#   gate_log    fingerprint →（可重算，弃）；target → target/subject_id；note → note
+#   quota_log   slug → subject_id；l1_preview → evidence；reason → note
+#   distill_log target → target/subject_id；note → note
+#   review_log  slug → subject_id；reason → note
+#   event       kind → action；detail → note
+# 未知动作不被这里拦截——CHECK 在 execute 时拒（sqlite3.IntegrityError），
+# 枚举只有 ACTIONS 一份，不做第二道 Python 白名单（双源即漂移）。
+
 def gate_log(conn, action: str, target: str, note: str = "") -> None:
-    log(conn, "gate_log", {
-        "ts": paths.now(),
-        "fingerprint": paths.fingerprint(action, target)[:40],
-        "action": action, "target": target, "note": note[:500],
+    """门① 落账 → ledger_events(gate='gate1')。"""
+    log(conn, "ledger_events", {
+        "ts": paths.now(), "gate": "gate1", "action": action, "target": target,
+        "subject_id": target, "note": note[:500], "evidence": "", "chain": "",
     })
 
 
 def quota_log(conn, action: str, slug: str = "", preview: str = "", reason: str = "") -> None:
-    log(conn, "quota_log", {
-        "ts": paths.now(), "action": action, "slug": slug,
-        "l1_preview": preview[:80], "reason": reason[:400],
+    """门② 落账 → ledger_events(gate='gate2')。l1_preview 是 reconcile 对账
+    的凭据（截 80 字符的旧口径不变），落 evidence 列。"""
+    log(conn, "ledger_events", {
+        "ts": paths.now(), "gate": "gate2", "action": action, "target": "",
+        "subject_id": slug, "note": reason[:400], "evidence": preview[:80],
+        "chain": "",
     })
 
 
 def distill_log(conn, action: str, target: str = "", note: str = "") -> None:
-    log(conn, "distill_log", {"ts": paths.now(), "action": action,
-                              "target": target, "note": note[:400]})
+    """门③ 落账 → ledger_events(gate='gate3')。"""
+    log(conn, "ledger_events", {
+        "ts": paths.now(), "gate": "gate3", "action": action, "target": target,
+        "subject_id": target, "note": note[:400], "evidence": "", "chain": "",
+    })
 
 
 def review_log(conn, action: str, slug: str = "", reason: str = "") -> None:
-    log(conn, "review_log", {"ts": paths.now(), "action": action,
-                             "slug": slug, "reason": reason[:400]})
+    """门④ 落账 → ledger_events(gate='gate4')。"""
+    log(conn, "ledger_events", {
+        "ts": paths.now(), "gate": "gate4", "action": action, "target": "",
+        "subject_id": slug, "note": reason[:400], "evidence": "", "chain": "",
+    })
 
 
 def event(conn, kind: str, target: str = "", detail: str = "") -> None:
-    log(conn, "event", {"ts": paths.now(), "kind": kind,
-                        "target": target, "detail": detail[:500]})
+    """系统事件落账 → ledger_events(gate='sys')；kind 进 action 列（枚举内）。"""
+    log(conn, "ledger_events", {
+        "ts": paths.now(), "gate": "sys", "action": kind, "target": target,
+        "subject_id": "", "note": detail[:500], "evidence": "", "chain": "",
+    })
 
 
 def circle_hit_log(conn, routed: str, scope: str, ids: list, via: str) -> int:
@@ -313,7 +438,7 @@ def circle_hit_log(conn, routed: str, scope: str, ids: list, via: str) -> int:
 
 
 def last_event(conn, kind: str) -> dict | None:
-    """最近一条指定 kind 的 event（health 报「上次被锁挡」用）。
+    """最近一条指定 kind 的系统事件（health 报「上次被锁挡」用）。
 
     **只读、绝不抛**：账本打不开/表不存在 → None（health 对 None 就是不报，
     与 hit_stats 的口径一致）。没有匹配行也返回 None。
@@ -321,9 +446,12 @@ def last_event(conn, kind: str) -> dict | None:
     if conn is None:
         return None
     try:
+        # 同秒并列取**后写入**的行（rowid 降序）——与旧 event 表带 ix_event_ts 的
+        # 计划一致（test_regressions 的锁挡/读失败用例断言"最近一次"）。
         rows = conn.execute(
-            "SELECT ts, target, detail FROM event WHERE kind=? "
-            "ORDER BY ts DESC LIMIT 1", (kind,)).fetchall()
+            "SELECT ts, target, note FROM ledger_events "
+            "WHERE gate='sys' AND action=? ORDER BY ts DESC, rowid DESC LIMIT 1",
+            (kind,)).fetchall()
     except Exception:  # noqa: BLE001 - sqlite3.Error 及任何库级异常
         return None
     if not rows:
@@ -335,11 +463,40 @@ def last_event(conn, kind: str) -> dict | None:
 
 # ── 读侧：四门实况（GUI G2 的唯一数据源）─────────────────────────────
 
+def needs_migrate(conn) -> bool:
+    """库是否仍是旧五表形态（R4 迁移窗口标记，评审必改）。
+
+    判据与 cli._migrate_form 同一个 sqlite_master 查询：五张旧账名里任一仍以
+    **实体表**存在即未迁移——迁移后它们是同名兼容视图（_ensure_unified_views）。
+    旧表名清单直接复用 _ACCOUNT_GATE 的键（table→gate 映射本就只收这五张），
+    不另立第二份名单。用途：gate_status/health 在**旧形态库**上输出带
+    `needs_migrate: true`，让「迁移窗口里四门读侧全零」（账行还在旧表、
+    ledger_events 尚空）与「门真死」可区分。只读、绝不抛：conn 不可用 →
+    False（conn 打不开另有「账本不可读」口径单独报，与此标记无关）。
+    """
+    if conn is None:
+        return False
+    try:
+        for table in _ACCOUNT_GATE:
+            row = conn.execute("SELECT type FROM sqlite_master WHERE name=?",
+                               (table,)).fetchone()
+            if row is not None and str(row[0]) == "table":
+                return True
+    except sqlite3.Error:
+        return False
+    return False
+
+
 def gate_status(conn, stale_days: float | None = None) -> dict:
     """每门：累计有效动作 / 最后一次真实动作 / 距今天数 / 是否空转。
 
     **判据写在代码里，不写进文档**（C6）：`effective == 0` 或 `age > stale_days`
-    → `dead=True`。GUI 只负责把它画成红色。
+    → `dead=True`。GUI 只负责把它画成红色。**旧形态库**（未迁移）额外带
+    `needs_migrate: true`（needs_migrate(conn)）——迁移窗口里旧账行还在旧表、
+    ledger_events 尚空，四门读侧全零是「待迁移」不是「真死」，调用方按这个
+    标记分流提示。键按形态**条件出现**：统一形态的库不带这个键——health 的
+    输出被 sa 契约 golden 逐字节钉住（tests/test_sa_contract.py golden[4]），
+    无差别加键 = 每台新库都假红；缺键即「已迁移/新形态」，语义无损。
     """
     if stale_days is None:
         stale_days = _config.effective_gate_stale_days()
@@ -356,23 +513,32 @@ def gate_status(conn, stale_days: float | None = None) -> dict:
             out["dead_count"] += 1
         return out
     for key, spec in GATES.items():
-        table = spec["table"]
+        # R4：查询走统一事件表，按 gate 列过滤（spec["table"] 现在只是兼容
+        # 视图名，不再是查询入口——五账查询全走 ledger_events 单表）。
         try:
-            total = conn.execute("SELECT count(*) FROM %s" % table).fetchone()[0]
+            total = int(conn.execute(
+                "SELECT count(*) FROM ledger_events WHERE gate=?",
+                (key,)).fetchone()[0] or 0)
         except sqlite3.Error:
             total = 0
         marks = ",".join("?" * len(spec["effective"]))
         eff, last_ts, last_action = 0, "", ""
         try:
             row = conn.execute(
-                "SELECT count(*), max(ts) FROM %s WHERE action IN (%s)" % (table, marks),
-                list(spec["effective"])).fetchone()
+                "SELECT count(*), max(ts) FROM ledger_events "
+                "WHERE gate=? AND action IN (%s)" % marks,
+                (key, *spec["effective"])).fetchone()
             eff = int(row[0] or 0)
             last_ts = row[1] or ""
             if last_ts:
+                # 同秒并列（paths.now() 秒级记忆）的打破口径 = 旧行为：老 quota_log
+                # 无索引、走扫描序（rowid 升序），test_core::test_healthy_gate 钉住
+                # "同秒先 promote 后 extrude → last_action 是 promote"——rowid 显式
+                # 升序把这条口径从「看查询计划心情」变成确定性行为。
                 row2 = conn.execute(
-                    "SELECT action FROM %s WHERE action IN (%s) ORDER BY ts DESC LIMIT 1"
-                    % (table, marks), list(spec["effective"])).fetchone()
+                    "SELECT action FROM ledger_events "
+                    "WHERE gate=? AND action IN (%s) ORDER BY ts DESC, rowid LIMIT 1"
+                    % (marks,), (key, *spec["effective"])).fetchone()
                 last_action = (row2[0] if row2 else "") or ""
         except sqlite3.Error:
             pass
@@ -383,7 +549,8 @@ def gate_status(conn, stale_days: float | None = None) -> dict:
         label = spec["label"]
         try:
             expect_n = int(conn.execute(
-                "SELECT count(*) FROM %s WHERE action=?" % table, (label,)).fetchone()[0] or 0)
+                "SELECT count(*) FROM ledger_events WHERE gate=? AND action=?",
+                (key, label)).fetchone()[0] or 0)
         except sqlite3.Error:
             expect_n = 0
         dead = eff == 0 or age is None or age > stale_days or expect_n == 0
@@ -416,16 +583,31 @@ def gate_status(conn, stale_days: float | None = None) -> dict:
         })
         if dead:
             out["dead_count"] += 1
+    # 旧形态库才带迁移窗口标记（见 docstring：sa 契约 golden 逐字节钉住 health
+    # 的 gates 对象，统一形态不得多键）。
+    if needs_migrate(conn):
+        out["needs_migrate"] = True
     return out
 
 
+# 旧账表名 → 统一账名（action_counts 的入参兼容：GUI 旧调用传的是旧表名）。
+_ACCOUNT_GATE = {"gate_log": "gate1", "quota_log": "gate2", "distill_log": "gate3",
+                 "review_log": "gate4", "event": "sys"}
+
+
 def action_counts(conn, table: str) -> dict:
-    """action → 计数（旧项目的 `idle` 淹没问题在 GUI 侧用 effective 过滤解决）。"""
+    """action → 计数（旧项目的 `idle` 淹没问题在 GUI 侧用 effective 过滤解决）。
+
+    `table` 收旧账表名（也直接收 'gate1'..'/sys'）——R4 后没有第二张账表可数，
+    一律折到 ledger_events 的 gate 过滤上。
+    """
     if conn is None:
         return {}
     try:
         return {r[0]: int(r[1]) for r in
-                conn.execute("SELECT action, count(*) FROM %s GROUP BY action" % table)}
+                conn.execute("SELECT action, count(*) FROM ledger_events "
+                             "WHERE gate=? GROUP BY action",
+                             (_ACCOUNT_GATE.get(table, table),))}
     except sqlite3.Error:
         return {}
 
