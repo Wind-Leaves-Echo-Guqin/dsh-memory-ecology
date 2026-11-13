@@ -11,6 +11,13 @@
   7. concurrency  tests/test_concurrency.py   多进程并发只追加（--fast 跳过）
   8. stability    tests/test_stability.py     稳定性
   9. mutation     tests/test_mutation.py      变异测试（证明前几套真的能抓 bug）——默认跑，`--no-mutation` 跳过
+  10. eval-receipts tests/test_eval_receipts.py  评测回执契约：必填/锚点/星号 + 判不可得回写队列（㊴/㉓）
+  11. eval-registry tests/test_eval_registry.py  评测注册表契约：registry.json 与 schema/常量互证
+  12. eval-freeze    tests/test_freeze_manifest.py    冻结协议契约：装配/幂等/漂移判据（M0-G2-3）
+  13. eval-batch2    evals/datasets/fetch_batch2.py --check  二批 pinned sha256 + 回写队列断言（M0-G2-2）
+  14. eval-batch1    evals/datasets/fetch_longmemeval.py / fetch_halumem.py --check
+                                                  一批 pinned sha256 + 审计表↔PINNED 逐行断言（M0-G2-1）
+  15. bench-guardrail tests/test_bench_guardrail.py  bench 护栏 2×：基线钉死/超限必红/新 target 必补基线行（M0-G3-2）
 
 用法：
     python run_tests.py                    # 全量
@@ -61,18 +68,47 @@ def child_env() -> dict:
 
 
 GROUPS = [
-    ("core", [PY, str(REPO / "tests" / "test_core.py")], REPO, 300, True),
-    ("plugin", ["node", str(REPO / "plugin" / "test_plugin.mjs")], REPO / "plugin", 300, True),
-    ("compat", [PY, str(REPO / "tests" / "test_compat.py")], REPO, 300, True),
+    # 行形状 = (组名, 命令, cwd, 超时秒)。曾有第 5 元「always」标记是否必跑，
+    # 但解包后从未被引用（--fast 跳过集另按组名硬编码）——形似开关实为死字段，
+    # 2026-11-12 清掉：可跳过的组只在下方 slow/fast_skipped 点名，不藏元组位。
+    ("core", [PY, str(REPO / "tests" / "test_core.py")], REPO, 300),
+    ("plugin", ["node", str(REPO / "plugin" / "test_plugin.mjs")], REPO / "plugin", 300),
+    ("compat", [PY, str(REPO / "tests" / "test_compat.py")], REPO, 300),
     # sa 兼容契约（与 C 仓 core/tests/test_sa_contract.py 同源）：no-role 基线
     # 逐字节重放现在必须全绿 + role 套件按真契约 enforcement（ROLE_PENDING 已翻
     # False）——「逐字节向后兼容」的受控执行点，任何实现改动后都要过这一关。
-    ("sa-contract", [PY, str(REPO / "tests" / "test_sa_contract.py")], REPO, 300, True),
-    ("regress", [PY, str(REPO / "tests" / "test_regressions.py")], REPO, 300, True),
-    ("equiv", [PY, str(REPO / "tests" / "test_scanner_equivalence.py")], REPO, 300, True),
-    ("concurrency", [PY, str(REPO / "tests" / "test_concurrency.py")], REPO, 300, False),
-    ("stability", [PY, str(REPO / "tests" / "test_stability.py")], REPO, 900, False),
-    ("mutation", [PY, str(REPO / "tests" / "test_mutation.py")], REPO, 1800, False),
+    ("sa-contract", [PY, str(REPO / "tests" / "test_sa_contract.py")], REPO, 300),
+    ("regress", [PY, str(REPO / "tests" / "test_regressions.py")], REPO, 300),
+    ("equiv", [PY, str(REPO / "tests" / "test_scanner_equivalence.py")], REPO, 300),
+    ("concurrency", [PY, str(REPO / "tests" / "test_concurrency.py")], REPO, 300),
+    ("stability", [PY, str(REPO / "tests" / "test_stability.py")], REPO, 900),
+    ("mutation", [PY, str(REPO / "tests" / "test_mutation.py")], REPO, 1800),
+    # 评测 harness 契约（M0-G1）：schema/registry 漂移只有这两套能拦，必须随
+    # 全量门跑——不注册进来，python run_tests.py 就拦不住契约漂移。
+    ("eval-receipts", [PY, str(REPO / "tests" / "test_eval_receipts.py")], REPO, 300),
+    ("eval-registry", [PY, str(REPO / "tests" / "test_eval_registry.py")], REPO, 300),
+    # 冻结协议契约（M0-G2-3）：manifest 装配/幂等/漂移判据只有这套能拦。
+    ("eval-freeze", [PY, str(REPO / "tests" / "test_freeze_manifest.py")], REPO, 300),
+    # 二批 pinned + 回写队列断言（M0-G2-2）：--check 离线，UNAVAILABLE ↔
+    # writeback_queue.jsonl ↔ audit_batch2.md ↔ evals/receipts.DATASETS
+    # 四处一致性漂移必红。exit 2=数据未下载（新克隆先跑一次下载）同样拦——
+    # 门要的是「语料在位且账平」。
+    ("eval-batch2", [PY, str(REPO / "evals" / "datasets" / "fetch_batch2.py"), "--check"],
+     REPO, 120),
+    # 一批 pinned（M0-G2-1）：--check 离线，2/2 sha256 + 审计表↔PINNED 逐行断言
+    # （执行抄本↔判定源漂移必红；评审必改：该断言此前只有手工 --check 才跑，
+    # 全量门拦不住批1 漂移，与批2 口径不对称）。exit 2=数据未下载（新克隆先跑
+    # 一次下载）同样拦——门要的是「语料在位且账平」，与 eval-batch2 同款。
+    ("eval-batch1-longmemeval",
+     [PY, str(REPO / "evals" / "datasets" / "fetch_longmemeval.py"), "--check"],
+     REPO, 120),
+    ("eval-batch1-halumem",
+     [PY, str(REPO / "evals" / "datasets" / "fetch_halumem.py"), "--check"],
+     REPO, 120),
+    # bench 护栏 2×（M0-G3-2）：基线/护栏判据漂移只有这套能拦——ms<0 失败行、
+    # 超 2× 基线+slack、实测行在基线无对应行（新 target 未同步扩基线）都必红；
+    # 不注册进来，python run_tests.py 拦不住基线与护栏漂移（护栏只能靠手工跑）。
+    ("bench-guardrail", [PY, str(REPO / "tests" / "test_bench_guardrail.py")], REPO, 300),
 ]
 # 观测舱测试**不在本仓库**：GUI 真源是 companion 仓库（C:/Users/qy160/dsh-memory-ecology）
 # 的 `integrations/gui-v3`（Vite/React，构建产物 dist 不入库），其断言随那个仓库
@@ -89,6 +125,8 @@ def main() -> int:
                     help="只跳过变异组（docstring 曾承诺、argparse 曾漏掉）")
     ap.add_argument("-k", default="", help="只跑名字含该串的组")
     args = ap.parse_args()
+    # 跳过集按组名点名（--fast=变异+并发、--no-mutation=变异，与上方用法承诺
+    # 逐字一致）：这是唯一真源，GROUPS 行里没有跳过开关位。
     slow = {"mutation", "concurrency"}
     fast_skipped = {"mutation"} if args.no_mutation else set()
     if args.fast:
@@ -105,7 +143,7 @@ def main() -> int:
     matched = 0
     env_missing: list[str] = []
     zero_case: list[str] = []
-    for name, cmd, cwd, timeout, always in GROUPS:
+    for name, cmd, cwd, timeout in GROUPS:
         if args.k and args.k not in name:
             continue
         matched += 1

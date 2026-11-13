@@ -18,6 +18,10 @@
     python tools/bench.py --json                   # 机器可读：[{"target","ms","note"}]
     python tools/bench.py --only gate3,hit_stats   # 只跑名字含这些子串的 target
     python tools/bench.py --keep                   # 调试：保留沙盒并打印路径
+    python tools/bench.py --variance 5             # 每 target 跑 5 轮，输出中位+全距
+                                                    # （--json 行附 rounds/median/min/max/range；
+                                                    #   单点失败行与成功行同形状：ms=median=min=max
+                                                    #   =-1.0、range=0.0、rounds=配置轮数）
 
 口径：
   · 规模锚点（生产自述，非猜测）：detail≈229-274 条、正文 ≤800 字符
@@ -34,12 +38,17 @@
   · ms = statistics.median(迭代墙钟)，单位 ms/操作；随机数据固定种子（可重复）。
   · 对账计数（read_text / load_detail / PairIndex.best_match）用预热跑上的
     monkeypatch 计数，非 cProfile——同一口径、零测量开销。
+  · ``--variance N``（默认 1=既有单轮口径逐字不变）：N>1 时每 target 完整跑
+    N 轮（建议 ≥5，统计核见 tools/variance.py），ms = N 轮中位并附全距
+    （max-min）——单轮中位仍受「这一轮赶上了什么毛刺」支配，多轮全距把
+    离散度摆到台面上。总耗时按轮数等比放大（180s 预算指单轮）。
 """
 from __future__ import annotations
 
 import argparse
 import atexit
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -61,6 +70,21 @@ sys.path.insert(0, str(REPO / "src"))
 from memory_ecology import (  # noqa: E402
     __version__, config, ledger, paths, retrieve, similarity, store)
 from memory_ecology.cli import main as cli_main  # noqa: E402
+
+
+def _load_variance():
+    """spec 直载同目录 variance.py（--variance 的聚合层）：tools/ 不进 sys.path——
+    目录前插会把未来落在 tools/ 的同名模块提到 stdlib/src 之前，静默劫持 bench
+    及 spec 直载本模块的 test_bench_guardrail 的 import；锚定绝对路径两种加载
+    形态（script 直跑 / spec 直载）同解。"""
+    spec = importlib.util.spec_from_file_location(
+        "eco_bench_variance", Path(__file__).resolve().parent / "variance.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+variance = _load_variance()
 
 # ── 合成规模锚点（改这里 = 换口径，基线不可比）────────────────────────
 
@@ -419,13 +443,21 @@ def bench_circles() -> list[dict]:
     with counted(store, "load_detail") as box:
         cli(sb, "circles")                           # 预热 + 计数
     ms = median_ms(lambda: cli(sb, "circles"), ITERS_FAST)
+    # 对账计数（load_detail 实测次数）是**每轮实测值**：与 health 同一读侧沙盒
+    # （_READ_SB 建一次），第 1 轮冷路径、第 2 轮起 scandir 签名缓存已热归零——
+    # 轮间必变，只随跑打 stderr 不进 note（同 cli_startup/health 先例：note 必须
+    # 逐轮逐字一致，variance.merge_rounds 的 note 断言前提，实测值进 note 会让
+    # --variance N 在本 target 恒红）。
+    print("  · circles 对账：load_detail=%d 次（修复判据 = 1）"
+          % box["n"], file=sys.stderr, flush=True)
     return [row(
         "cmd_circles_perscope_full_reread", ms,
         "读侧沙盒（%d detail 分布 global+%d 圈 +%d 声明圈+%d hit）；`circles`；"
-        "预热跑对账 load_detail=%d 次（1 次计数 + 每圈 catalog_payload 各重读一遍 "
-        "root.items()，cli.py:332——修复判据 = 1）；端到端参照见 "
+        "预热跑（=计数轮，冷路径）对账 load_detail 实测计数随跑打 stderr"
+        "（1 次计数 + 每圈 catalog_payload 各重读一遍 root.items()，"
+        "cli.py:332——修复判据 = 1）；端到端参照见 "
         "hit_stats@search_e2e（同沙盒同规模 search）"
-        % (N_DETAIL, N_CIRCLES, N_CIRCLES, N_HIT, box["n"]))]
+        % (N_DETAIL, N_CIRCLES, N_CIRCLES, N_HIT))]
 
 
 # ── 热点 4：hit 表全表 GROUP BY 的无界增长税 ─────────────────────────
@@ -495,14 +527,19 @@ def bench_cli_startup() -> list[dict]:
     ms_full = median_ms(lambda: spawn(full), 8)
     ms_import = median_ms(lambda: spawn(import_only), 6)
     ms_bare = median_ms(lambda: spawn(bare), 6)
+    # 裸解释器中位与 CLI 自身开销是**每轮实测值**，只随跑打 stderr 不进 note：
+    # note 必须逐轮逐字一致（variance.merge_rounds 的 note 断言前提——每轮 ms
+    # 是唯一的随机量；实测值进 note 会让 --variance N 在本 target 恒红）。
+    print("  · cli_startup：裸解释器 `python -c pass` 中位 %.1f ms → "
+          "CLI 自身开销 ≈ %.1f ms" % (ms_bare, ms_full - ms_bare),
+          file=sys.stderr, flush=True)
     return [
         row("cli_startup_import_chain", ms_full,
             "子进程 `python -m memory_ecology --root <沙盒> version` 8 次取中位"
             "（runpy + import 链 + version 自检读版本位文件，--root 只指沙盒；"
-            "快路径无 root.open 探针写删）；"
-            "裸解释器 `python -c pass` 中位 %.1f ms → CLI 自身开销 ≈ %.1f ms；"
-            "插件每次 search/load/catalog/circles 都要付（核心自述子进程预算 80ms）"
-            % (ms_bare, ms_full - ms_bare)),
+            "快路径无 root.open 探针写删）；裸解释器 `python -c pass` 同法取中位"
+            "作对照（实测值每轮只打 stderr，不进 note）；"
+            "插件每次 search/load/catalog/circles 都要付（核心自述子进程预算 80ms）"),
         row("cli_startup_import_chain@import_only", ms_import,
             "`python -m memory_ecology --version` 6 次取中位——argparse 短路、"
             "不触任何数据根；即 cli.py:25-26 顶层 import gates/packs 等的 import 链观测点"),
@@ -517,14 +554,22 @@ def bench_health() -> list[dict]:
             counted(paths, "read_text", prefix=str(sb.detail)) as rt:
         cli(sb, "health")                            # 预热 + 计数
     ms = median_ms(lambda: cli(sb, "health"), ITERS_FAST)
+    # 对账计数（load_detail/read_text 实测次数）是**每轮实测值**：读侧沙盒进程内
+    # 建一次（_READ_SB），第 1 轮冷路径 1/300、第 2 轮起缓存已热归零——轮间必变，
+    # 只随跑打 stderr 不进 note（同 cli_startup 先例：note 必须逐轮逐字一致，
+    # variance.merge_rounds 的 note 断言前提，实测值进 note 会让 --variance N
+    # 在本 target 恒红）。
+    print("  · health 对账：load_detail=%d 次、detail 文件 read_text=%d"
+          "（修复判据 = 1 次 + 1×%d）" % (box["n"], rt["n"], N_DETAIL),
+          file=sys.stderr, flush=True)
     return [row(
         "health_double_read_detail", ms,
         "读侧沙盒（%d detail+%d hit+注入/门账噪音+物化视图在场）；`health`；"
-        "预热跑（=计数轮，冷路径）对账 load_detail=%d 次、detail 文件 "
-        "read_text=%d（修复判据 = 1 次 + 1×%d）；计时轮走 _detail_snapshot 的 "
-        "scandir 签名快照——GUI-G2 轮询口径：签名(名,大小,mtime_ns)一致零重读，"
-        "实测校验 ~1ms/300 条；inject ids 聚合带 14 天 ts 水位"
-        % (N_DETAIL, N_HIT, box["n"], rt["n"], N_DETAIL))]
+        "预热跑（=计数轮，冷路径）对账实测计数随跑打 stderr（修复判据 = "
+        "load_detail 1 次 + detail 文件 read_text 1×%d）；计时轮走 "
+        "_detail_snapshot 的 scandir 签名快照——GUI-G2 轮询口径：签名(名,大小,"
+        "mtime_ns)一致零重读，实测校验 ~1ms/300 条；inject ids 聚合带 14 天 ts 水位"
+        % (N_DETAIL, N_HIT, N_DETAIL))]
 
 
 # ── 热点 7：逐条 fsync 原子写 ────────────────────────────────────────
@@ -724,11 +769,35 @@ TARGETS = [
 ]
 
 
-def _print_table(rows: list[dict], elapsed: float) -> None:
+def _print_table(rows: list[dict], elapsed: float, rounds: int = 1) -> None:
     width = max([len(r["target"]) for r in rows] + [6]) + 2
     print("记忆生态 v%s · 运行时性能基线（tools/bench.py）" % __version__)
     print("Python %s · %s · %s" % (platform.python_version(),
                                    platform.platform(), paths.now()))
+    if rounds > 1:
+        print("口径：tempfile 沙盒合成数据（规模见各 note）；%d 轮取中位数+全距"
+              "（统计核 tools/variance.py）；单位 ms/操作；绝不触碰生产根"
+              % rounds)
+        print("=" * 100)
+        print("%s%s%s  %s" % ("target".ljust(width), "median".rjust(12),
+                              "range".rjust(10), "note"))
+        print("-" * 100)
+        for r in rows:
+            if "median" not in r:
+                # 单轮形状的行（无 median 键，如调试直调本函数塞进来的失败行）
+                # 回退单轮格式打 ms 列、range 列留白——主路径的失败行已由 main
+                # except 补齐 median/range，这里兜底保证行形状不再能炸掉整份表。
+                print("%s%s%s  %s" % (r["target"].ljust(width),
+                                      "%.3f".rjust(12) % r["ms"], " ".rjust(10),
+                                      r["note"]))
+                continue
+            print("%s%s%s  %s" % (r["target"].ljust(width),
+                                  "%.3f".rjust(12) % r["median"],
+                                  "%.3f".rjust(10) % r["range"], r["note"]))
+        print("-" * 100)
+        print("总耗时 %.1fs（单轮预算 180s × %d 轮）· %d 项"
+              % (elapsed, rounds, len(rows)))
+        return
     print("口径：tempfile 沙盒合成数据（规模见各 note）；先预热后计时取中位数；"
           "单位 ms/操作；绝不触碰生产根")
     print("=" * 100)
@@ -754,7 +823,12 @@ def main(argv=None) -> int:
                     help="只跑名字含这些子串的 target（逗号分隔）")
     ap.add_argument("--keep", action="store_true",
                     help="调试：保留沙盒目录并打印路径")
+    ap.add_argument("--variance", type=int, default=1, metavar="N",
+                    help="每 target 完整跑 N 轮（建议 ≥5），输出中位+全距"
+                         "（统计核 tools/variance.py）；默认 1=既有单轮口径不变")
     args = ap.parse_args(argv)
+    if args.variance < 1:
+        ap.error("--variance 需 ≥1（默认 1=既有单轮口径）")
 
     _setup_run_base()
     t0 = time.perf_counter()
@@ -765,10 +839,33 @@ def main(argv=None) -> int:
         t1 = time.perf_counter()
         print("▶ %s " % name, file=sys.stderr, flush=True, end="")
         try:
-            rows.extend(fn())
+            if args.variance > 1:
+                rounds: list[list[dict]] = []
+                for k in range(args.variance):
+                    print("… 第 %d/%d 轮" % (k + 1, args.variance),
+                          file=sys.stderr, flush=True, end=" ")
+                    rounds.append(fn())
+                rows.extend(variance.merge_rounds(rounds))
+            else:
+                rows.extend(fn())
         except Exception as exc:  # noqa: BLE001 - 单点失败不让整份基线缺失
-            rows.append(row(name, -1.0,
-                            "执行失败：%s: %s" % (type(exc).__name__, str(exc)[:300])))
+            fail = row(name, -1.0,
+                       "执行失败：%s: %s" % (type(exc).__name__, str(exc)[:300]))
+            if args.variance > 1:
+                # variance 口径的成功行由 merge_rounds 附 rounds/median/min/max/range，
+                # 人读表与 --json 消费方在该口径读同形状——失败行补齐全键：测量键
+                # （ms/median/min/max）全取失败标记 -1.0（无成功轮可计量，min/max
+                # 不虚构测量值，max-min=0.0 与 range 自洽），range=0.0，rounds=配置
+                # 轮数如实回显。缺键先是 _print_table 读 median 即 KeyError，单点
+                # 失败反把整份报告连同其余 target 的测量全弃掉；median/range 补了
+                # 而 rounds/min/max 不补，--json 第三方按 docstring 形状读失败行
+                # 仍 KeyError——同根残余一并堵死（与上方不变量注释直接矛盾）。
+                fail["rounds"] = args.variance
+                fail["median"] = fail["ms"]
+                fail["min"] = fail["ms"]
+                fail["max"] = fail["ms"]
+                fail["range"] = 0.0
+            rows.append(fail)
             traceback.print_exc(file=sys.stderr)
         print("%.1fs" % (time.perf_counter() - t1), file=sys.stderr, flush=True)
     elapsed = time.perf_counter() - t0
@@ -776,7 +873,7 @@ def main(argv=None) -> int:
     if args.json:
         print(json.dumps(rows, ensure_ascii=False, indent=2))
     else:
-        _print_table(rows, elapsed)
+        _print_table(rows, elapsed, rounds=args.variance)
     if args.keep:
         atexit.unregister(_cleanup_run_base)
         print("沙盒保留在：%s" % RUN_BASE, file=sys.stderr)

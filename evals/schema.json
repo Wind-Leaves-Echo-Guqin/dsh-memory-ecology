@@ -44,8 +44,8 @@
   },
   "version_anchors": {
     "longmemeval-s": ["2024-10-14"],
-    "longmemeval-v2": ["2025-03-04"],
-    "anchor_note": "2026-11-12 蓝图会话 WebFetch 实证（§4 ① 钉 2 · 版本锚点）；对表双方版本/sha 双方入 receipts"
+    "longmemeval-v2": ["2026-05-12", "2026-05"],
+    "anchor_note": "2026-11-12 蓝图会话 WebFetch 实证（§4 ① 钉 2 · 版本锚点）；对表双方版本/sha 双方入 receipts。2026-11-13 修订：longmemeval-v2 旧值 2025-03-04 与实测不符（audit_batch1.md §2「与蓝图钉 2 的差异」，v1 旧值另有测试 T-Schema 锚点↔审计表互证钉死），按实测修正为官方发布 2026-05-12（arXiv 2605.12493）；月级口径 2026-05 同表 §0/GitHub news 2026/05，两档精度都收——receipts 按实测日期填，旧值不再放行"
   },
   "writeback": {
     "comment": "审计判不可得 → 北极星表回写触发器（㉓「本行回写撤轴」/ ㊴ 判据 / §6.10 第 10 条）。队列文件 JSONL 追加，人工按队列改北极星表后划掉条目——触发器只负责留痕，不改蓝图。留痕行只有这一套字段口径：receipts.py 触发器与 fetch_batch2.py 等审计脚本断言同源（异 schema 双轨曾实测同事件落两份互不相认的留痕，已归一，禁再分叉）；required 之外许带审计扩展字段（如二批的 placeholder/evidence），带了就须与审计脚本口径一致。",

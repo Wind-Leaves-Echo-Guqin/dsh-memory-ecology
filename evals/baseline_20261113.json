@@ -1,0 +1,104 @@
+{
+  "schema": "eco-bench-baseline/1",
+  "description": "护栏 2× 基线（M0-G3-2）—— tools/bench.py --json 的 2026-11-13 本机实跑值归档。护栏判据见 tests/test_bench_guardrail.py：任一 target 实测 ms 超 2× 本表基线即红；新 target 落地（M1-G4-3/M7-G3-1 追加）时本表同步扩行，护栏按行自动覆盖。",
+  "measured_at": "2026-11-13T10:31:09+08:00",
+  "command": "python tools/bench.py --json",
+  "environment": {
+    "os": "Windows-11-10.0.26100-SP0",
+    "python": "3.13.13 (Anaconda, MSC v.1942 64 bit)",
+    "sqlite": "3.53.2"
+  },
+  "elapsed_s": 23.6,
+  "guardrail": {
+    "factor": 2.0,
+    "abs_slack_ms": 0.01,
+    "rule": "ms > factor×baseline + abs_slack_ms（按 0.001ms 网格向下取整）→ 红；ms < 0（bench 对执行失败记 -1.0）一律红。abs_slack 吸收 bench 输出 0.001ms 舍入的噪声 tick，只对 <0.01ms 的微基准生效。"
+  },
+  "rows": [
+    {
+      "target": "gate3_distill_quadratic_reread",
+      "ms": 57.378,
+      "note": "300 detail×~800字符全strong（30天前+每条≥1 hit）+5000 hit；`gate 3 --dry-run`（3 轮中位——单轮 ~20s，守 3 分钟总预算）；user_candidates 清空起点，第 1 计时轮对账 read_text=302（修复前热点 134,851 = 已修掉的 O(N×M) 重读，仅作量纲对照）；候选写入受 dry_run 保护（gates.py:799-805），每轮计时后清空重置（幂等兜底）"
+    },
+    {
+      "target": "gate1_integrate_similarity_pairs",
+      "ms": 306.763,
+      "note": "300 detail 全 global + pending/ 投 100 候选（50 近似重复/50 新造）；`gate 1 --dry-run`（隔离计算成本，2 轮中位——单轮 ~20s，守 3 分钟总预算）；第 1 计时轮对账 PairIndex.best_match=100 次（每候选一次；旧逐对 similarity.ratio=候选×同圈条目 已由索引内联，公式不再成立）；门内 scanned=100 merged=50 new=50"
+    },
+    {
+      "target": "cmd_circles_perscope_full_reread",
+      "ms": 47.125,
+      "note": "读侧沙盒（300 detail 分布 global+8 圈 +8 声明圈+5000 hit）；`circles`；预热跑（=计数轮，冷路径）对账 load_detail 实测计数随跑打 stderr（1 次计数 + 每圈 catalog_payload 各重读一遍 root.items()，cli.py:332——修复判据 = 1）；端到端参照见 hit_stats@search_e2e（同沙盒同规模 search）"
+    },
+    {
+      "target": "hit_stats_groupby_growth",
+      "ms": 0.155,
+      "note": "纯 sqlite 层，5000 行 hit 统计聚合（retrieve.hit_stats，retrieve.py:91-112；v3.4.2 起读 hit_agg 汇总表——ledger 触发器维护，老库首次写路径一次性回填，正常读不再触全表 GROUP BY；生产同 schema：ledger.open_rw 建 hit 表+ix_hit_id/ix_hit_ts）；id 基数 300（对齐 detail 量级）；search/catalog/circles/materialize 每次都付"
+    },
+    {
+      "target": "hit_stats_groupby_growth@50k",
+      "ms": 0.155,
+      "note": "纯 sqlite 层，50000 行 hit 统计聚合（retrieve.hit_stats，retrieve.py:91-112；v3.4.2 起读 hit_agg 汇总表——ledger 触发器维护，老库首次写路径一次性回填，正常读不再触全表 GROUP BY；生产同 schema：ledger.open_rw 建 hit 表+ix_hit_id/ix_hit_ts）；id 基数 300（对齐 detail 量级）；search/catalog/circles/materialize 每次都付"
+    },
+    {
+      "target": "hit_stats_groupby_growth@200k",
+      "ms": 0.243,
+      "note": "纯 sqlite 层，200000 行 hit 统计聚合（retrieve.hit_stats，retrieve.py:91-112；v3.4.2 起读 hit_agg 汇总表——ledger 触发器维护，老库首次写路径一次性回填，正常读不再触全表 GROUP BY；生产同 schema：ledger.open_rw 建 hit 表+ix_hit_id/ix_hit_ts）；id 基数 300（对齐 detail 量级）；search/catalog/circles/materialize 每次都付"
+    },
+    {
+      "target": "hit_stats_groupby_growth@search_e2e",
+      "ms": 64.093,
+      "note": "端到端 `search`（读侧沙盒：300 detail+5000 hit，含 hit_stats 聚合与命中落账）；命中>0 走完整写路径，每轮 +8 hit/+1 inject（5000 基数下可忽略）"
+    },
+    {
+      "target": "cli_startup_import_chain",
+      "ms": 37.559,
+      "note": "子进程 `python -m memory_ecology --root <沙盒> version` 8 次取中位（runpy + import 链 + version 自检读版本位文件，--root 只指沙盒；快路径无 root.open 探针写删）；裸解释器 `python -c pass` 同法取中位作对照（实测值每轮只打 stderr，不进 note）；插件每次 search/load/catalog/circles 都要付（核心自述子进程预算 80ms）"
+    },
+    {
+      "target": "cli_startup_import_chain@import_only",
+      "ms": 34.578,
+      "note": "`python -m memory_ecology --version` 6 次取中位——argparse 短路、不触任何数据根；即 cli.py:25-26 顶层 import gates/packs 等的 import 链观测点"
+    },
+    {
+      "target": "health_double_read_detail",
+      "ms": 8.036,
+      "note": "读侧沙盒（300 detail+5000 hit+注入/门账噪音+物化视图在场）；`health`；预热跑（=计数轮，冷路径）对账实测计数随跑打 stderr（修复判据 = load_detail 1 次 + detail 文件 read_text 1×300）；计时轮走 _detail_snapshot 的 scandir 签名快照——GUI-G2 轮询口径：签名(名,大小,mtime_ns)一致零重读，实测校验 ~1ms/300 条；inject ids 聚合带 14 天 ts 水位"
+    },
+    {
+      "target": "write_atomic_fsync_per_item",
+      "ms": 0.669,
+      "note": "paths.write_atomic×100/批 ×3 批取中位折算单次（open+write+flush+os.replace，paths.py:308-353，内容 ~830 字符）；**v3.4.2 起单次成本不含 fsync**——持久化合批进 sync_writes 屏障（paths.py:266-305），与修复前基线（逐条 fsync ~0.45ms/条）不可直接比；门① 的 dup/merge/新建先进本轮写缓冲按条目合并、统一 flush 一次落盘（gates.py:106-110/224-230）"
+    },
+    {
+      "target": "damage_reason_repeated_splitlines",
+      "ms": 0.011,
+      "note": "store.damage_reason×1e4/批 ×3 批（合法 detail 全文 ~830 字符，走全部检查含 4 键多块检测的逐键 splitlines，store.py:192-197）；load_detail 每文件调一次（store.py:259）——乘在热点 1/3/6 每次重读上的固定税"
+    },
+    {
+      "target": "gate1_pending_triple_reread",
+      "ms": 128.977,
+      "note": "pending/ 200 文件×10 行（指纹预置 candidate 表→全走 dup，隔离重读成本）；非 dry `gate 1`（dry-run 跳过归档段，gates.py:201）；预热跑对账 pending read_text=51——实测形态：iter_candidates 在 500 行上限处提前 break（gates.py:89-91，200 文件×10 行 >500），前 51 文件 3 读 + 其余 2 读（H3 第三读读的是已被改名消费的原路径，落空）；修复判据 = 只读在场上限内的文件"
+    },
+    {
+      "target": "catalog_payload_parse_ts_per_row",
+      "ms": 0.0,
+      "note": "paths.parse_ts×1e4/批 ×3 批（paths.now() 形态、首格式命中；最坏 4 次 strptime 尝试，paths.py:64-75）；catalog_payload 每行 _sort 调 _neg_time→parse_ts（retrieve.py:264-265），circles/materialize 场景 = 行数×圈数 重复解析同一批时间串"
+    },
+    {
+      "target": "config_toml_reparse_per_call",
+      "ms": 0.045,
+      "note": "config.get×1e3/批 ×3 批；<root>/configs/eco.toml 存在——**v3.4.2 起带进程内 (mtime_ns,size) 解析缓存（config.py:97-143）**：批内除首次重解析外全部命中，单次只花一次 stat + dict 查（旧「每次 tomllib 全量重解析」量纲已不成立，不可与旧基线直接比）"
+    },
+    {
+      "target": "config_toml_reparse_per_call@no_toml",
+      "ms": 0.03,
+      "note": "同上但 eco.toml 缺失（fail-open：每次 stat 落空 + 默认表全量拷贝；缺失/损坏不缓存——config.py:112-119，改好配置立即生效）"
+    },
+    {
+      "target": "ledger_log_pragma_per_row",
+      "ms": 0.004,
+      "note": "ledger.log×1e3/批 ×3 批写入 inject_event；v3.4.2 起按 (连接,表,行键集)缓存列名+INSERT 串+取值器（ledger._LOG_PLAN/log，PRAGMA 每连接每表一次，行内零现拼）——修复前每行先 PRAGMA table_info 查列名，门① 500 候选轮 ≈500+ 次；批末一次 commit 不计入（同生产批量口径）"
+    }
+  ]
+}

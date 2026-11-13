@@ -14,17 +14,25 @@
               条目字段齐全、幂等不重复、未登记数据集拒绝静默回写；关键串
               （type/action/north_star_row/trigger_refs/reason）漂移必红、
               缺 dataset/action 身份键的行必炸（异 schema 混入=账不平）
-  T-Schema    单源防漂移：schema.json 与 receipts.py 常量互证（queue/action/refs）
+  T-Schema    单源防漂移：schema.json 与 receipts.py 常量互证（queue/action/refs）；
+              版本锚点与批次审计表互证（锚点值必须在对应数据集的审计行/节有
+              独立实测留痕，完整 token 命中）
   T-FetchGate fetch_batch2 --check 的回写断言红路径（登记表 north_star_row
               必同串：漂移/漏登记/缺行名键 → exit 1；队列留痕行 trigger_refs
-              漂移 → exit 1）
+              漂移 → exit 1）+ 门红约定形态组：队列非 dict 行 / UNAVAILABLE 与
+              扩展字段缺带 / 契约加载失败 / 下载网络错 → 约定 ❌ + exit 1 不许
+              裸异常；审计表钉定清单↔PINNED 逐行断言红绿路径（执行抄本↔判定源
+              两边逐字一致的机器断言）；一批两脚本同款断言的红路径另见
+              TestBatch1AuditPinGate；入库样张本机路径守门见 TestCommittedSamples
 """
 from __future__ import annotations
 
 import contextlib
+import http.client
 import importlib.util
 import io
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -321,7 +329,62 @@ class TestSchema(Base):
     def test_schema_loads_and_version_anchors_present(self):
         schema = receipts.load_schema()
         self.assertEqual(schema["version_anchors"]["longmemeval-s"], ["2024-10-14"])
-        self.assertEqual(schema["version_anchors"]["longmemeval-v2"], ["2025-03-04"])
+        # 评审必改（audit_batch1.md §2「与蓝图钉 2 的差异」）：旧值 2025-03-04 与
+        # 审计实测（官方发布 2026-05-12，arXiv 2605.12493）矛盾——按实测修正，
+        # 月级口径 2026-05（同表 §0）两档精度都收，旧值不再放行。
+        self.assertEqual(schema["version_anchors"]["longmemeval-v2"],
+                         ["2026-05-12", "2026-05"])
+
+    # schema dataset id → audit_batch1.md §0 一览表行名（也是该数据集专属节的
+    # 标题词）。评审必改（验收口径收紧）：旧断言对整份审计表 assertIn 子串匹配，
+    # 两个漏洞——① 锚点值落在**其他数据集**的行/注释里也算过（无「对应数据集
+    # 行的实测留痕」约束力）；② 月级锚点被更精确日期蕴含（"2026-05" ⊂
+    # "2026-05-12"，无独立约束力）。修后：留痕范围收窄到该数据集自己的
+    # §0 行 + 专属节，且锚点值必须以完整 token 命中（前后不贴数字/短横数字，
+    # 月级锚点不许靠日级日期蕴含放行）。二批数据集暂无版本锚点；新增锚点
+    # 随对应审计表扩本映射。
+    AUDIT1_DATASET_NAMES = {
+        "longmemeval-s": "LongMemEval-S",
+        "longmemeval-v2": "LongMemEval-V2",
+    }
+
+    def test_version_anchors_are_traced_in_audit_tables(self):
+        # 锚点↔审计表互证（评审必改的同类静默漂移）：每个锚点值必须在**该数据
+        # 集**的审计留痕（§0 一览表行 + 专属节）里有独立实测留痕——单方改 schema
+        # 或审计表一侧、或把锚点挪进别人的行，本测试必红。当前两数据集的版本
+        # 实测都载于一批审计表（v2 判定提前一批落账，audit_batch1.md §2）。
+        schema = receipts.load_schema()
+        audit1 = (REPO / "evals" / "datasets" / "audit_batch1.md").read_text(
+            encoding="utf-8")
+        lines = audit1.splitlines()
+        for dataset, dates in schema["version_anchors"].items():
+            if not isinstance(dates, list):        # anchor_note 等注记键跳过
+                continue
+            name = self.AUDIT1_DATASET_NAMES.get(dataset)
+            self.assertIsNotNone(
+                name, "schema 锚点数据集 %r 未登记 AUDIT1_DATASET_NAMES 映射"
+                      "（新增锚点须同步扩映射）" % dataset)
+            # §0 一览表行：第一个含行名的表行（一行表即一览表条目，钉定清单
+            # 等后续表行都在专属节内，不影响「先命中即一览行」）
+            table_row = next((ln for ln in lines
+                              if ln.startswith("|") and name in ln), None)
+            self.assertIsNotNone(
+                table_row, "%s 在 audit_batch1.md §0 一览表无行（审计表单方漂移）"
+                % name)
+            # 专属节：标题含行名的节（标题行起、下一 "## " 标题前）
+            start = next(i for i, ln in enumerate(lines)
+                         if ln.startswith("## ") and name in ln)
+            end = next((i for i in range(start + 1, len(lines))
+                        if lines[i].startswith("## ")), len(lines))
+            scope = table_row + "\n" + "\n".join(lines[start:end])
+            for date in dates:
+                # 完整 token 命中：前不贴数字、后不贴数字或「-数字」——
+                # "2026-05-12" 不算 "2026-05" 的留痕（月级锚点须独立留痕）
+                pat = re.compile(r"(?<!\d)%s(?!\d|-\d)" % re.escape(date))
+                self.assertRegex(
+                    scope, pat,
+                    "%s 锚点 %s 在 audit_batch1.md 的本数据集留痕（一览行+%d 节）"
+                    "无独立实测记录（锚点与审计表单方漂移）" % (dataset, date, start))
 
     def test_writeback_spec_matches_constants(self):
         schema = receipts.load_schema()["writeback"]
@@ -334,6 +397,48 @@ class TestSchema(Base):
     def test_datasets_registry_covers_two_audit_batches(self):
         batches = {info["batch"] for info in receipts.DATASETS.values()}
         self.assertEqual(batches, {1, 2})                  # 一批承重 + 二批次要
+
+
+class TestCommittedSamples(unittest.TestCase):
+    """入库样张守门（评审必改）：eval.py 落盘回执无条件带本机临时根真实路径
+    （tools/eval.py build_receipts 的 sandbox_root），入库样张（.gitignore 逃出
+    receipts-* 通配的 sample-*.json）靠 commit 前手工把 sandbox_root 替换为占位
+    串——纯人工步骤此前零强制，忘剥离即带用户名路径入库且无测试拦截。断言：
+    sandbox_root 必须是 <…> 占位串形态（同 sample-smoke-synth-tier-all.json 的
+    「已剥离」约定），全文不含盘符/UNC 本机路径。"""
+
+    LOCAL_PATH_RE = re.compile(r"[A-Za-z]:[\\/]|\\\\")   # 盘符路径 / UNC 路径
+    URL_SCHEME_RE = re.compile(r"\w+://")   # URL scheme（https:// 的 "s:/" 撞盘符模式）
+
+    def test_samples_have_no_local_paths(self):
+        samples = sorted((REPO / "evals" / "receipts").glob("sample-*.json"))
+        for path in samples:
+            text = path.read_text(encoding="utf-8")
+            record = json.loads(text)          # 样张本身必须是合法 receipts JSON
+            self.assertIn("sandbox_root", record, path.name)
+            self.assertTrue(
+                str(record["sandbox_root"]).startswith("<"),
+                "%s：sandbox_root 未剥离为 <…> 占位串（.gitignore 剥离约定）：%r"
+                % (path.name, record["sandbox_root"]))
+            # 先剥 URL scheme 前缀再搜（评审必改：原正则对任何带 http(s):// 的
+            # 样张都会被 "s:/" 错杀——剥的是 scheme，file:// 内嵌的盘符路径仍拦）。
+            m = self.LOCAL_PATH_RE.search(self.URL_SCHEME_RE.sub("", text))
+            self.assertIsNone(
+                m, "%s：入库样张含本机路径 %r（commit 前未剥离）"
+                % (path.name, m.group(0) if m else ""))
+
+    def test_local_path_regex_scope(self):
+        # 守门正则口径自证：URL 不误判（fail-closed 不许变错杀），本机路径必拦。
+        def hit(t: str) -> str | None:
+            m = self.LOCAL_PATH_RE.search(self.URL_SCHEME_RE.sub("", t))
+            return m.group(0) if m else None
+
+        self.assertIsNone(
+            hit("来源 https://huggingface.co/datasets/x 的 LFS oid；见 "
+                "http://example.com/a?page=2&q=C"))
+        self.assertEqual(hit("file:///C:/Users/qy160/x.json"), "C:/")
+        self.assertEqual(hit(r"C:\Users\qy160\AppData\Local\Temp"), "C:\\")
+        self.assertIsNotNone(hit(r"\\server\share\eco"))   # UNC 必拦
 
 
 def _load_fetch_batch2():
@@ -426,6 +531,254 @@ class TestFetchBatch2Gate(Base):
         self.assertEqual(rc, 1)
         self.assertIn("trigger_refs", err)
         self.assertIn("与本脚本口径不一致", err)
+
+    # ── 评审必改（S_eff=88）补口：门红一律约定 ❌ 呈现，不许裸异常 ──────────
+
+    def test_queue_row_non_dict_json_turns_check_red(self):
+        # 合法 JSON 但非 dict 的队列行（security 探针 [1,2]）此前在 row.get 处
+        # 裸 AttributeError——isinstance 守卫后走约定 ❌ + exit 1，与
+        # evals/receipts.py 非 dict 行（isinstance+ValueError）先例同款。
+        self.queue.write_text("[1, 2]\n", encoding="utf-8")
+        orig = self.fb2.WRITEBACK_QUEUE
+        self.fb2.WRITEBACK_QUEUE = self.queue
+        try:
+            rc, err = self._check()
+        finally:
+            self.fb2.WRITEBACK_QUEUE = orig
+        self.assertEqual(rc, 1)
+        self.assertIn("非对象", err)
+        self.assertIn("第 1 行", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_unavailable_entry_missing_required_field_turns_check_red(self):
+        # UNAVAILABLE 条目缺五必带字段之一（type/action/north_star_row/
+        # trigger_refs/reason）此前在比对处裸 KeyError——自查前置后走约定 ❌。
+        meta = self.fb2.UNAVAILABLE["locomo-v2"]
+        orig = meta.pop("reason")
+        try:
+            rc, err = self._check()
+        finally:
+            meta["reason"] = orig
+        self.assertEqual(rc, 1)
+        self.assertIn("缺必带字段", err)
+        self.assertIn("reason", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_row_extended_field_missing_from_meta_turns_check_red(self):
+        # 留痕行带扩展字段（placeholder/evidence）而脚本侧 UNAVAILABLE 未带：
+        # 此前裸 KeyError，约定 ❌ 呈现。
+        meta = self.fb2.UNAVAILABLE["locomo-v2"]
+        orig = meta.pop("placeholder")
+        row = dict(meta)
+        row.update({"dataset": "locomo-v2", "audit_batch": self.fb2.BATCH,
+                    "created_utc": "2026-11-12", "placeholder": "漂移占位"})
+        self.queue.write_text(json.dumps(row, ensure_ascii=False) + "\n",
+                              encoding="utf-8")
+        q_orig = self.fb2.WRITEBACK_QUEUE
+        self.fb2.WRITEBACK_QUEUE = self.queue
+        try:
+            rc, err = self._check()
+        finally:
+            self.fb2.WRITEBACK_QUEUE = q_orig
+            meta["placeholder"] = orig
+        self.assertEqual(rc, 1)
+        self.assertIn("扩展字段", err)
+        self.assertIn("placeholder", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_contract_load_failure_is_conventional_gate_red(self):
+        # evals/receipts.py 缺失/损坏时模块级 receipts = _load_receipts() 在
+        # import 期裸炸（--help/--check 全 traceback）。硬失败方向保留（契约
+        # 损坏不 fail-open），但门红走约定形态：❌「契约加载失败」+ exit 1。
+        orig = self.fb2.REPO
+        self.fb2.REPO = self.tmp          # 临时目录下无 evals/receipts.py
+        err, out = io.StringIO(), io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+                with self.assertRaises(SystemExit) as cm:
+                    self.fb2._load_receipts()
+        finally:
+            self.fb2.REPO = orig
+        self.assertEqual(cm.exception.code, 1)
+        self.assertIn("契约加载失败", err.getvalue())
+        self.assertIn("receipts.py", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_fetch_network_failure_is_conventional_gate_red(self):
+        # urlopen 超时/DNS 失败（OSError 族）此前裸 traceback + 隐式 exit 1，
+        # 不在模块 docstring 退出码契约内——约定化：❌ + exit 1，.part 不泄漏。
+        def boom(url, timeout=0):
+            raise TimeoutError("simulated: urlopen 超时")
+
+        orig = self.fb2.urllib.request.urlopen
+        self.fb2.urllib.request.urlopen = boom
+        dest = self.tmp / "batch2-fetch"
+        try:
+            err, out = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+                rc = self.fb2.fetch(dest, "https://mirror.invalid")
+        finally:
+            self.fb2.urllib.request.urlopen = orig
+        self.assertEqual(rc, 1)
+        self.assertIn("下载失败", err.getvalue())
+        self.assertIn("locomo10.json", err.getvalue())     # 第一个 pin 即红
+        self.assertNotIn("Traceback", err.getvalue())
+        self.assertEqual(list(dest.glob("*.part-*")), [])  # 半截文件不泄漏
+
+    def test_fetch_mid_body_drop_is_conventional_gate_red(self):
+        # 传输中途断流（http.client.IncompleteRead，非 OSError 子类）同样约定化。
+        class _BrokenResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self, _n):
+                raise http.client.IncompleteRead(b"partial", 100)
+
+        orig = self.fb2.urllib.request.urlopen
+
+        def open_broken(url, timeout=0):
+            return _BrokenResp()
+
+        self.fb2.urllib.request.urlopen = open_broken
+        dest = self.tmp / "batch2-fetch-drop"
+        try:
+            err, out = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+                rc = self.fb2.fetch(dest, "https://mirror.invalid")
+        finally:
+            self.fb2.urllib.request.urlopen = orig
+        self.assertEqual(rc, 1)
+        self.assertIn("下载失败", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+        self.assertEqual(list(dest.glob("*.part-*")), [])
+
+    # ── 审计表钉定清单 ↔ PINNED 逐行机器断言（评审必改：此前「执行抄本逐字
+    #    一致」只有注释约定，单方改一侧 --check 依旧绿）──────────────────────
+
+    def test_audit_pin_table_reparse_matches_pinned(self):
+        # 绿路径：真实审计表（audit_batch2.md）钉定清单 7 行重解析后与 PINNED
+        # 逐行一致。
+        self.assertEqual(self.fb2._assert_audit_pins(), 0)
+
+    def test_audit_pin_drift_turns_check_red(self):
+        # 红路径①：执行抄本单方漂移（只改 PINNED 一侧）→ 审计表断言必红。
+        pin = self.fb2.PINNED["locomo10.json"]
+        orig_sha, orig_size = pin["sha256"], pin["size"]
+        pin["sha256"], pin["size"] = "0" * 64, orig_size + 1
+        try:
+            rc, err = self._check()
+        finally:
+            pin["sha256"], pin["size"] = orig_sha, orig_size
+        self.assertEqual(rc, 1)
+        self.assertIn("审计表断言失败", err)
+        self.assertIn("locomo10.json", err)
+        self.assertIn("以审计表为单源改齐", err)
+
+    def test_audit_table_extra_row_turns_check_red(self):
+        # 红路径②：判定源单方新增钉定行而抄本未抄 → 双向断言必红（本脚本是
+        # audit_batch2.md 唯一的 pinned 执行抄本）。
+        audit = self.fb2.AUDIT_MD.read_text(encoding="utf-8")
+        tmp_md = self.tmp / "audit_batch2.md"
+        tmp_md.write_text(
+            audit + "\n| 文件 | size (B) | sha256 | 用途 |\n|---|---|---|---|\n"
+            "| `ghost.json` | 1 | `%s` | 幽灵钉定行 |\n" % ("a" * 64),
+            encoding="utf-8")
+        orig = self.fb2.AUDIT_MD
+        self.fb2.AUDIT_MD = tmp_md
+        try:
+            rc, err = self._check()
+        finally:
+            self.fb2.AUDIT_MD = orig
+        self.assertEqual(rc, 1)
+        self.assertIn("未抄", err)
+        self.assertIn("ghost.json", err)
+
+
+def _load_fetch_batch1(script: str):
+    """spec 直载一批 pinned 脚本（fetch_longmemeval / fetch_halumem，无包形态，
+    同 _load_fetch_batch2 的做法）。"""
+    spec = importlib.util.spec_from_file_location(
+        "eco_" + script[:-3], REPO / "evals" / "datasets" / script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class TestBatch1AuditPinGate(unittest.TestCase):
+    """一批两脚本 _assert_audit_pins 的红路径（评审必改：与二批 T-FetchGate 的
+    drift 口径同款补齐——此前只有 --check 绿路径，单改审计表 size/sha、删行或
+    单改脚本 PINNED 一侧都无回归锁定）。一批断言是单向的（两脚本共分
+    audit_batch1.md 一张钉定清单，各断言自己那一半，脚本 docstring 写明），
+    故红路径=同名行缺失 / size/sha 两侧不一致；二批独有的「幽灵行」反向路径
+    不适用。"""
+
+    SCRIPTS = ("fetch_longmemeval.py", "fetch_halumem.py")
+
+    def _pins_rc(self, mod) -> tuple[int, str]:
+        err, out = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+            rc = mod._assert_audit_pins()
+        return rc, err.getvalue()
+
+    def test_green_reparse_matches_pinned(self):
+        for script in self.SCRIPTS:
+            with self.subTest(mod=script):
+                self.assertEqual(self._pins_rc(_load_fetch_batch1(script))[0], 0)
+
+    def test_audit_side_sha_drift_and_missing_row_red(self):
+        for script in self.SCRIPTS:
+            with self.subTest(mod=script):
+                mod = _load_fetch_batch1(script)
+                orig = mod.AUDIT_MD
+                pin_name = next(iter(mod.PINNED))
+                sha = mod.PINNED[pin_name]["sha256"]
+                with tempfile.TemporaryDirectory(prefix="eco-b1-audit-") as td:
+                    tmp_md = Path(td) / "audit_batch1.md"
+                    try:
+                        text = orig.read_text(encoding="utf-8")
+                        self.assertIn(sha, text)
+                        # 红路径①：审计表单方漂移（sha 改一位）→ mismatch 红
+                        tmp_md.write_text(text.replace(sha, "b" * 64),
+                                          encoding="utf-8")
+                        mod.AUDIT_MD = tmp_md
+                        rc, err = self._pins_rc(mod)
+                        self.assertEqual(rc, 1)
+                        self.assertIn("审计表断言失败", err)
+                        self.assertIn(pin_name, err)
+                        self.assertIn("以审计表为单源改齐", err)
+                        # 红路径②：钉定清单同名行被删/被改名 → 「无同名行」红
+                        # （只删表格行，正文提及不动）
+                        dropped = "\n".join(
+                            l for l in text.splitlines()
+                            if not (l.lstrip().startswith("|") and pin_name in l))
+                        self.assertNotEqual(dropped, text)
+                        tmp_md.write_text(dropped + "\n", encoding="utf-8")
+                        rc, err = self._pins_rc(mod)
+                        self.assertEqual(rc, 1)
+                        self.assertIn("无同名行", err)
+                    finally:
+                        mod.AUDIT_MD = orig
+
+    def test_pinned_side_drift_red(self):
+        for script in self.SCRIPTS:
+            with self.subTest(mod=script):
+                mod = _load_fetch_batch1(script)
+                pin_name = next(iter(mod.PINNED))
+                pin = mod.PINNED[pin_name]
+                orig_sha = pin["sha256"]
+                pin["sha256"] = "c" * 64
+                try:
+                    rc, err = self._pins_rc(mod)
+                finally:
+                    pin["sha256"] = orig_sha
+                self.assertEqual(rc, 1)
+                self.assertIn("审计表断言失败", err)
+                self.assertIn(pin_name, err)
+                self.assertIn("以审计表为单源改齐", err)
+                self.assertNotIn("Traceback", err)
 
 
 if __name__ == "__main__":

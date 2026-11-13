@@ -33,3 +33,14 @@ desktop.ini
 
 # aicr 状态区（.aicr/pr 记录是状态，不是内容）
 .aicr/
+
+# 评测回执（eval 每次运行自动落盘的产物：带本机 sandbox_root 路径 + commit_dirty，
+# 属开发噪音不入库）。样张入库（蓝图 §9:1094）：sample-*.json 逃出本通配——
+# sample-smoke-synth-tier-all.json 是 M0 合成替身样张（数据集/答题模型均占位、
+# commit_dirty 如实标注、sandbox_root 本机路径入库前剥离为占位串，姿态同
+# registry.json「口径已挂」：挂账不虚报达成）；真数据集样张待二批审计出数后
+# 按同一命名补入。
+evals/receipts/receipts-*.json
+# 注：writeback_queue.jsonl **不进本 ignore**——它是回写触发器的留痕文件
+#（审计判不可得 → 人按队列改北极星表），追加的条目须随收口 commit 入库，
+# ignore 掉就等于无痕改账。
