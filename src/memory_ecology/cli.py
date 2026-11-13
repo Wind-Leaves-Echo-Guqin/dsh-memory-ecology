@@ -20,7 +20,6 @@ import argparse
 import fnmatch
 import json
 import os
-import re
 import sys
 from pathlib import Path
 
@@ -29,7 +28,8 @@ from pathlib import Path
 # 而 catalog/search/l1/circles/version 等高频命令不该为它们付 import 代价。
 # 用法与 cmd_version 的 `from . import version as vmod` 同款——模块在函数体内
 # 首次引用时才加载（sys.modules 缓存，重复调用无额外代价）。
-from . import (__version__, config, paths, retrieve, root as rootmod, store)
+from . import (__version__, config, inject, paths, retrieve, root as rootmod,
+               store)
 
 
 def _emit(obj: dict) -> None:
@@ -447,30 +447,49 @@ def cmd_charter(root, args) -> dict:
     **同 root 同配置下字节恒定**（前缀缓存友好的前提）；改规则 = 改 eco.toml
     `[charter] charter_rules = [...]`（toml 短名归一要求键名自带 `charter_`
     前缀——写 `[charter] rules` 会静默无效，正是"死配置"教训的形态），
-    代价一次重 prefill，由配置变更者有意承担。
+    代价一次重 prefill，由配置变更者有意承担。文本单源在 inject.charter_text
+    （M1-G3-2 起注入两通道组装共用同一段 charter，杜绝两处拼装漂移）。
     """
-    rules = config.get(root.path, "CHARTER_RULES", config.CHARTER_RULES)
-    if not isinstance(rules, (list, tuple)):
-        rules = [str(rules)]
-    # 控制字符/内嵌换行清洗（漏洞扫描低#8）：charter 进 systemPrompt 前缀，
-    # ESC/换行会破坏"一法则一行"与终端渲染——折叠成空格（纵深防御，
-    # 配置是用户自己的，但输出格式是系统契约）。
-    clean = [re.sub(r"[\x00-\x1f\x7f]+", " ", str(r)).strip() for r in rules]
-    lines = [l for l in clean if l]
-    text = "\n".join("· " + l for l in lines)
-    # **总闸**（二轮安全测试：200KB 规则直通注入前缀 = 无界 prefill 膨胀）
-    try:
-        cap = int(config.get(root.path, "CHARTER_MAX_CHARS", config.CHARTER_MAX_CHARS))
-    except (TypeError, ValueError):
-        cap = config.CHARTER_MAX_CHARS
-    if len(text) > cap:
-        text = text[:cap] + "\n…（超 CHARTER_MAX_CHARS 截断）"
-        lines = text.splitlines()
+    data = inject.charter_text(root)
     return {"ok": True, "schema": 1, "source": "charter",
-            "text": text, "chars": len(text),
-            "rules": [l[2:] if l.startswith("· ") else l for l in lines
-                      if l and not l.startswith("…")],
-            "version": __version__}
+            "text": data["text"], "chars": data["chars"],
+            "rules": data["rules"], "version": __version__}
+
+
+def cmd_inject(root, args) -> dict:
+    """`eco inject` —— 注入两通道组装（M1-G3-2，蓝图 §3/§4㉚/㉔）。
+
+    稳定前缀（charter+目录段）+ append-only 尾段（按需披露）+ 预算路由器 +
+    四档披露（catalog 行→abstract→overview→全文）的 CLI 出口；机制与口径单源
+    在 inject.assemble（模块 docstring 挂着 V4/㉚/㉔ 判据的对应关系）。
+    `--query` 给出时宇宙排序走检索路径（与 `eco search` 同一条路）；不带时按
+    目录排序（hits 降序→新近降序）。**写面只有 inject_event 一行**（同
+    search/load 的落账款，随 INJECT_KEEP_DAYS 水位归档）——此前注"只读命令"
+    是账面撒谎（评审 R2 指出）；只读探测用 --no-log。readonly 根不落账照常
+    出载荷。
+    `--prefix-manifest`：上一轮载荷的 inject.seal() 封存账（JSON 串；serve 的
+    params 原生传 dict 亦认）——给出时前缀逐段核对封存 hash，变了/新的段降
+    尾段（V4 回路的 CLI/serve 可达出口）。
+    """
+    manifest = getattr(args, "prefix_manifest", None)
+    if isinstance(manifest, str):
+        try:
+            manifest = json.loads(manifest) if manifest.strip() else None
+        except ValueError as exc:
+            return {"ok": False, "error": "invalid",
+                    "detail": "--prefix-manifest 不是合法 JSON：%s" % exc}
+    if manifest is not None and not isinstance(manifest, dict):
+        # 合法 JSON 但不是对象（[1,2]/"x"/5）：坏在类型层，与非法 JSON 同归
+        # invalid——漏进 assemble 的 .get() 就是 internal+trace，错型分层
+        # 不一致。serve 的 params 原生传非 dict 同经此处，一条校验两通道覆盖。
+        return {"ok": False, "error": "invalid",
+                "detail": "--prefix-manifest 必须是 JSON 对象（inject.seal 的"
+                          "封存账 {key: hash}），实得 %s" % type(manifest).__name__}
+    return inject.assemble(
+        root, scope=getattr(args, "scope", None), query=args.query or "",
+        budget_tokens=args.budget_tokens,
+        session=args.session or "", prefix_manifest=manifest,
+        log_event=not args.no_log)
 
 
 def cmd_circle_attach(root, args) -> dict:
@@ -898,16 +917,19 @@ def cmd_prune(root, args) -> dict:
             config.get(root.path, "HIT_KEEP_DAYS", config.HIT_KEEP_DAYS)))
         n2 = ledger.prune_circle_hit(conn, keep_days=int(
             config.get(root.path, "CIRCLE_HIT_KEEP_DAYS", config.CIRCLE_HIT_KEEP_DAYS)))
+        n3 = ledger.prune_inject_event(conn, keep_days=int(
+            config.get(root.path, "INJECT_KEEP_DAYS", config.INJECT_KEEP_DAYS)))
         moved = 0
         for target in (root.memory_md, root.user_md):
             moved += len(paths.prune_backups(target, config.BACKUP_KEEP))
-        ledger.event(conn, "prune", "hit", "deleted=%d circle_hit=%d moved_backups=%d"
-                     % (n, n2, moved))
+        ledger.event(conn, "prune", "hit",
+                     "deleted=%d circle_hit=%d inject_event=%d moved_backups=%d"
+                     % (n, n2, n3, moved))
         conn.commit()
     finally:
         conn.close()
     return {"ok": True, "hit_rows_deleted": n, "circle_hit_rows_deleted": n2,
-            "backups_archived": moved}
+            "inject_event_rows_deleted": n3, "backups_archived": moved}
 
 
 # ── R4 一次性迁移（蓝图 §5 M2a；M1-G1-2）──────────────────────────────
@@ -1204,6 +1226,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("charter", help="主圈物理法则段（前缀字节稳定层）")
 
+    ij = sub.add_parser("inject",
+                        help="注入两通道组装（稳定前缀+append-only 尾段，"
+                             "四档披露+预算路由器）")
+    ij.add_argument("--scope", default=None, help="圈（默认 global 语义不过滤）")
+    ij.add_argument("--query", default="",
+                    help="检索排序（给出时宇宙按混合检索序；缺省按目录序）")
+    ij.add_argument("--budget-tokens", type=int, default=None, dest="budget_tokens",
+                    help="总 token 预算（缺省 %d；≤0 = 关闭预算路由器）"
+                         % inject.DEFAULT_BUDGET_TOKENS)
+    ij.add_argument("--session", default="")
+    ij.add_argument("--no-log", action="store_true", dest="no_log",
+                    help="不落 inject_event（只读探测用）")
+    ij.add_argument("--prefix-manifest", default=None, dest="prefix_manifest",
+                    help="上轮载荷的 inject.seal() 封存账（JSON 串）：给出时"
+                         "前缀逐段核对封存 hash，变了/新的段降尾段（V4 回路）")
+
     ca = sub.add_parser("circle-attach", help="挂载圈（校验 fail-closed + 落账 + 返回圈目录）")
     ca.add_argument("--circle", required=True)
     ca.add_argument("--routed", default="", help="当前会话的 routed 圈（落账用）")
@@ -1274,6 +1312,7 @@ _DISPATCH = {
     "circles-write": cmd_circles_write,
     "pack": cmd_pack,
     "migrate-ledger": cmd_migrate_ledger,
+    "inject": cmd_inject,
 }
 
 
