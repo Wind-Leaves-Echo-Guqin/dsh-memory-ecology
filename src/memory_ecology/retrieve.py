@@ -10,7 +10,10 @@
 from __future__ import annotations
 
 import json
+import math
+import os
 import re
+import time
 from pathlib import Path
 
 from . import config as _config, paths, store
@@ -60,11 +63,181 @@ def score(body: str, ts: list[str]) -> float:
 
 
 def search(items: list[dict], query: str, limit: int = SEARCH_DEFAULT,
-           scope: str | None = None, hit_stats: dict | None = None) -> list[dict]:
-    """在 items 上做检索。**只读**——记账由调用方决定（`cmd_search` 才写 hit）。"""
+           scope: str | None = None, hit_stats: dict | None = None,
+           conn=None, meta: dict | None = None) -> list[dict]:
+    """在 items 上做检索（v3.5.0：**混合默认路径**，见下方"混合检索核"）。
+    **只读**——记账由调用方决定（`cmd_search` 才写 hit）。
+
+    - `conn`：FTS 通道用的 sqlite 连接（只读即可）。缺省时从 items 自证根路径
+      （`_items_root`）尽力只读打开——错不了根，因为候选还要过 items 宇宙过滤。
+    - `meta`：传入 dict 时回填通道账（backend/channels/degraded/reason/ms）——
+      **降级旗标的契约出口**；没法传 meta 的既有调用方（cmd_search）读模块级
+      `LAST_SEARCH`。
+    """
+    t0 = time.perf_counter()
     ts = terms(query)
     if not ts:
-        return []
+        return _finish(meta, [], _report(backend(), [], False, "no-terms", t0))
+    if backend() == "hybrid":
+        own = conn is None
+        fconn = conn if conn is not None else _probe_conn(items)
+        try:
+            avail, rows = _fts_channel(fconn, query, max(1, limit, _POOL_MIN), scope)
+        finally:
+            if own and fconn is not None:
+                fconn.close()
+        if avail:
+            hits, channels = _search_hybrid(items, query, ts, rows, limit, scope,
+                                            hit_stats)
+            rep = _report("hybrid", channels, False, "", t0)
+            # **大库零命中必须出旗**（评审必改，无旗标静默漏检洞）：scan 兜底只在
+            # 条目数 ≤ SCAN_JOIN_MAX 时加入融合，大库上索引落后于 detail 事实源
+            # （增量填充 M1-G2-5 接线前只靠全量 rebuild）时，未入索引的新条目在本
+            # 档查不到——零命中正是这种 recall 悬崖的可观测形态，degraded=False
+            # 是假安心。小库零命中（scan 已加入融合、仍无命中）是真没有，不旗。
+            # 全量新鲜度披露（count 对账）不在此处做：fts_index.count 50k 实测
+            # ~20-33ms/次，付不起在检索热路径上（_fts_channel 注同款理由）。
+            if not hits and len(items) > SCAN_JOIN_MAX and "scan" not in channels:
+                rep["degraded"] = True
+                rep["reason"] = ("混合档零命中且条目数>%d（scan 兜底未加入）："
+                                 "未入索引的新条目在本档查不到，索引可能落后于 "
+                                 "detail 事实源；先全量 rebuild 再查（M1-G2-5 接线）"
+                                 % SCAN_JOIN_MAX)
+            return _finish(meta, hits, rep)
+        # FTS 通道不可用（表没建/连接打不开）→ 穿透到显式降级档
+    hits = _search_scan(items, ts, limit, scope, hit_stats)
+    reason = ("显式 scan 档（MEMORY_ECOLOGY_SEARCH_BACKEND=scan）" if backend() == "scan"
+              else "FTS 通道不可用（未传 conn 且 items 根上没有可用索引）")
+    return _finish(meta, hits, _report("scan", [], True, reason, t0))
+
+
+# ── 混合检索核（v3.5.0 · M1-G2-2，蓝图 §5 M1 / 上限表 ㉒）──────────────
+#
+# 检索改写为**三路混合默认路径**：通道排名 → RRF 融合 → 显著性加权 →
+# 分层披露。三路 = 词面 FTS5（core 档，fts_index）/ 向量（eco[vec] 档，
+# M1-G2-4 以 register_channel 接入）/ 图局部 hop（M2-G1 同上）——通道按
+# 能力加入融合，缺席不假装（core 档没有 extra 就不报向量分）。
+#
+# **Python 线性扫描退役为显式降级档**：只在 FTS 通道不可用或
+# MEMORY_ECOLOGY_SEARCH_BACKEND=scan 时运行（消融阶梯的 FTS-off 档同用此旗标），
+# 行为与 3.4.x 逐字节一致（回归锚），降级事实经 meta/LAST_SEARCH 出旗——
+# 不再允许"扫描在跑但没人知道"。基线（本机实测）：scan@50k p50≈300ms
+# （这就是退役的理由——hybrid 预算 30ms 的 10 倍）；持久 bench 口径由
+# M1-G4-3 的 read_latency target 落地。
+
+SEARCH_BACKENDS = ("hybrid", "scan")
+RRF_K = 60            # RRF 平滑常数（Cormack et al. 2009 标准取值；排名越前贡献越大）
+SIG_WEIGHT = 0.10     # 显著性 σ：access 的对数加权系数（access=200 封顶 +0.56）
+SCAN_JOIN_MAX = 2000  # 条目数 ≤ 此值时 scan 通道加入融合，兜住未入索引的新条目
+                      # （scan@2k 实测 ~11ms，付得起；大库靠 FTS 通道与写入管线的
+                      # 增量填充——M1-G2-5——保证索引新鲜度）
+_POOL_MIN = 32        # 通道池深下限（与 cmd_search 的 pool 口径一致）
+
+_CHANNELS: dict = {}  # 扩展通道注册表（向量/图由后继项接入；core 档默认为空）
+
+
+def register_channel(name: str, fn) -> None:
+    """注册扩展检索通道：`fn(items, query, limit, scope) -> list[str]`，
+    返回按通道内置信度**降序**的 id 排名。向量（M1-G2-4 sqlite-vec）与图
+    （M2-G1 局部 hop）通道从这里接入；同名覆盖（重注册 = 新配方生效）。
+    通道异常 = 该通道本轮缺席（融合少一路，绝不阻塞检索）。"""
+    _CHANNELS[name] = fn
+
+
+def backend() -> str:
+    """检索后端档位。`MEMORY_ECOLOGY_SEARCH_BACKEND` 可覆盖：
+    hybrid（默认，三路混合）| scan（**显式降级旗标**——强制线性扫描档）。
+    非法值回默认（与 similarity.backend / tokenize.backend 同一约定）。"""
+    want = (os.environ.get("MEMORY_ECOLOGY_SEARCH_BACKEND") or "").strip().lower()
+    return want if want in SEARCH_BACKENDS else "hybrid"
+
+
+def rrf_fuse(rankings: list, k: int = RRF_K) -> dict:
+    """RRF 融合：score(d) = Σ_c 1/(k + rank_c(d))，rank 从 1 计。
+
+    纯函数、与通道数无关；按 rankings 传入序求和（固定序）→ 逐位确定。
+    """
+    fused: dict = {}
+    for ranking in rankings:
+        for pos, ident in enumerate(ranking):
+            fused[ident] = fused.get(ident, 0.0) + 1.0 / (k + pos + 1)
+    return fused
+
+
+def significance(access: int) -> float:
+    """显著性加权（蓝图 ④ 的 access 因子，对数尺度）：1 + σ·log1p(access)，
+    access 封顶 200。access=0 → 1.0（无使用证据不奖不罚）。时间衰减与
+    poignancy 因子由 M3-G3-3（decay.py）接管，这里不预支。"""
+    return 1.0 + SIG_WEIGHT * math.log1p(min(max(0, int(access)), 200))
+
+
+# 降级/通道旗标的出口：meta 参数（调用方持有，并发安全）+ 模块级 LAST_SEARCH
+# （cmd_search 这类没法传 meta 的既有调用方的读口；serve/M1-G3 起改传 meta）。
+LAST_SEARCH: dict = {}
+
+
+def _report(name: str, channels: list, degraded: bool, reason: str, t0: float) -> dict:
+    return {"backend": name, "channels": list(channels), "degraded": degraded,
+            "reason": reason, "ms": round((time.perf_counter() - t0) * 1000, 2)}
+
+
+def _finish(meta: dict | None, hits: list, report: dict) -> list:
+    if meta is not None:
+        meta.clear()
+        meta.update(report)
+    LAST_SEARCH.clear()
+    LAST_SEARCH.update(report)
+    return hits
+
+
+def _items_root(items: list[dict]):
+    """items → 根路径（load_detail 行自证：path=<root>/memories/detail/<id>.md，
+    布局见 root.py 的 memories/detail 属性 → 根=path.parent.parent.parent）。
+    非标准行形（内联条目没有 path）→ None——FTS 通道关闭，降级档兜底。
+    绝不猜 resolve_root：根猜错=拿别家的索引答本家的题。"""
+    if not items:
+        return None
+    p = items[0].get("path")
+    if not p:
+        return None
+    return Path(p).parent.parent.parent
+
+
+def _probe_conn(items: list[dict]):
+    """默认根只读探测（调用方没传 conn 时）。库不存在/打不开/无表 → None。"""
+    root = _items_root(items)
+    if root is None:
+        return None
+    conn = paths.connect_ro(Path(root) / "eco.db")
+    return conn
+
+
+def _fts_channel(conn, query: str, pool: int, scope: str | None) -> tuple:
+    """FTS5 通道：→ (通道是否可用, 排名行)。fts_index 惰性 import（启动链
+    不背 sqlite3/fts 模块，同 ledger 的先例）；模块缺席/表不存在/任何异常
+    → (False, [])——通道关闭是常态路径，不是错误（降级档兜底）。
+
+    可用性探针 = 表存在且非空（rowid LIMIT 1，O(1)）：空索引 ≠ 可用（大库会
+    静默漏检未入索引的条目）。不用 fts_index.count——那是 health 口径，
+    50k 行实测 ~20-33ms/次，不能按次付在检索热路径上。"""
+    if conn is None:
+        return False, []
+    try:
+        from . import fts_index
+        if conn.execute("SELECT rowid FROM %s LIMIT 1" % fts_index.FTS_TABLE
+                        ).fetchone() is None:
+            return False, []
+        return True, fts_index.search(conn, query, limit=pool, scope=scope)
+    except Exception:  # noqa: BLE001 — 通道缺席/损坏一律降级，绝不阻塞检索
+        return False, []
+
+
+def _search_scan(items: list[dict], ts: list, limit: int, scope: str | None,
+                 hit_stats: dict) -> list[dict]:
+    """线性扫描降级档（原 3.4.x search 循环逐字保留 + tier 披露）。
+
+    一字不改是有意为之：这是**语义回归的锚**——混合路径任何排序/打分改动
+    出问题时，降级档与历史行为逐位可比。"""
     hit_stats = hit_stats or {}
     out = []
     for it in items:
@@ -83,9 +256,86 @@ def search(items: list[dict], query: str, limit: int = SEARCH_DEFAULT,
             "score": round(s * boost, 4),
             "line": paths.norm_text(it["body"])[:CATALOG_LINE_MAX],
             "chars": len(it["body"]),
+            "tier": "L2",
         })
     out.sort(key=lambda x: -x["score"])
     return out[:max(1, limit)]
+
+
+def _search_hybrid(items: list[dict], query: str, ts: list, fts_rows: list,
+                   limit: int, scope: str | None, hit_stats: dict) -> tuple:
+    """混合融合路径：FTS 排名 +（小库）scan 排名 + 扩展通道 → RRF × 显著性。
+
+    正确性分界：候选的 kind/scope/line/chars 一律从 **items（事实源）**回填，
+    不信 FTS 行的同名列（那是索引时刻快照，正文更新后可能陈旧）；archived/
+    superseded/圈外条目在构建 id→item 映射时就被筛掉——FTS 行里的陈旧候选
+    （已归档/已删除）进不了结果。映射表是本路径唯一的全量代价（纯 dict
+    构建，无打分；50k 实测 ~12ms）。
+
+    并列口径：最终按 (-score, id) 排序——id 内嵌时间戳且 detail 文件名序
+    （load_detail 的 sorted(glob)）就是时间序，与降级档"并列取先入者"一致。
+    """
+    if not fts_rows and len(items) > SCAN_JOIN_MAX and not _CHANNELS:
+        # 大库 + FTS 空命中 + 无扩展通道：没有任何候选来源，不付全量映射的钱
+        # （50k 实测映射 ~12ms；空命中查询本来就该是零工作）
+        return [], ["fts"]
+    by_id: dict = {}
+    for it in items:
+        if it.get("status") in ("archived",) or it.get("fm", {}).get("fate") == "superseded":
+            continue
+        if scope and it.get("scope") not in (scope, "global"):
+            continue
+        fm = it.get("fm") or {}
+        by_id[fm.get("id") or it.get("name") or ""] = it
+    rankings, channels = [], ["fts"]
+    fts_ids = [r["id"] for r in fts_rows if r.get("id") in by_id]  # 宇宙过滤（错行自净）
+    if fts_ids:
+        rankings.append(fts_ids)
+    if len(items) <= SCAN_JOIN_MAX:
+        rankings.append(_scan_ranking(by_id, ts))
+        channels.append("scan")
+    for name in sorted(_CHANNELS):
+        try:
+            # 传原始 query（不是 ts）：扩展通道有自己的向量化/扩展口径（vec 嵌入、
+            # 术语桥），分词单源只约束 fts/scan 两个内置通道。
+            extra = _CHANNELS[name](items, query, max(1, limit, _POOL_MIN), scope)
+            if extra:
+                rankings.append([str(i) for i in extra])
+                channels.append(name)
+        except Exception:  # noqa: BLE001 — 扩展通道缺席/出错不阻塞检索
+            pass
+    fused = rrf_fuse(rankings)
+    hit_stats = hit_stats or {}
+    out = []
+    for ident, f in fused.items():
+        it = by_id.get(ident)
+        if it is None:            # 扩展通道报了宇宙外的 id：丢弃
+            continue
+        sig = significance(int(hit_stats.get(ident, (0, ""))[0]))
+        out.append({
+            "id": ident,
+            "kind": it.get("type") or "semantic",
+            "scope": it.get("scope", "global"),
+            "score": round(f * sig, 4),
+            "line": paths.norm_text(it["body"])[:CATALOG_LINE_MAX],
+            "chars": len(it["body"]),
+            "tier": "L2",
+        })
+    out.sort(key=lambda x: (-x["score"], x["id"]))
+    return out[:max(1, limit)], channels
+
+
+def _scan_ranking(by_id: dict, ts: list) -> list[str]:
+    """scan 通道排名（仅小库加入融合，兜未入索引的新条目）：词面分降序，
+    并列按映射构建序（= items 序 = id 时间序）。只排名不计 boost——access
+    加权在融合后由 significance 统一做，不两处重复计。"""
+    ranked = []
+    for ident, it in by_id.items():
+        s = score(it["body"], ts)
+        if s > 0:
+            ranked.append((ident, s))
+    ranked.sort(key=lambda x: -x[1])
+    return [ident for ident, _ in ranked]
 
 
 def hit_stats(conn) -> dict:
@@ -186,6 +436,7 @@ def l1_search_hits(l1: dict, query: str) -> list[dict]:
                 "scope": "global", "score": round(s, 4),
                 "line": paths.norm_text(sec["text"])[:CATALOG_LINE_MAX],
                 "chars": len(sec["text"]),
+                "tier": "L1",
             })
     out.sort(key=lambda x: -x["score"])
     return out

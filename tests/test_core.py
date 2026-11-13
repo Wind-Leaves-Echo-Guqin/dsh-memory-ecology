@@ -39,8 +39,8 @@ HERE = Path(__file__).resolve().parent
 SRC = HERE.parent / "src"
 sys.path.insert(0, str(SRC))
 
-from memory_ecology import (config, gates, ledger, packs, paths, retrieve,  # noqa: E402
-                            root as rootmod, similarity, store)
+from memory_ecology import (config, fts_index, gates, ledger, packs, paths,  # noqa: E402
+                            retrieve, root as rootmod, similarity, store)
 from memory_ecology.cli import main as cli_main  # noqa: E402
 
 
@@ -1585,6 +1585,190 @@ class TestCatalog(Base):
         self.assertIn("deploy", ts)
         self.assertIn("部署", ts)
         self.assertIn("tag", ts)   # S34 修正：原第二遍 assertIn("部署") 是复制粘贴残留，"tag" 从未被断言
+
+
+# ── 混合检索核（M1-G2-2）──────────────────────────────────────────────
+
+class TestHybridSearch(Base):
+    """三路混合检索核：通道排名 → RRF 融合 → 显著性加权 → 分层披露。
+
+    线性扫描已退役为**显式降级档**（FTS 通道不可用或
+    MEMORY_ECOLOGY_SEARCH_BACKEND=scan）。这里钉五件事：降级必出旗（不许
+    "扫描在跑但没人知道"）、混合走 FTS 通道且与降级档语义不回归（同 id 集）、
+    RRF/显著性是确定性纯函数、圈隔离在混合档不放宽、tier 披露覆盖 L1/L2。
+    """
+
+    def _seed_root(self, build_fts=True):
+        self.init()
+        self.seed(3)
+        self.cli("gate", "1")
+        root = rootmod.Root(self.root_path).open()
+        items = root.items()
+        if build_fts:
+            # 条目 → FTS 行（id 归一到检索口径，同 fts_index._row 的入参形），
+            # rebuild 单事务自提交。写侧增量填充由 M1-G2-5 接线，测试里显式重建。
+            rows = [{"id": it["fm"].get("id") or it["name"],
+                     "kind": it.get("type") or "semantic",
+                     "scope": it.get("scope") or "global",
+                     "body": it["body"]} for it in items]
+            conn = root.connect()
+            try:
+                fts_index.rebuild(conn, rows)
+                conn.commit()
+            finally:
+                conn.close()
+        return root, items
+
+    def test_default_path_without_index_flags_scan_degradation(self):
+        """FTS 通道不可用（items 根上没有索引）→ 降级档 + 旗标两处可见。"""
+        root, items = self._seed_root(build_fts=False)
+        meta = {}
+        hits = retrieve.search(items, "固定内容 1", meta=meta)
+        self.assertGreater(len(hits), 0, "降级档检索不到刚存的条目")
+        self.assertEqual(meta["backend"], "scan")
+        self.assertTrue(meta["degraded"], "降级没出旗——线性扫描又变回无名默认了")
+        self.assertTrue(meta["reason"])
+        self.assertTrue(retrieve.LAST_SEARCH["degraded"],
+                        "cmd_search 这类没法传 meta 的调用方读 LAST_SEARCH 拿不到旗标")
+        self.assertEqual(hits[0]["tier"], "L2")
+
+    def test_hybrid_default_path_uses_fts_channel(self):
+        """索引可用 → 混合默认路径：fts 通道进融合、不降级、与降级档同 id 集。"""
+        root, items = self._seed_root()
+        ro = root.connect_ro()
+        try:
+            meta = {}
+            hits = retrieve.search(items, "固定内容 1", conn=ro, meta=meta)
+        finally:
+            ro.close()
+        self.assertEqual(meta["backend"], "hybrid")
+        self.assertFalse(meta["degraded"])
+        self.assertIn("fts", meta["channels"])
+        self.assertGreater(len(hits), 0)
+        # 语义不回归：混合档命中的条目集合与降级档一致（排序口径可以不同）
+        with mock.patch.dict(os.environ, {"MEMORY_ECOLOGY_SEARCH_BACKEND": "scan"}):
+            scan_hits = retrieve.search(items, "固定内容 1")
+        self.assertEqual({h["id"] for h in hits}, {h["id"] for h in scan_hits},
+                         "混合档与降级档对同一查询给出不同命中集")
+        # 没传 conn 时从 items 自证根路径探测——默认路径（cmd_search）走的就是这条
+        meta2 = {}
+        probe_hits = retrieve.search(items, "固定内容 1", meta=meta2)
+        self.assertEqual(meta2["backend"], "hybrid")
+        self.assertEqual({h["id"] for h in probe_hits}, {h["id"] for h in hits})
+
+    def test_scan_backend_env_forces_degradation_even_with_index(self):
+        """MEMORY_ECOLOGY_SEARCH_BACKEND=scan 是显式降级旗标：索引在也走降级档
+        （消融阶梯 FTS-off 档就用它）。"""
+        root, items = self._seed_root()
+        with mock.patch.dict(os.environ,
+                             {"MEMORY_ECOLOGY_SEARCH_BACKEND": "scan"}):
+            meta = {}
+            hits = retrieve.search(items, "固定内容 1", meta=meta)
+        self.assertEqual(meta["backend"], "scan")
+        self.assertTrue(meta["degraded"])
+        self.assertGreater(len(hits), 0)
+
+    def test_large_lib_zero_hit_flags_index_lag(self):
+        """大库零命中必须出旗（评审必改钉子）：>SCAN_JOIN_MAX 的库上索引落后于
+        detail 事实源（1 条新条目未入索引）→ 查新条目 0 命中且 degraded=True——
+        修复前 degraded=False 是假安心；小库零命中（scan 已兜底）仍不旗；
+        全量 rebuild 后同一查询命中且不旗（旗子只对账索引新鲜度，不冤枉真没有）。"""
+        root, items = self._seed_root()
+        fresh = {"path": str(root.path / "memories" / "detail" / "fresh-1.md"),
+                 "fm": {"id": "fresh-1"}, "scope": "global", "status": "active",
+                 "type": "semantic",
+                 "body": "完全没入索引的新条目：独词标记 qwertyzxq"}
+        pads = [{"path": str(root.path / "memories" / "detail" / ("pad-%d.md" % i)),
+                 "fm": {"id": "pad-%d" % i}, "scope": "global",
+                 "status": "active", "type": "semantic",
+                 "body": "填充条目 %d" % i} for i in range(2001)]
+        big = items + pads + [fresh]
+        meta = {}
+        hits = retrieve.search(big, "独词标记 qwertyzxq", meta=meta)
+        self.assertEqual(hits, [])
+        self.assertEqual(meta["backend"], "hybrid")
+        self.assertNotIn("scan", meta["channels"])
+        self.assertTrue(meta["degraded"],
+                        "大库零命中不出旗——索引落后的 recall 悬崖又静默了")
+        self.assertTrue(meta["reason"])
+        # 对照：小库（scan 加入融合）零命中是真没有，不旗
+        meta_small = {}
+        self.assertEqual(retrieve.search(items, "独词标记 qwertyzxq",
+                                         meta=meta_small), [])
+        self.assertFalse(meta_small["degraded"])
+        # 收口：全量 rebuild 补齐索引后，同一查询命中且不旗
+        rows = [{"id": it["fm"].get("id") or it["name"],
+                 "kind": it.get("type") or "semantic",
+                 "scope": it.get("scope") or "global",
+                 "body": it["body"]} for it in big]
+        conn = root.connect()
+        try:
+            fts_index.rebuild(conn, rows)
+            conn.commit()
+        finally:
+            conn.close()
+        meta2 = {}
+        hits2 = retrieve.search(big, "独词标记 qwertyzxq", meta=meta2)
+        self.assertEqual([h["id"] for h in hits2], ["fresh-1"])
+        self.assertFalse(meta2["degraded"])
+
+    def test_rrf_fuse_and_significance_are_deterministic_pures(self):
+        # 双通道都排前的条目赢过单通道；求和按传入序 → 逐位确定
+        fused = retrieve.rrf_fuse([["a", "b"], ["b", "c"]])
+        self.assertAlmostEqual(fused["a"], 1 / 61, places=12)
+        self.assertAlmostEqual(fused["b"], 1 / 61 + 1 / 62, places=12)
+        self.assertAlmostEqual(fused["c"], 1 / 62, places=12)
+        self.assertGreater(fused["b"], fused["a"])
+        self.assertEqual(retrieve.rrf_fuse([["a", "b"], ["b", "c"]]),
+                         retrieve.rrf_fuse([["a", "b"], ["b", "c"]]))
+        # 显著性：access=0 → 1.0（不奖不罚）；对数增长；封顶 200
+        self.assertEqual(retrieve.significance(0), 1.0)
+        self.assertGreater(retrieve.significance(10), retrieve.significance(1))
+        self.assertEqual(retrieve.significance(10 ** 9), retrieve.significance(200))
+
+    def test_hybrid_respects_scope_isolation(self):
+        """混合档的圈口径与降级档逐字一致：本圈 + global 可见（H4 冷路径）。"""
+        self.init()
+        self.deposit("A 圈秘密", scope="a")
+        self.deposit("B 圈秘密", scope="b")
+        self.deposit("全局通用规则", scope="global")
+        self.cli("gate", "1")
+        root = rootmod.Root(self.root_path).open()
+        items = root.items()
+        rows = [{"id": it["fm"].get("id") or it["name"],
+                 "kind": it.get("type") or "semantic",
+                 "scope": it.get("scope") or "global",
+                 "body": it["body"]} for it in items]
+        conn = root.connect()
+        try:
+            fts_index.rebuild(conn, rows)
+            conn.commit()
+        finally:
+            conn.close()
+        ro = root.connect_ro()
+        try:
+            found = retrieve.search(items, "圈秘密 规则", scope="a", conn=ro)
+        finally:
+            ro.close()
+        text = json.dumps(found, ensure_ascii=False)
+        self.assertIn("A 圈秘密", text, "混合档查不到自己圈的条目")
+        self.assertIn("全局通用规则", text, "混合档看不到全局条目")
+        for other in ("B 圈秘密",):
+            self.assertNotIn(other, text, "混合档看到了别的圈的条目（冷路径泄漏）")
+
+    def test_tier_disclosure_covers_l1_and_l2(self):
+        """分层披露：detail 命中=L2，L1 常驻段命中=L1，且 line 都是 L0 行级口径
+        （CATALOG_LINE_MAX 截断——L0=常驻目录层，不是 search 的产物层）。"""
+        root, items = self._seed_root()
+        hits = retrieve.search(items, "固定内容 1")
+        self.assertTrue(all(h["tier"] == "L2" for h in hits))
+        self.assertTrue(all(len(h["line"]) <= retrieve.CATALOG_LINE_MAX for h in hits))
+        (root.path / "memories" / "MEMORY.md").write_text(
+            "常驻支出规则：备份绝不删除\n", encoding="utf-8")
+        l1_payload = retrieve.l1_resident(root)
+        l1_hits = retrieve.l1_search_hits(l1_payload, "备份")
+        self.assertGreater(len(l1_hits), 0, "L1 段命中为空")
+        self.assertEqual(l1_hits[0]["tier"], "L1")
 
 
 # ── 圈 ────────────────────────────────────────────────────────────────

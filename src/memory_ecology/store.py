@@ -639,6 +639,296 @@ def mark_consumed(pending_dir: Path, only: set[str] | None = None) -> int:
 
 
 
+# ── 写入管线缓冲化（蓝图 ㉑ · V1 r3）─────────────────────────────────
+#
+# 机制（蓝图 §4 ㉑「机制」原文）：pending 直入 SQLite 候选表（账本行含全文）
+# + md 批 flush 异步 + V1 重放兜底。真相模型 = V1 r3「双写真相 + 双向重放
+# 可逆」：候选的账本侧（eco.db，WAL 提交）与文件侧（pending md）互为冗余，
+# 「账本行已提交而 md 未落盘」**不构成状态分叉**——replay_pending 以账本为
+# 准补 md（零丢失断言钉在 tests/test_write_pipeline.py 的崩溃注入用例）。
+#
+# 为什么不是直接 INSERT `candidate` 表：门① 的 known 判重把 candidate 表
+# 全部指纹当「已整合」（gates.py:79-80），未整合的候选若直入该表会被门①
+# 永久判 dup（dup 分支下 by_fp 里没有它，连 occurrences 都不涨）→ 永不入
+# detail。所以账本侧缓冲落在 **candidate_stage 暂存表**（列形与 candidate
+# 对齐，全文照样入账）：它只承载「已 commit 未落 md」窗口，md 落盘即排空；
+# 整合后的全文行仍由门① 落 candidate（现状不变）。V1 的「账本行含全文→
+# md 可从账本重放」在候选写入路径上由本表兑现——账本先行不丢内容。
+#
+# 崩溃一致性窗口（两口径分列的根据，如实声明）：
+#   · buffered：deposit 行即 INSERT、随批次 commit() 落 WAL——提交后的行
+#     崩溃丢不了（md 缺失由 replay_pending 补）；提交前的缓冲行崩溃即失，
+#     这是缓冲口径的代价，窗口由 flush_limit 行数封顶（超限自动 flush）。
+#   · durable：deposit_durable 单行 commit + md 即时落盘（排空随批），无
+#     「已提交未落 md」窗口，与 cli.cmd_deposit 的逐条 append 同价加账本。
+# 「异步」口径：md 落盘相对投递调用异步（不随 deposit 发生），批 flush 由
+# 调用方在批次终点触发（常驻进程/eco serve 后续接定时触发）；**不开后台写
+# 线程**——单写者不变式（同连接不存在并发写线程，ledger._LOG_PLAN 注）不
+# 为吞吐让路，sqlite3 连接跨线程写默认直接抛。
+# bench 对应：write_pipeline_endtoend_{durable,buffered}@5k 两 target 函数
+# 由 M1-G4-3 落地（tools/bench.py），调的就是这里的两口径；gate① 生产链路
+# 的接线（reconcile 前先 replay_pending 对账）随门① 缓冲化项收口。
+
+# 暂存表列形与 candidate 对齐（fp 主键同口径；id 整合前置空——机器 id 以
+# 门① 落 candidate/detail 为准）。DDL 在本模块幂等自建：本项只许动 store.py，
+# ledger._SCHEMA 的收编随 schema 收口项一并处理。
+_CANDIDATE_STAGE_SCHEMA = """CREATE TABLE IF NOT EXISTS candidate_stage(
+    fp TEXT PRIMARY KEY, id TEXT, kind TEXT, scope TEXT,
+    text TEXT, session TEXT, first_seen TEXT)"""
+
+
+def _ensure_candidate_stage(conn) -> None:
+    """暂存表幂等自建（管线开连接时调；replay_pending 对缺失表按 sqlite_master
+    判 no-op——旧库无从丢起的窗口，不给只读连接建表的副作用）。"""
+    conn.execute(_CANDIDATE_STAGE_SCHEMA)
+
+
+def pending_file_name(day: str, session: str) -> str:
+    """候选投递文件名（deposit 命名契约的函数化）：`cand-YYYYMMDD-<session>.md`。
+
+    session 清洗口径与 cli.cmd_deposit 一致（非 [A-Za-z0-9._-] → `_`、截 40、
+    空 → anon）——session 是 `session_of_file` / 交叉印证的解析来源，命名两处
+    一旦漂移，重放出来的文件就丢 session 维度（匿名投递不算一次会话）。
+    """
+    safe = "".join(ch if ch.isalnum() or ch in "._-" else "_"
+                   for ch in (session or "anon"))[:40] or "anon"
+    return "cand-%s-%s.md" % (day, safe)
+
+
+CANDIDATE_FLUSH_LIMIT = 512   # 缓冲行数上限：超限自动 flush（崩溃窗口有界）
+
+
+class WritePipeline:
+    """写入管线（缓冲化）：候选先落账本（含全文），md 批 flush 异步补齐。
+
+    用法（批次终点必须 flush 或 close）：
+
+        pipe = WritePipeline(root)
+        for ...:
+            pipe.deposit(scope, kind, text, session)   # 行入库 + md 行入批缓冲
+        pipe.flush()          # WAL commit（持久点）→ md 批写 → 排空暂存行
+        pipe.close()
+
+    `root` 收数据根 Path（rootmod.Root.path / bench Sandbox.root 同收）。
+    连接**惰性打开**（首次 deposit 才开库，构造零副作用）；close 幂等，
+    支持 with 语句。
+    """
+
+    def __init__(self, root, flush_limit: int = CANDIDATE_FLUSH_LIMIT):
+        self.root = Path(root)
+        self.pending = self.root / "memories" / "pending"
+        self.flush_limit = max(1, int(flush_limit))
+        self._conn = None
+        self._rows = 0          # 已 INSERT 未 commit 的暂存行数（缓冲水位）
+        self._md: dict = {}     # 待批写 md：文件 → [(fp, 行), ...]
+        self.deposited = 0      # 累计有效投递行（不含空文本拒绝）
+        self.md_lines = 0       # 累计已随 flush 落盘的 md 行
+
+    def _connection(self):
+        if self._conn is None:
+            from . import ledger   # 惰性（仓库惯例）：sqlite3 不进 store 的 import 链
+            self._conn = ledger.open_rw(self.root / "eco.db")
+            _ensure_candidate_stage(self._conn)
+        return self._conn
+
+    def deposit(self, scope: str, kind: str, text: str, session: str = "") -> dict:
+        """缓冲投递：candidate_stage 行立即 INSERT（随批次 commit）+ md 行入批缓冲。
+
+        正文与指纹的唯一口径 = candidate_fp（含 scope + BODY_MAX 截断）；md 行形
+        与 cli.cmd_deposit 一致（`- [kind] text`）——投递/重放/门① 三方共用同一
+        行形，谁都不许另立格式。跨批幂等：同内容重复投递时暂存行按 fp 主键
+        OR IGNORE（md 侧行照记——重复印证的 occurrences 证据是门① 的账，不是
+        管线的账，与现投递行为逐字一致）。
+
+        安全阀与 cli.cmd_deposit 同款（评审必改，接线 M1-G4-3 前补齐）：
+          ① 圈名塌缩 fail-closed——携带字母/数字的 scope 被归一剥空时拒绝投递，
+            不静默落进可见面最宽的 global（cmd_deposit 同一输入 exit 5）；
+          ② 只读圈拒绝——circle_readonly 的圈照投等于绕过圈级只读阀；
+          ③ 部分塌缩警示——混合名（如「机密圈X」→「x」）照投但 warn 回执让
+            投递方看见改名这一步（cli.py 同款文案，M1-G4-3 等价断言的第三项）。
+
+        **账本先行**（错误路径不变式）：先 INSERT 成功、再入 _md 缓冲——库打不开/
+        INSERT 失败时 _md 不残留该行，调用方即便吞掉返回值继续跑，flush_md 也不
+        会把「账本侧零行」的 md 写上盘（重试即 md 重复行、occurrences 双计）。
+
+        与 cli 的残余差额（接线项 M1-G4-3 必须断言等价，不许静默扩大）：cli 的
+        root.readonly 阀（root.json 损坏/未初始化/schema 不匹配 → exit 3）在这里
+        不设——管线是原语，TestWritePipelineUnit 与 bench 沙盒故意用裸根；不可写
+        根已由账本先行 fail-closed 兜住（open_rw/INSERT 抛 → ok:False，md 不写）。
+        """
+        text = paths.norm_text(text)[:BODY_MAX]
+        if not text:
+            return {"ok": False, "error": "empty-text"}
+        raw_scope = str(scope or "").strip()
+        sc = norm_scope(raw_scope)
+        if (raw_scope and raw_scope.lower() != "global" and sc in ("", "global")
+                and any(ch.isalnum() for ch in raw_scope)):
+            return {"ok": False, "error": "scope-collapsed-to-global", "exit": 5,
+                    "detail": ("圈名 %r 归一后为空（携带字母/数字的圈名被整段剥掉，"
+                               "内容会静默落进可见面最宽的 global）。"
+                               "请用 [a-z0-9._-] 组成的圈名。") % raw_scope[:40]}
+        if circle_readonly(self.root, sc):
+            return {"ok": False, "readonly": True,
+                    "reason": "circle-readonly:%s" % sc}
+        warn = ""
+        if raw_scope and sc and sc != "global" and sc != raw_scope:
+            warn = "圈名 %r 被归一为 %r" % (raw_scope[:40], sc)
+        k = norm_type(kind)
+        fp, body = candidate_fp(sc, text)
+        f = (self.pending if sc == "global" else self.pending / sc) / \
+            pending_file_name(paths.today().replace("-", ""), session)
+        import sqlite3
+        try:
+            self._connection().execute(
+                "INSERT OR IGNORE INTO candidate_stage VALUES (?,?,?,?,?,?,?)",
+                (fp, "", k, sc, body, session or "", paths.now()))
+        except sqlite3.Error as exc:
+            return {"ok": False, "error": "ledger-unavailable",
+                    "detail": str(exc)[:200]}
+        self._md.setdefault(f, []).append((fp, "- [%s] %s\n" % (k, text)))
+        self.deposited += 1
+        self._rows += 1
+        if self._rows >= self.flush_limit:
+            self.flush()
+        return {"ok": True, "fp": fp, "scope": sc, "kind": k,
+                "file": f.name, "chars": len(text),
+                **({"warn": warn} if warn else {})}
+
+    def deposit_durable(self, scope: str, kind: str, text: str,
+                        session: str = "") -> dict:
+        """durable 口径：单行 commit + md 即时落盘（flush 收尾），无缓冲窗口。"""
+        r = self.deposit(scope, kind, text, session)
+        if r.get("ok"):
+            self.flush()
+        return r
+
+    def commit(self) -> int:
+        """持久点：缓冲行 WAL 提交（md 不动——此刻崩溃由 replay_pending 收敛）。
+        返回本次提交的行数；无连接/无未提交行时零成本。"""
+        n, self._rows = self._rows, 0
+        if n and self._conn is not None:
+            self._conn.commit()
+        return n
+
+    def flush_md(self, drain: bool = False) -> int:
+        """只写 md 批（不 commit）。`drain=True` 时顺带删除已落 md 文件的暂存行
+        （DELETE 随调用方下一次 commit 落定）。写失败的文件整批留在缓冲等下次
+        flush 重试（不静默丢；账本行已兜底，最坏由 replay_pending 补）。"""
+        n = 0
+        for f in sorted(self._md):
+            items = self._md[f]
+            try:
+                paths.append_line(f, "".join(l for _fp, l in items))
+            except OSError:
+                continue
+            del self._md[f]
+            n += len(items)
+            if drain and self._conn is not None:
+                self._conn.executemany("DELETE FROM candidate_stage WHERE fp=?",
+                                       [(fp,) for fp, _l in items])
+        self.md_lines += n
+        return n
+
+    def flush(self) -> int:
+        """批次终点：commit（账本先行）→ md 批写 → 排空已落 md 的暂存行并提交。
+
+        顺序即 V1 r3 的「账本先行」：commit 与 md 写之间崩溃 → 重放收敛；
+        「md 已写、暂存行未排空」的窗口由 replay_pending 按 fp 在场幂等排空
+        （不重写行）。返回落盘 md 行数。"""
+        self.commit()
+        w = self.flush_md(drain=True)
+        if self._conn is not None:
+            self._conn.commit()   # 排空的 DELETE 与下批 INSERT 同批提交
+        return w
+
+    def close(self) -> None:
+        """收尾 flush + 关连接（幂等；with 语句出口同款）。"""
+        self.flush()
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
+
+    def __enter__(self) -> "WritePipeline":
+        return self
+
+    def __exit__(self, *exc) -> bool:
+        self.close()
+        return False
+
+
+def replay_pending(conn, root, body_max: int = BODY_MAX) -> dict:
+    """V1 重放兜底（重启对账）：账本暂存行 → pending md 缺失的补写，零丢失收敛。
+
+    判据：行的指纹（candidate_fp 按行内 scope+text **重算**，与写入同口径）
+    在 pending 树（含 .done/.rejected/archive/quarantine——**已消费的候选
+    不得复活**）任一 md 里出现 → 只排空暂存行不重写；否则按 deposit 命名
+    契约补写 md 后排空。md 补写失败的行**留在暂存表**（下次对账重试，
+    fsync 债同款：账本为准，绝不静默丢）。旧库没有暂存表 → no-op（无从
+    丢起的窗口）。幂等：重放重入按 fp 在场判定，第二遍 replayed=0。
+
+    `conn` 必须可写（root.connect()——要排空暂存行）；`root` 是数据根 Path。
+    返回 {staged, replayed, drained, files, errors}。
+    """
+    out = {"staged": 0, "replayed": 0, "drained": 0, "files": 0, "errors": []}
+    import sqlite3
+    try:
+        row = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                           "AND name='candidate_stage'").fetchone()
+        rows = [] if row is None else conn.execute(
+            "SELECT fp, kind, scope, text, session, first_seen "
+            "FROM candidate_stage").fetchall()
+    except sqlite3.Error:
+        return out
+    out["staged"] = len(rows)
+    pend = Path(root) / "memories" / "pending"
+    present: set[str] = set()
+    if pend.is_dir():
+        for f in sorted(pend.rglob("*.md")):
+            try:
+                rel = f.relative_to(pend)
+            except ValueError:
+                continue
+            sc = norm_scope(rel.parts[0]) if len(rel.parts) > 1 else "global"
+            try:
+                raw = paths.read_text(f, strict=True)
+            except OSError:
+                continue   # 读不了的文件本轮不判「在场」——行按缺失补写（宁滥勿缺）
+            for line in candidate_lines_of_text(raw):
+                fp, _ = candidate_fp(sc, line, body_max)
+                present.add(fp)
+    todo: dict = {}
+    for fp, kind, scope, text, sess, first_seen in rows:
+        text = str(text or "")
+        if not text.strip():
+            continue   # 空正文行写进 md 也解析不出候选——留着只会永远重放
+        if fp in present:
+            conn.execute("DELETE FROM candidate_stage WHERE fp=?", (fp,))
+            out["drained"] += 1
+            continue
+        sc = norm_scope(scope)
+        # day 与 session/scope 同批清洗（评审必改）：day 直接拼进文件名，被篡改/
+        # 损坏的暂存行（first_seen='../../x'）可注入 '..' 路径段越出 pending/<sc>
+        # ——非 8 位数字一律回退今天，不让账本字段裸奔进路径。
+        day = str(first_seen or paths.today())[:10].replace("-", "")
+        if not (len(day) == 8 and day.isdigit()):
+            day = paths.today().replace("-", "")
+        f = (pend if sc == "global" else pend / sc) / pending_file_name(day, sess or "")
+        todo.setdefault(f, []).append((fp, "- [%s] %s\n" % (norm_type(kind), text)))
+    for f, items in sorted(todo.items()):
+        try:
+            paths.append_line(f, "".join(l for _fp, l in items))
+        except OSError as exc:
+            out["errors"].append({"file": f.name, "why": str(exc)[:80]})
+            continue   # 行留在暂存表，下次对账重试
+        out["files"] += 1
+        out["replayed"] += len(items)
+        for fp, _l in items:
+            conn.execute("DELETE FROM candidate_stage WHERE fp=?", (fp,))
+            out["drained"] += 1
+    conn.commit()
+    return out
+
+
 # ── 圈配置（circle.json）──────────────────────────────────────────────
 
 CIRCLE_DEFAULT_BUDGET = 600
