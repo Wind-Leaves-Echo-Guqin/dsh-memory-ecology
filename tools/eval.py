@@ -60,6 +60,11 @@ _ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
 
 RUN_BASE: Path | None = None
 
+# 回执磁盘保留窗口：每跑一次 eval 落一份 ~6KB 回执，无窗口会无限累积（评审实测
+# 一天 37 份）且稀释 evals/receipts/ 目录信号——该目录同时承载必须入库的治理
+# 留痕（writeback_queue.jsonl、样张 sample-*.json），回执工件只留最近 N 份。
+RECEIPTS_KEEP = 50
+
 
 def _setup_run_base() -> None:
     """进程级红线：摘宿主根指针 + 临时 RUN_BASE（同 bench.py _setup_run_base）。"""
@@ -170,6 +175,21 @@ def _platform() -> dict:
         "processor": platform.processor(), "cpu_count": os.cpu_count(),
         "python": sys.version.split()[0],
     }
+
+
+def _prune_receipts(d: Path, keep: int) -> int:
+    """回执轮换（RECEIPTS_KEEP）：d 下 receipts-*.json 按 mtime 只留最近 keep 份。
+
+    只碰 receipts-*.json——与 .gitignore 同一通配，入库留痕（writeback_queue.jsonl）
+    与样张（sample-*.json）不在匹配内、绝不触碰；排序按 mtime 不按文件名——
+    文件名以套件名开头（receipts-all-…/receipts-smoke-…），字典序≠时间序。
+    返回删除数。
+    """
+    files = sorted(d.glob("receipts-*.json"), key=lambda p: p.stat().st_mtime)
+    stale = files[:max(len(files) - keep, 0)]
+    for old in stale:
+        old.unlink()
+    return len(stale)
 
 
 # ── CLI ───────────────────────────────────────────────────────────────
@@ -334,6 +354,15 @@ def main() -> int:
         "receipts-%s-%s.json" % ("-".join(suites), paths.stamp_ms().replace(":", "")))
     out.parent.mkdir(parents=True, exist_ok=True)
     paths.write_atomic(out, json.dumps(receipts, ensure_ascii=False, indent=2))
+    try:
+        pruned = _prune_receipts(out.parent, RECEIPTS_KEEP)
+    except OSError as exc:
+        # 轮换是记账杂务，失败不许作废一次已成功的评测与回执——提示即走。
+        print("⚠ receipts 轮换失败（不影响本次回执）：%s" % exc, file=sys.stderr)
+    else:
+        if pruned:
+            print("  receipts 轮换：清理 %d 份超出保留窗口（%d）的旧回执"
+                  % (pruned, RECEIPTS_KEEP))
 
     print("套件 %s（%s）：%d 题" % (",".join(suites), tier, len(task_ids)))
     print("  cold  hit@1=%s hit@%d=%s" % (receipts["runs"]["cold"]["hit@1"],

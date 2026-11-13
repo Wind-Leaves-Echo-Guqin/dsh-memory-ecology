@@ -126,7 +126,12 @@ DATASETS: dict[str, dict] = {
         "batch": 2,
         "north_star_row": "LongMemEval-V2（agent 向，451 题/115M tok）",
     },
-    "locomo-v2": {"batch": 2, "north_star_row": "次要参照：LoCoMo-v2（receipts 对照表）"},
+    # north_star_row 与二批审计的回写对象同串（audit_batch2.md §0/§7：判不可得
+    # 项的留痕行按此断言，fetch_batch2.py UNAVAILABLE 同值——四处一致口径
+    # （queue/脚本/审计表/登记表），已闸：fetch_batch2 --check 断言
+    # DATASETS↔UNAVAILABLE 同串，只改一处必红；writeback_unavailable 查重命中
+    # 分支也比对该串，漂移报账不平）。
+    "locomo-v2": {"batch": 2, "north_star_row": "北极星表·① 次要参照行（LoCoMo-v2）"},
     "personamem": {"batch": 2, "north_star_row": "次要参照：PersonaMem（receipts 对照表）"},
     "tau2": {"batch": 2, "north_star_row": "任务基线（OpenViking tau2 对照）"},
     "beam": {"batch": 2, "north_star_row": "㉓ 规模上限：BEAM 10M-token 会话（本行回写撤轴）"},
@@ -147,12 +152,18 @@ def writeback_unavailable(dataset: str, reason: str, *, row: str | None = None,
 
     队列是 JSONL 追加文件（默认 evals/receipts/writeback_queue.jsonl）：触发器只
     负责**留痕**——北极星表本身由人按队列改（蓝图 §6.10：改蓝图永远人工+留痕，
-    代码不自动改设计文档）。同 dataset+action 已在队列则幂等返回既有条目：
-    重跑审计不制造重复行——「查重读→后→追」整段临界区持进程内 _QUEUE_LOCK
-    （threading.Lock）：不能只靠 O_APPEND，win32 上它非原子，实测并发追加会
-    静默丢行。跨进程仍无锁（分片文件 + msvcrt.locking 待有真实跨进程场景再
-    做），幂等/原子承诺是单进程口径。未登记数据集必须显式给 row，否则
-    ValueError。
+    代码不自动改设计文档）。条目字段单源 schema.json 的 writeback 段（本函数
+    逐字执行），审计扩展字段（如二批的 placeholder/evidence）许带不封顶；
+    fetch_batch2.py --check 按同一 schema 断言留痕与审计口径一致（并把本模块
+    DATASETS 的 north_star_row 纳入比对——同串漂移 --check 必红）。同
+    dataset+action 已在队列则幂等返回既有条目：重跑审计不制造重复行，但既有
+    留痕的 type/action/north_star_row/trigger_refs/reason 必须与本次触发同值，
+    漂移即 ValueError 报账不平（幂等不许吞陈旧口径）；队列里缺 dataset/action
+    身份键的行视同账不平，显式报错不靠漏判遮——「查重
+    读→后→追」整段临界区持进程内 _QUEUE_LOCK（threading.Lock）：不能只靠
+    O_APPEND，win32 上它非原子，实测并发追加会静默丢行。跨进程仍无锁（分片
+    文件 + msvcrt.locking 待有真实跨进程场景再做），幂等/原子承诺是单进程口径。
+    未登记数据集必须显式给 row，否则 ValueError。
     """
     schema = load_schema()["writeback"]
     info = DATASETS.get(dataset)
@@ -183,7 +194,30 @@ def writeback_unavailable(dataset: str, reason: str, *, row: str | None = None,
     with _QUEUE_LOCK:            # 查重读→追加整段持锁（win32 O_APPEND 非原子，见 _QUEUE_LOCK）
         existing = _read_queue(path)
         for old in existing:
-            if old.get("dataset") == dataset and old.get("action") == entry["action"]:
+            # 查重键=dataset+action（schema.json writeback 段的留痕身份字段）。
+            # 「队列里所有留痕行（含入库的历史行）都带这两个键」在此升格为断言：
+            # 缺键（或非 dict）行=异 schema 行混入、账不平——靠 .get() 漏判放行
+            # 会让查重静默落空、无痕重复追加留痕，必须炸给人看，宁停不凑。
+            if not isinstance(old, dict) or "dataset" not in old or "action" not in old:
+                raise ValueError(
+                    "回写队列存在缺 dataset/action 身份键的行（异 schema 行混入，"
+                    "账不平）：%r——修齐队列再触发回写" % (old,))
+            if old["dataset"] == dataset and old["action"] == entry["action"]:
+                # 幂等返回既有条目（重跑审计不制造重复行），但关键串必须比对：
+                # type/action/north_star_row/trigger_refs/reason 与本次触发不一
+                # 致 = 队列躺着陈旧口径（改了登记表行名/审计理由/引用清单后重跑
+                # 触发，静默返回旧行会把漂移当幂等放行、无痕丢掉新口径）——显式
+                # 报账不平，宁停不凑。
+                drifted = [f for f in ("type", "action", "north_star_row",
+                                       "trigger_refs", "reason")
+                           if old.get(f) != entry[f]]
+                if drifted:
+                    raise ValueError(
+                        "回写队列查重命中但关键串漂移（dataset=%s：%s 既有 %r ≠ "
+                        "本次触发 %r）——幂等不许吞掉陈旧留痕，以审计口径为单源"
+                        "人工改齐队列" % (dataset, "、".join(drifted),
+                                          {f: old.get(f) for f in drifted},
+                                          {f: entry[f] for f in drifted}))
                 return old        # 幂等：同数据集同动作已在队列，不重复追
         path.parent.mkdir(parents=True, exist_ok=True)
         # 行完整性靠 _QUEUE_LOCK 不靠 O_APPEND：win32 上 O_APPEND 的「定位+写」
