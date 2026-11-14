@@ -13,7 +13,7 @@
 | # | 语料 | 上游 | license | 版本锚点（实测） | 可得性判定 | pinned 脚本 | 实测体积 |
 |---|---|---|---|---|---|---|---|
 | 1 | LongMemEval-S | GitHub `xiaowu0162/LongMemEval` + HF `xiaowu0162/longmemeval-cleaned`（官方清洗版） | MIT（GitHub README + 两 HF 仓 tag `license:mit` 一致） | v1 2024-10-14（arXiv 2410.10813）；cleaned 2025-09（HF lastModified 2025-09-19） | **可得**（官方 HF 在架） | `fetch_longmemeval.py` | 279.2 MiB（S+oracle） |
-| 2 | LongMemEval-V2（挑战轴） | HF `xiaowu0162/longmemeval-v2`（官方） | Apache-2.0 | 发布 2026-05（arXiv 2605.12493，GitHub news 2026/05） | **可得**（判可得，见 §2；不入一批 pinned） | 暂无（取数另批，§5） | 7.12 GB（不取） |
+| 2 | LongMemEval-V2（挑战轴） | HF `xiaowu0162/longmemeval-v2`（官方） | Apache-2.0 | 发布 2026-05（arXiv 2605.12493，GitHub news 2026/05） | **可得**（判可得，见 §2；medium 文本轴子集已钉定） | `evals/longmemeval_v2.py`（PINS/PIN_SIZES + --check §2↔抄本双向断言，2026-11-14 回写） | 7.12 GB 全量不取；已钉子集 1.20 GB（§2） |
 | 3 | HaluMem | GitHub `MemTensor/HaluMem` + HF `IAAR-Shanghai/HaluMem`（官方） | CC-BY-NC-ND-4.0（GitHub README SPDX + HF tag 一致；**NC/ND 红线见 §6**） | arXiv 2511.03506（2025-11）；EMNLP 2026 Main 录用；HF lastModified 2025-11-06 | **可得**（官方 HF 在架） | `fetch_halumem.py` | 133.6 MiB（Medium+Long） |
 | 4 | ⑱ 任务集源 | **自建冻结集**（本仓 `evals/task-continuation`，后续批次按 freeze_protocol 落地） | 随本仓库（无第三方依赖） | 蓝图 ⑱：N≥50 确定性多步工具任务+判定脚本先提交，sha256 入 receipts | **自证可得**（不依赖外部源） | 不适用（pinned=任务集+判定脚本自身 sha256） | <1 MiB |
 
@@ -53,8 +53,23 @@ environment gotchas、premise awareness）；发布 2026-05-12（arXiv 2605.1249
 总 7.12 GB。
 
 **判定：可得**（文件在架 + 官方发布 + 自带校验和文件）。蓝图行 236 写「M0 二批审计
-判可得后生效」，本工作项把 V2 判定提前到一批落账：挑战轴**生效**；但 7.12 GB 不入
-一批 pinned（预算理由 §5），取数批与 receipts 挂 M1 挑战轴预算另立。
+判可得后生效」，本工作项把 V2 判定提前到一批落账：挑战轴**生效**；7.12 GB 全量
+不入一批 pinned（预算理由 §5），取数批与 receipts 挂 M1 挑战轴预算另立。
+
+**钉定清单（2026-11-14 回写，评审必改「暂无」销账）**：medium 文本轴子集已取数
+落盘并钉定（questions + trajectories + medium haystack ≈1.20 GB；screenshots、
+small 档 haystack 不取）。判定源在本表，`evals/longmemeval_v2.py::PINS`/
+`PIN_SIZES` 是执行抄本（sha256 单源=上游 checksums.sha256 现场复算）——两边逐字
+一致由 `python -m evals.longmemeval_v2 --check`（或脚本直跑
+`python evals/longmemeval_v2.py --check`，模块已补 REPO 入 sys.path——两入口
+均实测可跑）的 §2↔抄本**双向**断言钉死
+（本模块是 V2 pin 唯一执行抄本，正反两向都红），单方改一侧必红：
+
+| 文件 | size (B) | sha256 | 用途 |
+|---|---|---|---|
+| `questions.jsonl` | 286,186 | `0a3ae5ebea938c24d7800e1e0b0828e08ae1646f939a53853b2b8cdc08e292b7` | 451 题（medium 档主档） |
+| `trajectories.jsonl` | 1,195,604,539 | `363cec9a8e87aa8d9101ce4e600aadbf7031d674056ebe4f969e8424abc5f3c6` | 1,870 条 agent 轨迹（记忆单元=trajectory state） |
+| `haystacks_lme_v2_medium.json` | 4,054,244 | `4756d5126347f0d18f045bb6c47b08cb3b23e9db24386cc48a9b2879e7969b59` | medium 档 haystack（500 轨迹/题） |
 
 **与蓝图钉 2 的差异（如实修正）**：蓝图 §① 钉 2 记「v2 2025-03-04」，本次实测
 V2 官方发布为 **2026-05**（arXiv 2605.12493；GitHub README news 2026/05）——钉 2
@@ -94,11 +109,15 @@ license 约束），落 `evals/task-continuation`（后续批次按 `evals/freez
 - **本批取数**（已实测落盘 `<repo>/data/evals/`）：longmemeval 279.2 MiB
   （S 264.5 + oracle 14.7）+ halumem 133.6 MiB（Medium 32.0 + Long 101.6）
   **≈ 412.8 MiB < 512 MiB（一批预算帽）✓**。
+- **V2 文本轴子集回写（2026-11-14）**：questions/trajectories/medium haystack
+  共 1,199,944,969 B ≈1.20 GB 已落盘并钉定（§2）——按 §2 原账走 **M1 挑战轴预算
+  另立**，**不计入**上条一批 412.8 MiB 的一批预算帽。
 - **落盘纪律**：原始数据只进 `/data/`（.gitignore 已盖）——实测 `git status`
   干净、原始数据不入库；receipts 只带 dataset sha256 + 版本（钉 2），不带数据本体。
 - **不取挂账**：`longmemeval_m_cleaned.json` 2.55 GiB（S 档口径用不到；除非改口径
-  先改本表）；LongMemEval-V2 全量 7.12 GB（挑战轴取数另批，取时需单项预算审批，
-  建议「全库评测语料 ≤8 GiB」帽下的最大单项）。
+  先改本表）；LongMemEval-V2 其余文件（screenshots、small 档 haystack 等）——
+  全量 7.12 GB 中已取文本轴子集 ≈1.20 GB（上条），剩余部分仍挂账，再取需单项
+  预算审批（建议「全库评测语料 ≤8 GiB」帽下的最大单项）。
 
 ## 6. license 红线
 
@@ -122,6 +141,7 @@ license 约束），落 `evals/task-continuation`（后续批次按 `evals/freez
 ```
 python evals/datasets/fetch_longmemeval.py --check   # exit 0：2/2 sha256 一致 + 审计表↔PINNED 逐行断言过（2026-11-12 实测；2026-11-13 复验）
 python evals/datasets/fetch_halumem.py --check       # exit 0：2/2 sha256 一致 + 审计表↔PINNED 逐行断言过（2026-11-12 实测；2026-11-13 复验）
+python -m evals.longmemeval_v2 --check               # exit 0：3/3 sha256 一致 + §2↔PINS 双向断言过（2026-11-14 实测；脚本直跑亦可，模块已补 REPO 入 sys.path）
 ```
 
 - **2026-11-13 源侧复验**（hf-mirror API 独立重证，非缓存）：四个 pinned 文件的

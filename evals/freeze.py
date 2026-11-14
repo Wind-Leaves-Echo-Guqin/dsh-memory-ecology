@@ -261,7 +261,16 @@ def main() -> int:
                 print(f"❌ manifest 不存在：{out}（先跑 python evals/freeze.py 生成）",
                       file=sys.stderr)
                 return 1
-            drifts = check_manifest(json.loads(out.read_text(encoding="utf-8")), root)
+            # manifest 是冻结契约文件：非法 JSON 走约定门红（❌ + exit 1），不裸抛
+            # JSONDecodeError（同 fetch_batch2._load_receipts「契约损坏 → 门红形态」
+            # 口径，评审必改）。
+            try:
+                manifest_doc = json.loads(out.read_text(encoding="utf-8"))
+            except json.JSONDecodeError as exc:
+                print(f"❌ manifest 损坏（非法 JSON，契约文件不可手改，重建跑 "
+                      f"python evals/freeze.py）：{out}——{exc}", file=sys.stderr)
+                return 1
+            drifts = check_manifest(manifest_doc, root)
             if drifts:
                 print("❌ 冻结语料漂移（协议 §1：冻结后只读）：", file=sys.stderr)
                 for d in drifts:

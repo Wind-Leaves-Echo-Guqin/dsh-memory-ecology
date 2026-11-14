@@ -350,7 +350,8 @@ def _parse_audit_pin_table(md_text: str) -> dict[str, tuple[int, str]]:
     {文件名: (size, sha256)}。判定源是审计表，脚本 PINNED 只是执行抄本——本函数
     把「两边逐字一致」交给 _assert_audit_pins 机器断言（此前只是注释约定，单方
     改一侧 --check 依旧绿，与本闸拦的回写队列静默漂移同类，评审必改）。表头无
-    该三列的表格（§0 一览、档位规模表等）与非数据行跳过，不炸。"""
+    该三列的表格（§0 一览、档位规模表等）与非数据行跳过，不炸；同名文件多行即
+    raise ValueError（last-wins 会静默吞掉旧行冲突——评审必改同款）。"""
     pins: dict[str, tuple[int, str]] = {}
     header: list[str] | None = None
     for line in md_text.splitlines():
@@ -375,6 +376,9 @@ def _parse_audit_pin_table(md_text: str) -> dict[str, tuple[int, str]]:
             cell("size (B)").replace(",", "")   # 审计表千分位先剥离再验数字
         if not name or not sha or not size_raw.isdigit():
             continue                          # 非数据行（防御性跳过，不炸）
+        if name in pins:
+            raise ValueError("钉定清单同名文件出现多行：%s（last-wins 会静默吞掉"
+                             "旧行——先在审计表消歧）" % name)
         pins[name] = (int(size_raw), sha)
     return pins
 
@@ -390,7 +394,11 @@ def _assert_audit_pins() -> int:
         fetch_halumem 各断言自己那一半（同名行存在 + size/sha 一致），审计新增
         行由对应脚本随后抄齐，那边不互拦新增行。
     """
-    audit_pins = _parse_audit_pin_table(AUDIT_MD.read_text(encoding="utf-8"))
+    try:
+        audit_pins = _parse_audit_pin_table(AUDIT_MD.read_text(encoding="utf-8"))
+    except ValueError as exc:                 # 同名文件多行 → 约定门红，不裸 traceback
+        print("❌ 审计表断言失败：%s" % exc, file=sys.stderr)
+        return 1
     for name, pin in PINNED.items():
         row = audit_pins.get(name)
         if row is None:
