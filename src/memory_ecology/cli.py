@@ -978,7 +978,7 @@ _MIGRATE_SOURCES = (
 _MIGRATE_LEGACY_ACTION = {
     ("gate_log", "NOOP"): "idle",              # 旧一代心跳空转 ≡ idle
     ("gate_log", "SELFCHECK_FAIL"): "idle",    # 自检记录（非动作）；fail 字样在 note 前缀里
-    ("review_log", "idle"): "bring_back",      # 旧复核心跳；枚举内唯一非有效动作位
+    ("review_log", "idle"): "bring_back",      # 旧复核心跳；与 revive 同为枚举内、effective 外的动作
     ("review_log", "mark_dormant"): "demote",  # 标记休眠 = 降级族
     ("review_log", "refresh_lv"): "verify",    # 刷新水位 = 复核族
 }
@@ -1059,6 +1059,8 @@ def cmd_migrate_ledger(root, args) -> dict:
     现数，搬运途中有人插行即 raced 回滚）全过才摘旧表立视图、提交。持 gate
     进程锁与四门互斥；插件命令不被锁，撞上即回滚重跑。`--dry-run` 只读：报
     各表行数与库形态，不写任何东西。已迁移的库重跑只报现状（一次性，不重搬）。
+    库文件缺失或五账名全缺的形态输出带 `no_db: true`——「库没了」不与「已迁移」
+    混同（already 的空洞真值仍在，运维按 no_db 分流；robustness 探针 C）。
     """
     if root.readonly:
         return root.readonly_payload()
@@ -1073,9 +1075,15 @@ def cmd_migrate_ledger(root, args) -> dict:
             except ValueError as exc:   # 与实跑同口径：未知 legacy 动作 → 同一错误码
                 return {"ok": False, "dry_run": True, "error": "legacy-action-unmapped",
                         "detail": str(exc)[:300]}
+            # 库缺失/全空形态单独给 no_db 标记（robustness 探针 C）：库文件缺失时
+            # connect_ro 返回 None → form 为空 dict；库在而五账名全缺 → form 全是
+            # ""。这两种形态下 already 的「没旧表可搬」是空洞真值——「已迁移」和
+            # 「库没了」必须可分辨，丢库事故不能报成已迁移。
+            no_db = all(v == "" for v in form.values())
             out = {"ok": True, "dry_run": True, "form": form,
                    "already": "table" not in form.values(),
-                   "tables": before, "total": sum(before.values())}
+                   "tables": before, "total": sum(before.values()),
+                   **({"no_db": True} if no_db else {})}
             if conn is not None and conn.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' "
                     "AND name='ledger_events'").fetchone():
@@ -1090,6 +1098,10 @@ def cmd_migrate_ledger(root, args) -> dict:
         return {"ok": False, "locked": True, "holder": lock.get("holder"),
                 "reason": "another-gate-run-in-progress", "exit": 5}
     try:
+        # 库文件缺失（root.json 在、eco.db 被删）要在 connect 前探明——connect
+        # 会凭空建出带兼容视图的空库，之后 form 全是 view，「丢库」与「已迁移」
+        # 在输出上就再也分不开了（robustness 探针 C；与 dry-run 的 no_db 同口径）。
+        no_db = not root.db.is_file()
         conn = root.connect()
         try:
             form = _migrate_form(conn)
@@ -1102,7 +1114,8 @@ def cmd_migrate_ledger(root, args) -> dict:
                     for t, gate, _sql, _mapper in _MIGRATE_SOURCES}
                 return {"ok": True, "already": True, "conserved": True,
                         "form": form, "tables": tables,
-                        "total": sum(tables.values())}
+                        "total": sum(tables.values()),
+                        **({"no_db": True} if no_db else {})}
             if len(pending) != len(_MIGRATE_SOURCES):
                 return {"ok": False, "error": "mixed-form",
                         "detail": "旧五表形态不一致（%s）——半迁移态不自动收拾，"
@@ -1132,11 +1145,14 @@ def _ledger_migrate_run(conn, form: dict[str, str]) -> dict:
                          "subject_id, note, evidence, chain) "
                          "VALUES (?,?,?,?,?,?,?,?)",
                          (ts, gate, action, target, subject_id, note, evidence, ""))
-    except sqlite3.IntegrityError as exc:
+    except sqlite3.Error:
+        # 显式整体回滚——docstring「任何一步失败整体回滚」在结构上兑现，不依赖
+        # 上层 close() 的隐式回滚语义（磁盘满/锁超时这类真库中途失败兜在这里，
+        # robustness 注入探针口径）。动作枚举拒绝到不了这段：_migrate_source_rows
+        # 已在 INSERT 前对每行做枚举归一/拒绝（legacy-action-unmapped），re-raise
+        # 交 main 转 internal（exit 4，明确失败不静默）。
         conn.rollback()
-        return {"ok": False, "error": "action-enum-rejected",
-                "detail": "统一账表的动作枚举拒绝了一条旧账行（%s）——旧库词汇比"
-                          "枚举老且无归一映射，迁移已整体回滚" % str(exc)[:160]}
+        raise
     # ---- 守恒断言（摘表之前、commit 之前；任何一条不过 → 整体回滚）----
     for table, gate, _sql, _mapper in _MIGRATE_SOURCES:
         fresh = int(conn.execute("SELECT count(*) FROM %s" % table).fetchone()[0] or 0)

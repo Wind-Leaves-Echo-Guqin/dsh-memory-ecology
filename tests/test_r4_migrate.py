@@ -15,6 +15,11 @@
   5. **迁移窗口标记**：旧形态库 gate_status/health 带 needs_migrate:true
      （含 note 指引），迁移后键消失——条件键是 sa 契约 golden 逐字节不破
      的前提，防回归只能靠这里（评审 R4 必改）。
+  6. **库缺失形态可辨 + 真库中途故障显式回滚**（评审 R4 必改 · robustness）：
+     root.json 在而 eco.db 被删（或五账名全缺）时 migrate-ledger 输出带
+     `no_db: true`——「库没了」不与「已迁移」混同（robustness 探针 C）；
+     搬运 INSERT 循环注入 sqlite3.OperationalError → 显式 rollback +
+     re-raise 转 internal（exit 4），旧形态原样保留、统一表零写入。
 
 fixture 是**手工搭的旧形态库**（五账实体表 + 老列名，含真库 legacy 动作
 NOOP/SELFCHECK_FAIL/mark_dormant/refresh_lv——实测生产库 hermes/eco.db 的
@@ -345,6 +350,31 @@ class TestFullQueryRegression(Base):
         conn.close()
 
 
+class _FlakyConn:
+    """把第 N 次 `INSERT INTO ledger_events` 换成注入故障的连接代理。
+
+    只劫持 execute，其余（rollback/close/in_transaction/…）经 __getattr__ 全部
+    委托真连接——注入点必须落在搬运 INSERT 循环**内部**（第一行已插、第二行
+    报错），才能证明 except 真的兜住真库中途失败并把已插行回滚掉。劫持入口是
+    paths.connect（open_rw 的唯一连接来源，模块属性调用时可替换）。
+    """
+
+    def __init__(self, real, fail_on: int):
+        self._real = real
+        self._fail_on = fail_on
+        self._ins = 0
+
+    def execute(self, sql, *args, **kw):
+        if "INSERT INTO ledger_events" in sql:
+            self._ins += 1
+            if self._ins >= self._fail_on:
+                raise sqlite3.OperationalError("injected: disk I/O error")
+        return self._real.execute(sql, *args, **kw)
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
 class TestFailClosed(Base):
     """验收 4：枚举外动作/半迁移态/进程锁/只读——拒绝且不留半成品。"""
 
@@ -412,6 +442,40 @@ class TestFailClosed(Base):
         self.assertTrue(out["readonly"])
         self.assertEqual(out["_code"], 3)
 
+    def test_mid_insert_db_failure_rolls_back_and_raises(self):
+        """搬运中途真库故障（robustness 注入探针）：显式 rollback + re-raise。
+
+        except 必须兜住 sqlite3.Error 全族——只接 IntegrityError 是死代码
+        （_migrate_source_rows 已在 INSERT 前对每行动作做枚举归一/拒绝），
+        磁盘满/锁超时这类 OperationalError 才是真实中途失败。re-raise 交
+        main 转 internal（exit 4，明确失败不静默）；rollback 先于 close，
+        第一行已插的账行也必须抹掉（零写入）。
+        """
+        self.make_old_root().close()
+        real_connect = paths.connect
+
+        def flaky_connect(db_path, timeout=15.0):
+            return _FlakyConn(real_connect(db_path, timeout), fail_on=2)
+
+        paths.connect = flaky_connect
+        try:
+            out = self.cli("migrate-ledger")
+        finally:
+            paths.connect = real_connect
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "internal")
+        self.assertIn("OperationalError", out["detail"])
+        self.assertEqual(out["_code"], 4)
+        conn = sqlite3.connect(str(self.root / "eco.db"))
+        form = {r[0]: r[1] for r in conn.execute(
+            "SELECT name, type FROM sqlite_master WHERE name IN "
+            "('gate_log','ledger_events')")}
+        self.assertEqual(form["gate_log"], "table", "失败必须回滚：旧形态原样保留")
+        self.assertEqual(conn.execute(
+            "SELECT count(*) FROM ledger_events").fetchone()[0], 0,
+            "第一行已插、第二行注入失败——rollback 必须把第一行也抹掉")
+        conn.close()
+
 
 class TestMigrateWindowMarker(Base):
     """迁移窗口标记（评审 R4 必改）：旧形态库的读侧全零必须可辨认为「待迁移」。
@@ -444,6 +508,43 @@ class TestMigrateWindowMarker(Base):
         out = self.cli("health")
         self.assertNotIn("needs_migrate", out, out)
         self.assertFalse(any("未迁移" in n for n in out["notes"]), out["notes"])
+
+
+class TestNoDbShape(Base):
+    """库缺失形态（root.json 在、eco.db 被删）必须可辨认为「库没了」。
+
+    robustness 探针 C（评审 R4 必改）：库文件缺失时 dry-run 的 connect_ro 返回
+    None、实跑的 connect 凭空建出带兼容视图的空库——五账名全空/全 view 下
+    already 的「没旧表可搬」都是空洞真值。输出条件新增 `no_db: true`，把
+    「库没了」与「已迁移」分开；正常形态（旧表/视图在）不带键。
+    """
+
+    def test_dry_run_missing_db_marks_no_db(self):
+        out = self.cli("migrate-ledger", "--dry-run")
+        self.assertTrue(out["ok"])
+        self.assertTrue(out["dry_run"])
+        self.assertTrue(out["already"])          # 空洞真值：没旧表可搬
+        self.assertTrue(out["no_db"], out)       # 但「库没了」必须单独可辨
+        self.assertEqual(out["total"], 0)
+        self.assertFalse((self.root / "eco.db").exists(), "dry-run 绝不建库")
+
+    def test_real_run_missing_db_creates_and_marks_no_db(self):
+        out = self.cli("migrate-ledger")
+        self.assertTrue(out["ok"], out)
+        self.assertTrue(out["already"])
+        self.assertTrue(out["conserved"])
+        self.assertTrue(out["no_db"], out)       # connect 前探明文件缺失
+        self.assertEqual(out["total"], 0)
+        conn = sqlite3.connect(str(self.root / "eco.db"))
+        self.assertEqual(conn.execute(
+            "SELECT count(*) FROM ledger_events").fetchone()[0], 0,
+            "凭空建出的空库零账行——运维凭 no_db 知道这是丢库不是已迁移")
+        conn.close()
+        # 库已在（空统一形态）的重跑：文件在 → 空洞真值消失，不带 no_db 键
+        again = self.cli("migrate-ledger")
+        self.assertTrue(again["ok"])
+        self.assertTrue(again["already"])
+        self.assertNotIn("no_db", again, again)
 
 
 class TestDryRun(Base):
