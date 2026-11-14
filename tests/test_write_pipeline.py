@@ -13,7 +13,7 @@
 用法：
     python tests/test_write_pipeline.py            # 全部（崩溃注入为真进程，~10s）
     python tests/test_write_pipeline.py -v
-    ECO_WRITE_PIPELINE_BENCH=1 python tests/test_write_pipeline.py -v WritePipelineBench
+    ECO_WRITE_PIPELINE_BENCH=1 python tests/test_write_pipeline.py -v TestWritePipelineBench
 """
 from __future__ import annotations
 

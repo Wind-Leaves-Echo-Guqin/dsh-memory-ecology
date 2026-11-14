@@ -10,8 +10,10 @@
   3. **fail-open 分界**：读侧（search/count/fingerprint）失败一律空值不抛，
      rebuild 是显式重建动作、失败向上抛。
 
-bench fts_ingest@279k <500s 由 M1-G4-3 的 bench target 出数，本文件只钉
-层级行为（20k 行同口径节奏实测 ~0.6s，量级余量见该测试的注释）。
+bench fts_ingest@279k <500s 由 M1-G4-3 的 bench target 出数（tools/bench.py
+bench_fts_ingest），本文件只钉层级行为——20k 行同口径（800 字符/条）节奏实测
+~2.2s，279k 线性外推 ~31s，对 <500s 验收与「≥2× 于 ai-memory 1,031s」均有
+~16× 量级余量（本机实测的外推佐证，非 bench 口径）。
 
 运行：python tests/test_fts_index.py
 """

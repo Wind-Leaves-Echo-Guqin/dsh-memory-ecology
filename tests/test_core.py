@@ -1593,9 +1593,12 @@ class TestHybridSearch(Base):
     """三路混合检索核：通道排名 → RRF 融合 → 显著性加权 → 分层披露。
 
     线性扫描已退役为**显式降级档**（FTS 通道不可用或
-    MEMORY_ECOLOGY_SEARCH_BACKEND=scan）。这里钉五件事：降级必出旗（不许
+    MEMORY_ECOLOGY_SEARCH_BACKEND=scan）。这里钉六件事：降级必出旗（不许
     "扫描在跑但没人知道"）、混合走 FTS 通道且与降级档语义不回归（同 id 集）、
-    RRF/显著性是确定性纯函数、圈隔离在混合档不放宽、tier 披露覆盖 L1/L2。
+    RRF/显著性是确定性纯函数、圈隔离在混合档不放宽、tier 披露覆盖 L1/L2、
+    扩展通道（register_channel）进融合且有宇宙/失败可见/重注册护栏与安全契约
+    （items 不出进程；出进程先自滤 scope+global）——第三路是 M1-G2-4 向量与
+    M2-G1 图的接入点，接线前先把契约钉死。
     """
 
     def _seed_root(self, build_fts=True):
@@ -1629,7 +1632,7 @@ class TestHybridSearch(Base):
         self.assertTrue(meta["degraded"], "降级没出旗——线性扫描又变回无名默认了")
         self.assertTrue(meta["reason"])
         self.assertTrue(retrieve.LAST_SEARCH["degraded"],
-                        "cmd_search 这类没法传 meta 的调用方读 LAST_SEARCH 拿不到旗标")
+                        "LAST_SEARCH 预留读口拿不到旗标（与 meta 两出口同一份账）")
         self.assertEqual(hits[0]["tier"], "L2")
 
     def test_hybrid_default_path_uses_fts_channel(self):
@@ -1667,6 +1670,24 @@ class TestHybridSearch(Base):
         self.assertEqual(meta["backend"], "scan")
         self.assertTrue(meta["degraded"])
         self.assertGreater(len(hits), 0)
+
+    def test_cli_search_surfaces_search_account(self):
+        """评审必改收口：cmd_search 直传 meta 并把账透进 `eco search` 输出面
+        （backend/channels/degraded/reason/ms 恒在，channel_errors 仅通道失败
+        时条件出现）——「cmd_search 经 LAST_SEARCH 读账」的旧声明不实，也不该
+        真去读（serve 的 ThreadingHTTPServer 下 clear/update 非原子）。"""
+        self.init()
+        self.seed(2)
+        self.cli("gate", "1")   # 不建 FTS 索引 → FTS 通道不可用 → 显式降级
+        out = self.cli("search", "固定内容 1", "--limit", "3")
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["backend"], "scan")
+        self.assertTrue(out["degraded"],
+                        "降级旗没到 eco search 输出面（账在 CLI 断头）")
+        self.assertTrue(out["reason"])
+        self.assertEqual(out["channels"], [])
+        self.assertNotIn("channel_errors", out,
+                         "无通道失败时条件键不许出现（占位键是噪音）")
 
     def test_large_lib_zero_hit_flags_index_lag(self):
         """大库零命中必须出旗（评审必改钉子）：>SCAN_JOIN_MAX 的库上索引落后于
@@ -1769,6 +1790,152 @@ class TestHybridSearch(Base):
         l1_hits = retrieve.l1_search_hits(l1_payload, "备份")
         self.assertGreater(len(l1_hits), 0, "L1 段命中为空")
         self.assertEqual(l1_hits[0]["tier"], "L1")
+
+    @staticmethod
+    def _ident(it: dict) -> str:
+        return it["fm"].get("id") or it["name"]
+
+    @contextlib.contextmanager
+    def _channels(self, table: dict):
+        """临时换通道表：register_channel 只有「加」没有「撤」，而单测要档位
+        隔离（不许把测试通道漏进同进程的后继用例）——与 evals/ablation.py 的
+        _tier_channels 同款快照/还原，异常路径不漏。"""
+        saved = dict(retrieve._CHANNELS)
+        retrieve._CHANNELS.clear()
+        retrieve._CHANNELS.update(table)
+        try:
+            yield
+        finally:
+            retrieve._CHANNELS.clear()
+            retrieve._CHANNELS.update(saved)
+
+    def test_extension_channel_joins_fusion_and_disclosure(self):
+        """第三路（register_channel，M1-G2-4 向量 / M2-G1 图的接入点）真进融合：
+        词面两路（fts+scan）都举不出的条目由扩展通道举出——命中集出现、通道名
+        进 channels 披露（meta 与 LAST_SEARCH 两个出口）、backend 仍 hybrid
+        不降级。通道拿到的是**原始 query**（通道自嵌/自扩展口径，分词单源只
+        约束内置两路）与池深下限。"""
+        root, items = self._seed_root()
+        target = self._ident(items[0])
+        seen: dict = {}
+
+        def ext(items_, query, limit, scope):
+            seen["query"], seen["limit"] = query, limit
+            return [target]
+
+        with self._channels({"ext": ext}):
+            meta = {}
+            hits = retrieve.search(items, "qwertyzxq", meta=meta)
+        self.assertEqual(meta["backend"], "hybrid")
+        self.assertFalse(meta["degraded"])
+        self.assertEqual(meta["channels"], ["fts", "scan", "ext"],
+                         "扩展通道没进通道披露（三路缺一路没人知道）")
+        self.assertEqual(retrieve.LAST_SEARCH["channels"], meta["channels"],
+                         "LAST_SEARCH 预留读口与 meta 两出口账目不一致")
+        self.assertEqual([h["id"] for h in hits], [target],
+                         "扩展通道举出的条目没进融合结果（qwertyzxq 词面零命中，"
+                         "fts/scan 都举不出它——只有第三路能）")
+        self.assertEqual(hits[0]["tier"], "L2")
+        self.assertEqual(seen["query"], "qwertyzxq",
+                         "扩展通道必须拿原始 query（自嵌口径），不是分词产物 ts")
+        self.assertGreaterEqual(seen["limit"], 32, "通道池深低于池深下限 _POOL_MIN")
+
+    def test_extension_channel_guards_universe_and_failures(self):
+        """通道契约的护栏（M1-G2-4/M2-G1 接线前钉死，别让后继通道踩坑）：
+        宇宙外 id 丢弃（错行自净）、通道失败=本轮缺席但**失败可见**（调用异常
+        与违约返回形都落 channel_errors，meta 与 LAST_SEARCH 双出口——缺席不
+        假装，失败也不许装没跑）、「成功零命中」在 channels 在场（与缺席可分，
+        归因不吃零命中）、同名重注册=新配方生效（旧排名被覆盖）。"""
+        root, items = self._seed_root()
+        id0, id1 = self._ident(items[0]), self._ident(items[1])
+        with self._channels({"bad": lambda *a: 1 / 0,
+                             "shape": lambda *a: 42,   # 违约返回形：真值不可迭代
+                             "ghost": lambda *a: ["no-such-id", id0],
+                             "zero": lambda *a: []}):
+            meta = {}
+            hits = retrieve.search(items, "qwertyzxq", meta=meta)
+        self.assertEqual(meta["channels"], ["fts", "scan", "ghost", "zero"],
+                         "披露口径乱了：失败的 bad/shape 必须缺席（缺席不假装），"
+                         "成功零命中的 zero 必须在场（跑了零命中 ≠ 缺席）")
+        self.assertEqual(sorted(meta["channel_errors"]), ["bad", "shape"],
+                         "失败通道没进 channel_errors（跑了却查无此人；违约返回形"
+                         "必须与调用异常同路落账，不许炸穿检索）")
+        self.assertIn("ZeroDivisionError", meta["channel_errors"]["bad"],
+                      "channel_errors 只记通道名不记异常真因，没法分流")
+        self.assertIn("TypeError", meta["channel_errors"]["shape"],
+                      "返回 42 的通道没被按违约形记 failures——TypeError 若逃出 "
+                      "search 会炸掉 serve 上该请求/CLI 检索")
+        self.assertEqual(retrieve.LAST_SEARCH["channel_errors"],
+                         meta["channel_errors"],
+                         "LAST_SEARCH 预留读口与 meta 两出口账目不一致")
+        self.assertEqual([h["id"] for h in hits], [id0],
+                         "宇宙外 id 没被宇宙过滤丢掉（错行自净失效）")
+        with self._channels({"ext": lambda *a: [id0]}):
+            meta1 = {}
+            h1 = retrieve.search(items, "qwertyzxq", meta=meta1)
+            retrieve.register_channel("ext", lambda *a: [id1])
+            meta2 = {}
+            h2 = retrieve.search(items, "qwertyzxq", meta=meta2)
+        self.assertEqual([h["id"] for h in h1], [id0])
+        self.assertEqual([h["id"] for h in h2], [id1],
+                         "同名重注册没生效（新配方被旧排名压住）")
+
+    def test_channel_contract_items_stay_in_process_or_self_filter(self):
+        """安全契约（security#1，M1-G2-4 向量通道接线前钉死）：通道拿到的是
+        **全宇宙进程内对象**（含其他圈正文——圈隔离只在融合输出侧强制），所以
+        「items 不出进程；若必须出进程（远程 embedding 等）则先自滤 scope+global」
+        是通道实现侧的硬约束（契约正文钉在 register_channel）。两头钉：
+        (1) 承重面——交给通道的确实是无过滤宇宙的**同一进程内对象**（自滤条款
+        不是装饰）；(2) 自滤口径的可执行参照——模拟远程 sink，scope=a 下跨过
+        （模拟）进程边界的正文只能是 a/global，b 圈正文出界即失败。"""
+        self.init()
+        self.deposit("A 圈机密：内部密钥轮换表", scope="a")
+        self.deposit("B 圈机密：另一套静态令牌", scope="b")
+        self.deposit("全局公开：发布流程说明", scope="global")
+        self.cli("gate", "1")
+        root = rootmod.Root(self.root_path).open()
+        items = root.items()
+        rows = [{"id": it["fm"].get("id") or it["name"],
+                 "kind": it.get("type") or "semantic",
+                 "scope": it.get("scope") or "global",
+                 "body": it["body"]} for it in items]
+        conn = root.connect()
+        try:
+            fts_index.rebuild(conn, rows)
+            conn.commit()
+        finally:
+            conn.close()
+        handed: dict = {}
+        sent: list = []   # （模拟）跨进程边界的 sink：远程 embedding 收到的正文
+
+        def vec_like(items_, query, limit, scope_):
+            # M1-G2-4 的参照形：出进程前先自滤 scope+global（契约正文钉在
+            # register_channel）；通道拿到的调用面先拍下来当证据。
+            handed["items"], handed["scope"] = items_, scope_
+            visible = [it for it in items_
+                       if not scope_ or it.get("scope") in (scope_, "global")]
+            sent.extend(it["body"] for it in visible)
+            return []
+
+        with self._channels({"vec": vec_like}):
+            ro = root.connect_ro()
+            try:
+                meta = {}
+                retrieve.search(items, "机密", scope="a", conn=ro, meta=meta)
+            finally:
+                ro.close()
+        self.assertIn("vec", meta["channels"],
+                      "成功零命中的通道没进披露（零命中 ≠ 缺席的口径被改回去了）")
+        self.assertIs(handed["items"], items,
+                      "通道拿到的不是调用方的进程内列表（items 不出进程的前提面变了）")
+        self.assertTrue(any("静态令牌" in it["body"] for it in handed["items"]),
+                        "通道拿到的 items 已被预滤——契约前提变了，自滤条款不再承重，"
+                        "改契约先改这条")
+        self.assertTrue(sent, "自滤参照通道零外送（测试自己没跑起来）")
+        self.assertNotIn("静态令牌", "".join(sent),
+                         "b 圈正文越过自滤出了进程（security#1 泄漏）")
+        self.assertIn("密钥轮换表", "".join(sent),
+                      "本圈正文被自滤错杀（自滤只滤圈外，不动本圈可见面）")
 
 
 # ── 圈 ────────────────────────────────────────────────────────────────

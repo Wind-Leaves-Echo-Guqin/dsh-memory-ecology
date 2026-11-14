@@ -71,8 +71,11 @@ def search(items: list[dict], query: str, limit: int = SEARCH_DEFAULT,
     - `conn`：FTS 通道用的 sqlite 连接（只读即可）。缺省时从 items 自证根路径
       （`_items_root`）尽力只读打开——错不了根，因为候选还要过 items 宇宙过滤。
     - `meta`：传入 dict 时回填通道账（backend/channels/degraded/reason/ms）——
-      **降级旗标的契约出口**；没法传 meta 的既有调用方（cmd_search）读模块级
-      `LAST_SEARCH`。
+      **降级旗标的契约出口**；扩展通道失败（调用异常或返回形违约）另落
+      `channel_errors`（通道名 → "异常类: 消息"，仅失败时出现的条件键）。
+      cmd_search 直传 meta 并把账透进自己的输出面；模块级 `LAST_SEARCH` 是给
+      **还没改传 meta 的调用方**预留的读口（同一份账）——并发下别把它当真相
+      源读（clear/update 非原子，要账就传 meta）。
     """
     t0 = time.perf_counter()
     ts = terms(query)
@@ -87,9 +90,11 @@ def search(items: list[dict], query: str, limit: int = SEARCH_DEFAULT,
             if own and fconn is not None:
                 fconn.close()
         if avail:
-            hits, channels = _search_hybrid(items, query, ts, rows, limit, scope,
-                                            hit_stats)
+            hits, channels, errors = _search_hybrid(items, query, ts, rows,
+                                                    limit, scope, hit_stats)
             rep = _report("hybrid", channels, False, "", t0)
+            if errors:
+                rep["channel_errors"] = errors   # 条件键：失败才出现（缺席不假装）
             # **大库零命中必须出旗**（评审必改，无旗标静默漏检洞）：scan 兜底只在
             # 条目数 ≤ SCAN_JOIN_MAX 时加入融合，大库上索引落后于 detail 事实源
             # （增量填充 M1-G2-5 接线前只靠全量 rebuild）时，未入索引的新条目在本
@@ -140,7 +145,15 @@ def register_channel(name: str, fn) -> None:
     """注册扩展检索通道：`fn(items, query, limit, scope) -> list[str]`，
     返回按通道内置信度**降序**的 id 排名。向量（M1-G2-4 sqlite-vec）与图
     （M2-G1 局部 hop）通道从这里接入；同名覆盖（重注册 = 新配方生效）。
-    通道异常 = 该通道本轮缺席（融合少一路，绝不阻塞检索）。"""
+
+    通道契约（护栏钉在 tests/test_core.py 的通道护栏与安全契约用例）：
+    - 调用成功**且返回可迭代 id 列表**才在 `channels` 披露（零命中 ≠ 缺席）；
+      调用异常或返回形违约（真值不可迭代等）= 本轮缺席（融合少一路，绝不阻塞
+      检索），但缺席原因落 `channel_errors`（meta/LAST_SEARCH 双出口可见）——
+      缺席不假装，失败也不许装没跑。
+    - **items 不出进程**：通道拿到的是全宇宙进程内列表（含其他圈正文，圈隔离
+      只在融合输出侧强制）；必须出进程（远程 embedding 等）时**先自滤
+      scope+global**，圈内容不许越过结果级过滤外送。"""
     _CHANNELS[name] = fn
 
 
@@ -172,7 +185,8 @@ def significance(access: int) -> float:
 
 
 # 降级/通道旗标的出口：meta 参数（调用方持有，并发安全）+ 模块级 LAST_SEARCH
-# （cmd_search 这类没法传 meta 的既有调用方的读口；serve/M1-G3 起改传 meta）。
+# （给还没改传 meta 的调用方**预留**的读口；cmd_search 已直传 meta 并把账透进
+# 自己的输出面——LAST_SEARCH 的 clear/update 非原子，别在并发下当真相源读）。
 LAST_SEARCH: dict = {}
 
 
@@ -278,7 +292,7 @@ def _search_hybrid(items: list[dict], query: str, ts: list, fts_rows: list,
     if not fts_rows and len(items) > SCAN_JOIN_MAX and not _CHANNELS:
         # 大库 + FTS 空命中 + 无扩展通道：没有任何候选来源，不付全量映射的钱
         # （50k 实测映射 ~12ms；空命中查询本来就该是零工作）
-        return [], ["fts"]
+        return [], ["fts"], {}
     by_id: dict = {}
     for it in items:
         if it.get("status") in ("archived",) or it.get("fm", {}).get("fate") == "superseded":
@@ -287,7 +301,7 @@ def _search_hybrid(items: list[dict], query: str, ts: list, fts_rows: list,
             continue
         fm = it.get("fm") or {}
         by_id[fm.get("id") or it.get("name") or ""] = it
-    rankings, channels = [], ["fts"]
+    rankings, channels, errors = [], ["fts"], {}
     fts_ids = [r["id"] for r in fts_rows if r.get("id") in by_id]  # 宇宙过滤（错行自净）
     if fts_ids:
         rankings.append(fts_ids)
@@ -297,13 +311,21 @@ def _search_hybrid(items: list[dict], query: str, ts: list, fts_rows: list,
     for name in sorted(_CHANNELS):
         try:
             # 传原始 query（不是 ts）：扩展通道有自己的向量化/扩展口径（vec 嵌入、
-            # 术语桥），分词单源只约束 fts/scan 两个内置通道。
+            # 术语桥），分词单源只约束 fts/scan 两个内置通道。结果处理也在 try
+            # 内（评审必改）：调用成功但返回形违约（真值不可迭代等）在这里才炸
+            # ——通道返回 42 这类计数会让 TypeError 逃出 search，把 serve 上的
+            # 该请求/CLI 检索炸掉而不是缺席。
             extra = _CHANNELS[name](items, query, max(1, limit, _POOL_MIN), scope)
             if extra:
                 rankings.append([str(i) for i in extra])
-                channels.append(name)
-        except Exception:  # noqa: BLE001 — 扩展通道缺席/出错不阻塞检索
-            pass
+        except Exception as exc:  # noqa: BLE001 — 扩展通道失败不阻塞检索
+            # 失败可见（评审必改，披露口径三分裂的收口）：调用异常**与违约返回
+            # 形**都不进 channels（缺席），只落 channel_errors——「没注册」「跑
+            # 了零命中（在 channels 里）」「注册了但失败（只在这里）」三态可分，
+            # M1-G2-4 向量通道接线后归因不再把零命中错记成缺席。
+            errors[name] = "%s: %s" % (type(exc).__name__, exc)
+            continue
+        channels.append(name)   # 成功且返回形合法才披露（与 fts/scan 同口径：零命中 ≠ 缺席）
     fused = rrf_fuse(rankings)
     hit_stats = hit_stats or {}
     out = []
@@ -322,7 +344,7 @@ def _search_hybrid(items: list[dict], query: str, ts: list, fts_rows: list,
             "tier": "L2",
         })
     out.sort(key=lambda x: (-x["score"], x["id"]))
-    return out[:max(1, limit)], channels
+    return out[:max(1, limit)], channels, errors
 
 
 def _scan_ranking(by_id: dict, ts: list) -> list[str]:

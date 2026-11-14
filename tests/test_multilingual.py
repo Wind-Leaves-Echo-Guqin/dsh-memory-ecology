@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""多语言机制层测试（v3.5.0 · M1-G2-3，蓝图上限表·㊱ 三判据的机制层）。
+"""多语言机制层测试（v3.5.0 · M1-G2-3，蓝图上限表·㊶ 三判据的机制层）。
 
 评测出数在 M7-G4-5（evals/multilingual 三语冻结切片 + 跨语档），本套件只钉
-机制层契约，对应蓝图 §㊱ 的三条判据：
+机制层契约，对应蓝图 §㊶ 的三条判据：
 
   G1 Span     无损切分 property：spans() 是原文的全覆盖划分，
               detokenize(text, spans(text)) == text 逐字节成立——
@@ -11,7 +11,8 @@
               都有非空检索词且关键词在位；kana 之外的输入与旧 retrieve.terms
               逐位一致（降级档 = 旧口径，接线 retrieve.terms 时不许漂移）
   G3 Backend  jieba on/off 旗标：env 覆盖、非法值回默认、缺依赖回退 2-gram
-              档且只提示一次；真 jieba（eco[nlp]）装了才跑三语冒烟
+              档且只提示一次；jieba 档路径用 lcut 桩钉住（spans 步进 + terms
+              口径），真 jieba（eco[nlp]）装了才跑三语冒烟
   G4 Bridge   跨语术语桥挂点：load_bridge fail-open、expand_terms 只加不减
               （不静默翻译，原词永远在位）
 
@@ -103,7 +104,7 @@ class TestSpanRoundtrip(unittest.TestCase):
 
     def test_property_10k_random_unicode(self):
         """property：10,000 条随机 Unicode（CJK/emoji/RTL/bidi 混排）逐字节
-        roundtrip = 10,000/10,000（蓝图 §㊱ 判据 1 的机制层口径）。"""
+        roundtrip = 10,000/10,000（蓝图 §㊶ 判据 1 的机制层口径）。"""
         rng = random.Random(20261113)
         fails: list[str] = []
         total = 0
@@ -208,6 +209,19 @@ class TestBackendFlag(unittest.TestCase):
             for text in ("记忆 生态", "a b🙂c", "記憶 の"):
                 sp = tokenize.spans(text)
                 self.assertEqual(tokenize.detokenize(text, sp), text)
+
+    def test_jieba_terms_with_stub(self):
+        """jieba 档 terms 的口径（lcut 桩代真 jieba，不依赖 eco[nlp] 在场）：
+        norm_text 归一先行、词面 lower、_keep 滤单字与纯标点——旗标 ON 的
+        terms 管线不该只靠真 jieba 的冒烟才有覆盖。"""
+        class _Stub:
+            @staticmethod
+            def lcut(text):
+                return text.split(" ")
+        with mock.patch.dict(os.environ, {"MEMORY_ECOLOGY_TOKENIZER": "jieba"}), \
+                mock.patch.object(tokenize, "_load_jieba", return_value=_Stub()):
+            self.assertEqual(tokenize.terms("Memory 记忆"), ["memory", "记忆"])
+            self.assertEqual(tokenize.terms("记 。，"), [])   # 单字/纯标点全滤
 
     @unittest.skipUnless(tokenize._load_jieba() is not None,
                          "jieba 未安装（eco[nlp]），装了才跑真后端冒烟")
