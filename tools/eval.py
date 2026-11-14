@@ -12,6 +12,13 @@
 未注册的套件名一律拒绝（exit 2），不猜、不静默跳过——receipts 的 suite 字段
 必须能与 evals.SUITES 对上账。
 
+外部套件分发（M1-G4-2 授权改动）：--suite 的名字全部命中显式分发面
+_EXTERNAL_SUITE_MODULES 时分发到 ``evals/<模块>.run(root=, out_dir=, limit=)``
+（longmemeval-s / longmemeval-v2 / halumem / ablation；种子/检索/判定/receipts
+由套件模块经 evals.harness_judge 自管，本文件只做沙盒与调度、不持有第二份
+口径）。分发不成立（混内置套件/all/未注册名）原样落回主管线原语义——未注册
+套件名一律拒绝（exit 2），不猜、不静默跳过。
+
 receipts（默认写 evals/receipts/，--out 可改）固定含：
   commit sha（+ 脏区标记）/ 平台与硬件 / dataset sha256 与版本 / 答题模型 id /
   prompt 版本 / 解析器版本 / warm+cold 双跑结果。必填字段契约的**单源**是
@@ -20,7 +27,7 @@ receipts（默认写 evals/receipts/，--out 可改）固定含：
 
 红线（同 bench.py，机制保证不靠自觉）：
   1. 进程启动即摘掉 MEMORY_ECOLOGY_ROOT / MEMORY_ECOLOGY_CONFIG /
-     MEMORY_ECOLOGY_SIM_BACKEND；
+     MEMORY_ECOLOGY_SIM_BACKEND / MEMORY_ECOLOGY_SEARCH_BACKEND；
   2. 默认临时沙盒根 + DSH_HOME 指进临时目录（--root 指定种子沙盒根时例外）；
   3. 沙盒数据由本进程从冻结数据集种入，正常退出与 atexit 双保险清理。
 
@@ -56,7 +63,10 @@ from memory_ecology.cli import main as cli_main  # noqa: E402
 from memory_ecology import retrieve  # noqa: E402
 
 _ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
-                  "MEMORY_ECOLOGY_SIM_BACKEND")
+                  "MEMORY_ECOLOGY_SIM_BACKEND",
+                  "MEMORY_ECOLOGY_SEARCH_BACKEND")   # v3.5.0 检索后端旗标（同 bench.py——
+                                                     # 评审必改：宿主设 scan 时回执硬钉
+                                                     # mode=fts 却真跑 scan，谎报档位）
 
 RUN_BASE: Path | None = None
 
@@ -194,6 +204,106 @@ def _prune_receipts(d: Path, keep: int) -> int:
 
 # ── CLI ───────────────────────────────────────────────────────────────
 
+# ── 外部套件分发（M1-G4-2 授权改动；evals/__init__.py 不动）──────────
+#
+# 蓝图 ① 行的三套件（longmemeval-s / longmemeval-v2 / halumem）+ 消融阶梯
+#（ablation，M1-G4-2 授权落点）实现在 evals/，各自暴露
+# run(*, root, out_dir, limit=None) -> dict（receipts 装配/校验/落盘由模块经
+# evals.harness_judge 自管）。分发规则：--suite 的每个名字都必须命中下面的
+# **显式分发面**才逐套件独立临时沙盒跑分；否则返回空 dict 落回主管线原语义
+#（未注册名照旧由 parse_suites 报 exit 2）。判定/口径单源在套件模块，本文件
+# 只做沙盒与调度，不持有第二份。
+#
+# 评审必改：旧实现按「连字符→下划线 import 成功即准入 + removesuffix("_s")
+# 别名回退」分发——halumem_s / 裸 longmemeval 照跑（击穿「未注册套件名一律
+# 拒绝」不变量，回执 suite 标签还与命令行输入不一致），且任何未来长出 run()
+# 的 evals.* 自动进分发面。现在准入 = 显式白名单，不猜。
+
+_EXTERNAL_SUITE_MODULES = {
+    # 套件名 → evals 模块名。唯一不等名映射是 longmemeval-s→longmemeval：
+    # 模块名不带档位后缀（audit_batch1 一批语料族文件名口径），M 档未钉。
+    "longmemeval-s": "longmemeval",
+    "longmemeval-v2": "longmemeval_v2",
+    "halumem": "halumem",
+    "ablation": "ablation",
+}
+
+
+def _external_suites(raw: str) -> dict:
+    """--suite → {套件名: 模块}。仅当全部名字都命中显式分发面
+    _EXTERNAL_SUITE_MODULES 时非空（内置套件名/all 都不在面上 → {}，原语义
+    接管，未注册名由 parse_suites 报 exit 2）。
+
+    已注册名模块却坏（import 失败/无 run()）不回退主管线——那会把已注册名
+    谎报成「未注册套件」exit 2，报因全错；RuntimeError 带真因，main 转 ❌。"""
+    import importlib
+    names = [s.strip() for s in raw.split(",") if s.strip()]
+    if not names or any(n not in _EXTERNAL_SUITE_MODULES for n in names):
+        return {}
+    mods = {}
+    for n in names:
+        try:
+            mod = importlib.import_module("evals.%s" % _EXTERNAL_SUITE_MODULES[n])
+        except Exception as exc:  # noqa: BLE001 - why 带回给 main 的 fail-fast
+            raise RuntimeError("外部套件 %s 已注册分发面但模块不可用：%s"
+                               % (n, exc)) from exc
+        if not hasattr(mod, "run"):
+            raise RuntimeError("外部套件 %s 模块 evals.%s 无 run() 契约入口"
+                               % (n, _EXTERNAL_SUITE_MODULES[n]))
+        mods[n] = mod
+    return mods
+
+
+def _run_external(mods: dict, a: argparse.Namespace) -> int:
+    """逐外部套件跑分。红线与主管线同款（_setup_run_base 摘根指针+临时
+    RUN_BASE；atexit 双保险清理）；每套件独立临时沙盒（套件间零串台）。
+    receipts 落 out_dir（--out 可改，此处 = **目录**语义），回执轮换同主管线。"""
+    # --out 语义显式拆义（评审必改）：本档收**目录**（套件模块自装配 receipts-*
+    # .json 文件名），主管线同旗标是文件路径。旧实现不校验，--out 指向已存在
+    # 文件时套件 mkdir 落盘炸 WinError 183，被泛 except 包成「套件失败」exit 1，
+    # 报因全误导——这里在进沙盒之前 fail-fast（exit 2 用法错），不让 N 题白跑。
+    if a.out:
+        out_dir = Path(a.out)
+        if out_dir.suffix.lower() == ".json" or (out_dir.exists()
+                                                 and not out_dir.is_dir()):
+            print("❌ 外部套件分发下 --out 是回执**目录**（套件自装配 "
+                  "receipts-<套件>-*.json 文件名），收到文件路径：%s\n"
+                  "   要指文件请走主管线（内置套件/all）；外部套件请给目录"
+                  % a.out, file=sys.stderr)
+            return 2
+    _setup_run_base()
+    atexit.register(_cleanup_run_base)
+    if a.root:
+        print("❌ 外部套件分发不支持 --root（每套件独立临时沙盒，跑完即清）",
+              file=sys.stderr)
+        return 2
+    out_dir = Path(a.out) if a.out else REPO / "evals" / "receipts"
+    ok = True
+    for name, mod in mods.items():
+        sandbox = Path(tempfile.mkdtemp(prefix="eco-eval-%s-" % name, dir=RUN_BASE))
+        print("== 外部套件 %s（沙盒 %s）" % (name, sandbox))
+        try:
+            summary = mod.run(root=sandbox, out_dir=out_dir,
+                              limit=a.limit)
+        except Exception as exc:  # noqa: BLE001 - 套件失败要报因，不静默吞
+            print("❌ 套件 %s 失败：%s" % (name, exc), file=sys.stderr)
+            ok = False
+            continue
+        scores = " ".join("%s=%s" % (k, v) for k, v in (summary.get("scores")
+                                                        or {}).items())
+        print("== %s 完成：%s（%s）" % (name, scores,
+                                        summary.get("receipts_path", "")))
+    try:
+        pruned = _prune_receipts(out_dir, RECEIPTS_KEEP)
+    except OSError as exc:
+        print("⚠ receipts 轮换失败（不影响本次回执）：%s" % exc, file=sys.stderr)
+    else:
+        if pruned:
+            print("  receipts 轮换：清理 %d 份超出保留窗口（%d）的旧回执"
+                  % (pruned, RECEIPTS_KEEP))
+    return 0 if ok else 1
+
+
 def parse_suites(raw: str) -> tuple[list[str], list[str], str]:
     """--suite 值 → (套件名, 任务名单, 档位)。名单校验不过抛 ValueError。
 
@@ -286,11 +396,27 @@ def main() -> int:
     ap.add_argument("--model", default=None,
                     help="答题模型 id 标识（仅记入 receipts；本 runner 全程脚本判定、"
                          "不调用任何模型，故 placeholder 标不因旗标在场而翻转）")
-    ap.add_argument("--out", default=None, help="receipts 输出路径（默认 evals/receipts/）")
+    ap.add_argument("--out", default=None,
+                    help="receipts 输出（默认 evals/receipts/）。两义随档：主管线="
+                         "回执文件路径；外部套件分发=回执目录（套件自装配文件名）")
     ap.add_argument("--keep", action="store_true",
                     help="调试：保留沙盒目录并打印路径（同 bench.py --keep）")
     ap.add_argument("--json", action="store_true", help="receipts 同时打到 stdout")
+    ap.add_argument("--limit", type=int, default=None,
+                    help="外部套件开发自验题数（仅外部套件分发生效；缺省=None"
+                         "=全集。内置套件/all 不消费该旗标）")
     a = ap.parse_args()
+
+    # 外部套件分发（M1-G4-2 授权改动）：先探测——探测不成立（混内置套件/all/
+    # 未注册名）原样落回主管线，未注册名由 parse_suites 报 exit 2，smoke 主管线
+    # 一行未动；已注册名模块坏则 RuntimeError 带真因，fail-fast 不谎报。
+    try:
+        ext = _external_suites(a.suite)
+    except RuntimeError as exc:
+        print("❌ %s" % exc, file=sys.stderr)
+        return 1
+    if ext:
+        return _run_external(ext, a)
 
     _setup_run_base()
     atexit.register(_cleanup_run_base)
