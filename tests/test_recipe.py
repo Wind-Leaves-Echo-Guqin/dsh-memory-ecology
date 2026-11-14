@@ -311,6 +311,29 @@ class TestFiltersAndExplain(Base):
         _, explain = r.run(self.items, "发布 zipapp", conn=self.conn)
         self.assertEqual(explain["filters"]["out"], 1)   # 只剩「短」
 
+    def test_channel_errors_reach_explain(self):
+        """评审必改闭环：通道失败账到得了解释面（条件键 channel_errors）——
+        evals/ablation 归因走本账，不透传则「异常/违约 vs 没注册」在阶梯行
+        混同；成功零命中只在 channels 在场，不进 channel_errors。"""
+        r = recipe.Recipe.parse("name: ce\n")
+        saved = dict(retrieve._CHANNELS)
+        retrieve._CHANNELS.clear()
+        retrieve._CHANNELS.update({"boom": lambda *a: 1 / 0,
+                                   "shape": lambda *a: 42,   # 违约返回形
+                                   "zero": lambda *a: []})
+        try:
+            hits, explain = r.run(self.items, "发布 zipapp", conn=self.conn)
+        finally:
+            retrieve._CHANNELS.clear()
+            retrieve._CHANNELS.update(saved)
+        self.assertNotIn("boom", explain["channels"], "失败通道混进 channels 在场")
+        self.assertNotIn("shape", explain["channels"], "违约返回形混进 channels 在场")
+        self.assertIn("zero", explain["channels"],
+                      "成功零命中的通道不在场（零命中 ≠ 缺席）")
+        self.assertEqual(sorted(explain["channel_errors"]), ["boom", "shape"])
+        self.assertIn("ZeroDivisionError", explain["channel_errors"]["boom"])
+        self.assertIn("TypeError", explain["channel_errors"]["shape"])
+
     def test_no_filters_passthrough(self):
         r = recipe.Recipe.parse("name: f\n")
         _, explain = r.run(self.items, "发布 zipapp", conn=self.conn)

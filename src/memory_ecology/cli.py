@@ -278,7 +278,11 @@ def cmd_load(root, args) -> dict:
     it = root.item(args.id)
     if it is None:
         return {"ok": False, "error": "not-found", "id": args.id}
-    body = it["body"]
+    # **控制字符/ANSI 转义清洗**（M1-G3 评审必改）：root.item 直读文件不走
+    # load_detail 的清洗，load 输出是注入 wire 面——\x1b（ESC ANSI）/\x02 等
+    # 不可见字符原样透传就能在会话正文里夹带或混淆 payload。换行保留
+    # （正文合法多行，口径与 load_detail 同一 strip_ctrl）。
+    body = paths.strip_ctrl(it["body"])
     # **正文硬上限**（二轮安全测试：15.8MB 手植 detail 一次 load 打爆上下文——
     # BODY_MAX 只约束门①整合通道，load 直读必须自带上限）
     try:
@@ -323,8 +327,9 @@ def cmd_search(root, args) -> dict:
     # 与 L1 命中按分数合并排序后再截到 limit——否则池子先截断会让 L1 命中
     # 永远挤不进结果（或反过来）。
     pool = max(1, args.limit, 32)
+    meta: dict = {}
     hits = retrieve.search(root.items(), args.query, limit=pool,
-                           scope=args.scope, hit_stats=stats)
+                           scope=args.scope, hit_stats=stats, meta=meta)
     l1_hits = retrieve.l1_search_hits(retrieve.l1_resident(root), args.query)
     if l1_hits:
         # **同文去重**（漏洞扫描低#9）：promote 条目同时存在于 detail 与
@@ -366,8 +371,18 @@ def cmd_search(root, args) -> dict:
             conn.commit()
         finally:
             conn.close()
+    # 检索账上输出面（评审必改：此前「cmd_search 经 LAST_SEARCH 读账」的声明
+    # 与实现不符——degraded/channels/channel_errors 到不了 eco search 输出面）。
+    # 直传 meta 取账，**不读模块级 LAST_SEARCH**（serve 的 ThreadingHTTPServer
+    # 下 clear/update 非原子，读全局会把潜伏竞态变真竞态）。五键恒在 +
+    # channel_errors 仅扩展通道失败时出现的条件键，消费方按未知字段忽略即可。
     return {"ok": True, "query": args.query, "count": len(hits), "items": hits,
-            "terms": retrieve.terms(args.query)[:8]}
+            "terms": retrieve.terms(args.query)[:8],
+            "backend": meta["backend"], "channels": meta["channels"],
+            "degraded": meta["degraded"], "reason": meta["reason"],
+            "ms": meta["ms"],
+            **({"channel_errors": meta["channel_errors"]}
+               if meta.get("channel_errors") else {})}
 
 
 def cmd_circles(root, args) -> dict:

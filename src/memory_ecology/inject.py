@@ -95,10 +95,15 @@ def _pack(parts: list[str], cap: int) -> str:
 
 
 def derive_tier(body: str, tier: str, full_cap: int = 0) -> str:
-    """四档披露的文本本体。catalog 行口径与 retrieve.catalog_payload 逐字一致
+    r"""四档披露的文本本体。catalog 行口径与 retrieve.catalog_payload 逐字一致
     （同一把 CATALOG_LINE_MAX 尺）；full 档受 full_cap 约束（cmd_load 的
-    LOAD_MAX_CHARS 同款上限——手植超大 detail 不因换通道而绕过防线）。"""
+    LOAD_MAX_CHARS 同款上限——手植超大 detail 不因换通道而绕过防线）。
+
+    四档共用 paths.strip_ctrl 起手（M1-G3 评审必改）：披露载荷是注入 wire 面，
+    \x02/\x1b 这类不可见字符在 norm_text（非空白）与 sentence 切分下都活到
+    尾段——与 charter 面同一漏洞类，只在 charter 修过不算修。"""
     tier = tier if tier in TIERS else "catalog"
+    body = paths.strip_ctrl(body)
     text = paths.norm_text(body)
     if tier == "catalog":
         if len(text) > retrieve.CATALOG_LINE_MAX:
@@ -496,7 +501,8 @@ def _account(root, scope, query, session, budget_tokens, sel, dropped, over,
                        "omitted": dropped,
                        # 降级旗标透传：--query 走混合检索时，FTS 通道不可用/
                        # 大库零命中的 degraded/reason 原样出账——与 eco search
-                       # （LAST_SEARCH）同一条旗，宿主拿到空注入能分辨索引
+                       # 输出面同一条旗（cmd_search 同样直传 meta 透账，不读
+                       # 模块级 LAST_SEARCH），宿主拿到空注入能分辨索引
                        # 落后还是真空，不再静默 fail-open。
                        **({"degraded": True, "reason": meta.get("reason", "")}
                           if meta.get("degraded") else {}),

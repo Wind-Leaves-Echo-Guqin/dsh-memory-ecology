@@ -521,6 +521,11 @@ class Recipe:
             "ms": meta.get("ms", 0.0),
             "hits": len(hits),
             "declared_evals": self.evals,
+            # 通道失败账上解释面（评审必改闭环）：evals/ablation 归因走本账，
+            # 不透传则「异常 vs 没注册」在阶梯行混同（channels 在场性只分得开
+            # 「零命中 vs 缺席」）。条件键，仅通道失败时出现。
+            **({"channel_errors": meta["channel_errors"]}
+               if meta.get("channel_errors") else {}),
         }
         return hits, explain
 
