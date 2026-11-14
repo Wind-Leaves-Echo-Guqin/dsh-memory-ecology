@@ -1,0 +1,236 @@
+{
+  "schema_version": 1,
+  "suite": "all",
+  "dataset": "smoke-synth",
+  "dataset_version": "smoke-synth/1",
+  "dataset_sha256": "873f3016962087cae294301d0b53e9658660dd48210036a58018e33c7f1d19dc",
+  "commit": "0da869ec1c8446774d1e93e9d5cb3922b2dff1bc",
+  "hardware": "Windows-11 AMD64 cpu=32",
+  "mode": "fts",
+  "answering_model": "builtin-retrieval-baseline/1",
+  "created_utc": "2026-11-12T12:24:36Z",
+  "metrics": {
+    "cold_hit@1": 1.0,
+    "cold_hit@3": 1.0,
+    "warm_hit@1": 1.0,
+    "warm_hit@3": 1.0,
+    "cold_ms_median": 0.037,
+    "warm_ms_median": 0.033
+  },
+  "caliber_notes": "M0 合成替身口径：冻结合成数据集（dataset_placeholder=true）+ 脚本判定的检索基线（非 LLM，answering_model_placeholder=True）；词面检索 fts 档；tier=all（10 题）；消融阶梯与真模型接入待 M0 后续批次",
+  "prompt_version": "prompt/1",
+  "parser_version": "parser/1",
+  "dataset_placeholder": true,
+  "answering_model_placeholder": true,
+  "commit_dirty": true,
+  "platform": {
+    "system": "Windows",
+    "release": "11",
+    "version": "10.0.26100",
+    "machine": "AMD64",
+    "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+    "cpu_count": 32,
+    "python": "3.13.13"
+  },
+  "runs": {
+    "cold": {
+      "queries": 10,
+      "hit@1": 1.0,
+      "hit@3": 1.0,
+      "ms_median": 0.037
+    },
+    "warm": {
+      "queries": 10,
+      "hit@1": 1.0,
+      "hit@3": 1.0,
+      "ms_median": 0.033
+    }
+  },
+  "tasks": {
+    "cold": [
+      {
+        "task": "q-001",
+        "query": "zipapp 冷启动的发布产物是怎么构建的？",
+        "expect": "d-0101",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 1.147
+      },
+      {
+        "task": "q-002",
+        "query": "hit 账本的保留期和归档策略是什么？",
+        "expect": "d-0102",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.062
+      },
+      {
+        "task": "q-003",
+        "query": "会话进来后按什么规则路由到圈？",
+        "expect": "d-0103",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.045
+      },
+      {
+        "task": "q-004",
+        "query": "每日巩固的配额上限在哪里配置？",
+        "expect": "d-0104",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.031
+      },
+      {
+        "task": "q-005",
+        "query": "画像蒸馏怎么处理与旧画像的冲突？",
+        "expect": "d-0105",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.033
+      },
+      {
+        "task": "q-006",
+        "query": "复核不过的记忆会怎么降级？",
+        "expect": "d-0106",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.027
+      },
+      {
+        "task": "q-007",
+        "query": "候选去重用的指纹是怎么算的？",
+        "expect": "d-0107",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.036
+      },
+      {
+        "task": "q-008",
+        "query": "目录物化成什么文件给子进程读？",
+        "expect": "d-0108",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.043
+      },
+      {
+        "task": "q-009",
+        "query": "中文检索词是怎么切的？",
+        "expect": "d-0109",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.033
+      },
+      {
+        "task": "q-010",
+        "query": "投递的候选先放在哪里等整合？",
+        "expect": "d-0110",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.039
+      }
+    ],
+    "warm": [
+      {
+        "task": "q-001",
+        "query": "zipapp 冷启动的发布产物是怎么构建的？",
+        "expect": "d-0101",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.032
+      },
+      {
+        "task": "q-002",
+        "query": "hit 账本的保留期和归档策略是什么？",
+        "expect": "d-0102",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.045
+      },
+      {
+        "task": "q-003",
+        "query": "会话进来后按什么规则路由到圈？",
+        "expect": "d-0103",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.037
+      },
+      {
+        "task": "q-004",
+        "query": "每日巩固的配额上限在哪里配置？",
+        "expect": "d-0104",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.026
+      },
+      {
+        "task": "q-005",
+        "query": "画像蒸馏怎么处理与旧画像的冲突？",
+        "expect": "d-0105",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.029
+      },
+      {
+        "task": "q-006",
+        "query": "复核不过的记忆会怎么降级？",
+        "expect": "d-0106",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.024
+      },
+      {
+        "task": "q-007",
+        "query": "候选去重用的指纹是怎么算的？",
+        "expect": "d-0107",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.033
+      },
+      {
+        "task": "q-008",
+        "query": "目录物化成什么文件给子进程读？",
+        "expect": "d-0108",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.039
+      },
+      {
+        "task": "q-009",
+        "query": "中文检索词是怎么切的？",
+        "expect": "d-0109",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.03
+      },
+      {
+        "task": "q-010",
+        "query": "投递的候选先放在哪里等整合？",
+        "expect": "d-0110",
+        "hit1": true,
+        "hitk": true,
+        "rank": 1,
+        "ms": 0.033
+      }
+    ]
+  },
+  "sandbox_root": "<已剥离：run 临时目录本机路径不入库，形状 <tmp>/eco-eval-run-*/eco-eval-root-*>"
+}

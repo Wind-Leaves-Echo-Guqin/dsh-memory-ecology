@@ -264,6 +264,11 @@ def child_env(freeze_dir: Path) -> dict:
     env = os.environ.copy()
     env.pop("MEMORY_ECOLOGY_ROOT", None)     # 与 run_tests.child_env 同口径
     env.pop("MEMORY_ECOLOGY_CONFIG", None)
+    # v3.5.0 检索后端旗标同红线（评审必改：bench/eval/ablation 三个 runner 已钉，
+    # 本闸门运行器漏钉）——golden[6] gate all 逐字节重放不许吃宿主 export 的
+    # SIM/SEARCH_BACKEND，否则重放按宿主档位出字，契约假红/漂移。
+    env.pop("MEMORY_ECOLOGY_SIM_BACKEND", None)
+    env.pop("MEMORY_ECOLOGY_SEARCH_BACKEND", None)
     env["ECO_SA_FREEZE"] = "1"
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"

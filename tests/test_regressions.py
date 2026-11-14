@@ -23,6 +23,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -1393,6 +1394,82 @@ class TestAudit34CoreFixes(Base):
         self.assertTrue(out.get("ok"), out)
         self.assertFalse((self.root_path / "eco.db").exists(),
                          "只读根被建出 eco.db —— measure 绕过只读契约（S13）")
+
+
+class TestPruneInjectCommitIntegrity(unittest.TestCase):
+    """入库时序硬约束（评审必改，2026-11-14 S_eff=88 复发实锤）：v3.4.3 批次的
+    cli.py cmd_prune 调 ledger.prune_inject_event / config.INJECT_KEEP_DAYS
+    （gates._auto_prune 同款），而 HEAD(421d1a3) 的 ledger/config 该名 grep
+    计 0——若把 cli.py 与 ledger/config/gates 拆成两个 commit，中间态任意
+    checkout 上 `eco prune` 与 `gate all` 收尾即 AttributeError。两道钉：
+      · 配对入库：四文件必须同一批 tracked（staged 或 committed）——照
+        test_bench_guardrail.test_bench_module_level_deps_are_tracked 先例，
+        漏一个即在 git ls-files 上显形；
+      · 引用/定义同 commit 自洽：HEAD 侧 cli/gates 只要引用了
+        prune_inject_event，HEAD 的 ledger 必须有同名定义、config 必须有
+        INJECT_KEEP_DAYS。唯一合法例外 = **修复在途**（引用方已入库、修复
+        批次尚未 commit）：此时工作树必须补齐全部定义——修 HEAD 的那批闸门
+        前跑全量，死板要求 HEAD 自洽会让修复批自己过不了闸；除该例外，任何
+        「引用方已 commit、被依赖方无影」的拆提交形态即红。
+    git 不可用的环境（无 .git 的分发包）跳过，同先例。
+    """
+
+    PAIRED = ("src/memory_ecology/cli.py", "src/memory_ecology/ledger.py",
+              "src/memory_ecology/config.py", "src/memory_ecology/gates.py")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.have_git = shutil.which("git") is not None and (REPO / ".git").exists()
+
+    def _git(self, *args: str) -> str:
+        p = subprocess.run(["git", *args], cwd=str(REPO),
+                           capture_output=True, text=True, encoding="utf-8",
+                           errors="replace")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return p.stdout
+
+    def test_paired_files_tracked_together(self):
+        if not self.have_git:
+            self.skipTest("git 不可用（非 git 环境）——入库配对改由提交流程自查")
+        tracked = set(self._git("ls-files", "--", *self.PAIRED).split())
+        missing = [f for f in self.PAIRED if f not in tracked]
+        self.assertEqual(missing, [],
+                         "入库时序四文件未全部 tracked（staged 或 committed 都算，"
+                         "漏一即 HEAD 中间态 `eco prune` AttributeError）：%s"
+                         % missing)
+
+    def test_head_referencing_side_defines_dependency(self):
+        if not self.have_git:
+            self.skipTest("git 不可用（非 git 环境）——入库配对改由提交流程自查")
+        # 引用面（cli cmd_prune 人工口 + gates _auto_prune 自动口）；引用面
+        # 移形（重构改名）时本钉随之同步，勿单删。
+        refs = "".join(self._git("show", "HEAD:%s" % f)
+                       for f in (self.PAIRED[0], self.PAIRED[3]))
+        if "prune_inject_event" not in refs:
+            self.skipTest("HEAD 未引用 prune_inject_event（依赖已移形？本钉随"
+                          "引用面同步，勿单删）")
+        head_ledger = self._git("show", "HEAD:src/memory_ecology/ledger.py")
+        head_config = self._git("show", "HEAD:src/memory_ecology/config.py")
+        if ("def prune_inject_event" in head_ledger
+                and "INJECT_KEEP_DAYS" in head_config):
+            return   # HEAD 自洽（本批四文件同 commit 入库后的常态）
+        # HEAD 破中间态：唯一合法形态 = 修复在途——工作树补齐了全部定义
+        #（工作树定义在场 ⟹ 被依赖文件必与 HEAD 有 diff ⟹ 修复未丢）。
+        # 工作树也缺 = 引用方已入库、被依赖方无影的裸拆提交，红。
+        work_ledger = (REPO / "src" / "memory_ecology" / "ledger.py"
+                       ).read_text(encoding="utf-8")
+        self.assertIn("def prune_inject_event", work_ledger,
+                      "HEAD 的 cli/gates 引用 prune_inject_event 而 HEAD 的 "
+                      "ledger.py 无定义、工作树也未补——拆提交坏中间态"
+                      "（`eco prune` / gate all 收尾 AttributeError），四文件"
+                      "必须同一 commit 入库")
+        work_config = (REPO / "src" / "memory_ecology" / "config.py"
+                       ).read_text(encoding="utf-8")
+        self.assertIn("INJECT_KEEP_DAYS", work_config,
+                      "HEAD 引用方入库而 config.INJECT_KEEP_DAYS 缺席、工作树"
+                      "也未补——cli/gates 经 config.get(…, config."
+                      "INJECT_KEEP_DAYS) 取默认值即 AttributeError（四文件"
+                      "必须同一 commit 入库）")
 
 
 if __name__ == "__main__":

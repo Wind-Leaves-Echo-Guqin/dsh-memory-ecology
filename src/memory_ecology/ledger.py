@@ -621,8 +621,9 @@ def inject_summary(conn, limit_days: float = 14.0) -> dict:
       - `dead_rate`  = 注入过的 id 里，之后从未被 `hit` 或 `load` 命中的比例
       - `reload_rate`= 注入过的 id 里，之后**又被 load/search 拉回**的比例
     两个比例的**分母只统计最近 limit_days 天的注入**（ts 水位；与输出里
-    `window_days` 一致）——inject_event 只增不删，ids 全表逐行 split 会随
-    账本无界爬升（GUI 健康面板轮询的就是这条，v3.4.2 热点
+    `window_days` 一致）——归档窗口内 inject_event 只增不删，窗口外由
+    `prune_inject_event()`（同模块）删行；窗口内 ids 全表逐行 split 仍会随
+    账量爬升（GUI 健康面板轮询的就是这条，v3.4.2 热点
     health_double_read_detail）。limit_days 传 0/None 关水位（全量口径）。
     """
     out = {"sources": [], "total_events": 0, "dead_rate": None, "reload_rate": None,
@@ -745,5 +746,20 @@ def prune_circle_hit(conn, keep_days: int = 180) -> int:
     from datetime import datetime, timedelta
     watermark = (datetime.now() - timedelta(days=keep_days)).isoformat(timespec="seconds")
     cur = conn.execute("DELETE FROM circle_hit WHERE substr(ts,1,19) < ?", (watermark,))
+    conn.commit()
+    return int(cur.rowcount or 0)
+
+
+def prune_inject_event(conn, keep_days: int = 180) -> int:
+    """`inject_event` 注入账归档（同 hit/circle_hit 口径）。inject_event 只增
+    不删，而 inject_summary 的 ids 全表逐行 split 会随账本无界爬升（见本模块
+    inject_summary 注）；M1-G3 起 serve 常驻面又把写入频率从"每次 spawn 一行"
+    推高到"逐请求一行"——不归档就是下一个 circle_hit。sqlite3.Error 向上抛、
+    窗口走本地水位（口径见 prune_hit）。"""
+    if conn is None or keep_days <= 0:
+        return 0
+    from datetime import datetime, timedelta
+    watermark = (datetime.now() - timedelta(days=keep_days)).isoformat(timespec="seconds")
+    cur = conn.execute("DELETE FROM inject_event WHERE substr(ts,1,19) < ?", (watermark,))
     conn.commit()
     return int(cur.rowcount or 0)

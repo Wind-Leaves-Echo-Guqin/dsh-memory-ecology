@@ -299,8 +299,11 @@ L1 视图由核心计算：**提升 L2→L1** 与 **超限挤出 L1→L2**。
    接口（`similarity._embedding_ratio`），默认关闭，缺依赖自动回退 ngram。
 2. **目录排序只看命中次数与新旧**，不看语义相关性。新任务若与历史无关，应主动 `memory_search`。
 3. **本次会话新增的条目要到下次会话才进目录**（装配在 10ms 内完成，数据要等 reconcile + materialize）。
-4. **`hit` 表会增长**：有 `prune_hit()`（默认保留 180 天）+ `prune` 子命令；自动调度靠
-   `gate all` 收尾的 `_auto_prune()`（每天至多一次，水位文件 `.eco/prune.watermark`，
-   2026-11-12 收口）——两次归档之间仍会增长，人工 `prune` 随时可跑。
+4. **`hit` / `circle_hit` / `inject_event` 三本账会增长**：有 `prune_hit()` /
+   `prune_circle_hit()` / `prune_inject_event()`（默认各保留 180 天，窗口走 config
+   `*_KEEP_DAYS`）+ `prune` 子命令；自动调度靠 `gate all` 收尾的 `_auto_prune()`
+   （每天至多一次，水位文件 `.eco/prune.watermark`，2026-11-12 收口；inject_event
+   归档随 v3.4.3 并入同一调度，计数走 sys 账备注、不进 `auto_prune` 载荷）——
+   两次归档之间仍会增长，人工 `prune` 随时可跑。
 5. **`distill` 的 USER 替换只按相似度判定，"语义是否矛盾"仍靠人**（没有 LLM 终审）。
 6. **门④ 的"使用"信号来自 `hit` 表**，只覆盖通过插件的检索/加载；其它宿主的读取不记账。

@@ -72,6 +72,7 @@ INJECT_MAX_MESSAGES = 3         # → plugin + gui.cost_panel()
 INJECT_MAX_CHARS = 1200         # → plugin + gui.cost_panel()
 # 账本
 HIT_KEEP_DAYS = 180             # → ledger.prune_hit()
+INJECT_KEEP_DAYS = 180          # → ledger.prune_inject_event()（inject_event 归档窗口，同 hit 口径）
 BACKUP_KEEP = 8                 # → paths.backup_before_write() / cli.cmd_prune()
 GATE_STALE_DAYS_DEFAULT = 3.0   # → config.effective_gate_stale_days()（非选项键，只作默认值）
 # 包（3.3.0 起用）

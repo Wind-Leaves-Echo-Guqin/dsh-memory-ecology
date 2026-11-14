@@ -9,10 +9,79 @@
 
 > 本节登记工作区已落库、随下一版发布的**输出语义变化**——受影响调用方逐条对号。
 
-- **`gate all` 新增自动 prune 调度**（src/memory_ecology/gates.py `_auto_prune`）：
+- **`eval.py --suite` 新增外部套件分发**（tools/eval.py `_external_suites` /
+  `_run_external`，M1-G4-2 授权改动；evals/__init__.py 未动）：`--suite`
+  的名字全部命中**显式分发面** `_EXTERNAL_SUITE_MODULES` 时逐套件独立临时
+  沙盒跑分——4 对映射：`longmemeval-s`→evals.longmemeval（唯一不等名映射，
+  模块名不带档位后缀）/ `longmemeval-v2`→evals.longmemeval_v2 /
+  `halumem`→evals.halumem / `ablation`→evals.ablation（实现在 evals/ 各模块，
+  共享判定器 evals/harness_judge.py；数据缺位 fail-closed，pinned sha 不符
+  不出数）。**受影响：`--suite` 传未知名**——不命中显式分发面（含别名拼写
+  `halumem_s`、裸模块名 `longmemeval`、混内置套件 / all）一律回主管线
+  exit 2，不猜、不静默跳过（评审必改：初版按连字符→下划线 import 成功即
+  准入 + `removesuffix("_s")` 别名回退，未注册名照跑、回执 suite 标签与
+  输入不一致——已收紧）。**受影响：已注册名模块坏**（import 失败 / 无
+  `run()`）——不再谎报「未注册套件」exit 2，改为 RuntimeError 带真因 →
+  ❌ exit 1。smoke / all 主管线零改动；`--limit` 为新增旗标，仅外部套件
+  分发生效。**受影响：外部分发下 `--out` 语义**——收**回执目录**（套件
+  自装配 receipts-<套件>-*.json 文件名），与主管线（回执文件路径）相反；
+  传文件路径 / `.json` 后缀在进沙盒跑题前 fail-fast exit 2 带指引（不再
+  是 WinError 183 被泛 except 包成「套件失败」exit 1 的误导报因）。
+- **`eval.py` / `evals/ablation.py` 启动红线加摘 `MEMORY_ECOLOGY_SEARCH_BACKEND`**
+  （同 bench.py 批次；评审必改）：宿主设 scan 时旧版 eval 回执硬钉
+  `mode="fts"` 却真跑 scan 降级档、ablation 阶梯整条滑进 scan（归因表全错
+  还不出错）。**受影响：依赖宿主 `MEMORY_ECOLOGY_SEARCH_BACKEND` 指挥评测
+  进程的调用方**——旗标现在启动即摘，评测/消融档位只由代码内参数面决定。
+- **`harness_judge` abstention 判据变更 judge/1 → judge/2**（evals/
+  harness_judge.py `abstained`，三套件回执输出语义变化）：judge/1 的
+  「top-1 名次深于阈值」判据在单通道 RRF 下数学不可实现（top-1 融合分恒
+  1/(RRF_K+1)×significance ≥ 1/61≈0.0164，任何钉死阈值够不着，三套件实测
+  abstention_accuracy 全 0.0 的死占位）；judge/2 如实降格为**空结果代理**
+  （检索零命中判 abstain）。**受影响：消费三套件（longmemeval-s /
+  longmemeval-v2 / halumem）回执 `abstention_accuracy` 与 `judge_version`
+  字段的调用方**——口径按 `judge_version` 区分，judge/1 旧值与 judge/2 新值
+  不可纵向比；历史回执的 judge/1 口径不变。
+- **`tools/bench.py --variance` 方差协议修复：缓存型靶逐轮真测**（M0-G3 评审
+  必改）：`--variance N>1` 下第 2..N 轮此前直接复用第 1 轮的进程内缓存读数
+  （vec 回填墙钟 `_VEC_BUILD`、warm p50 `_WARM_P50`），输出 `rounds=N`、
+  `range` 恒 0.0——把「只测一轮」谎报成「N 轮完美复现」。现在**被计量量**逐轮
+  绕缓存重测（vec 回填每轮统一走 `similarity.vec_rebuild` 删表重放，空库首嵌
+  同量纲；warm p50 逐轮重测覆写缓存；沙盒/语料**建库成本**仍建一次复用，
+  其量纲不在计时区）。**受影响：`--variance N>1` 消费方**——warm/斜率/vec 行
+  的 min/max/range 从恒等值变为真实全距；**受影响：比对 bench 行注的调用方**
+  ——`vec_backfill_rate` 与 `scale_curve@1M` 两行 note 文本随口径注更新
+  （基线 note 已同步重归档，护栏测试逐字对表仍绿）。
+- **`scale_curve@1M` 斜率行护栏改专口**（同批评审必改）：该行 ms 列是 4 个亚
+  毫秒 warm p50 的 log-log 拟合斜率，单点 ±0.02ms 抖动即摆动斜率 ±0.07——
+  普通 2×（旧上限 0.064）下三次独立测量 0.043/0.087/0.095 可红可绿。改走
+  固定判据 <1 + 专口倍数 4×（基线按 `--variance 5` 中位 0.031 重归档，判据
+  常量与基线 `guardrail.slope_row` 互钉，实现仍单源在
+  tests/test_bench_guardrail.py `violations()`）；斜率可合法为负（修后单跑
+  实测 -0.086——p50 全在抖动带内时拟合斜率过 0，平/降仍满足 <1 亚线性判据），
+  与 bench 失败标记 -1.0 的相撞以 `==-1.0` 单判失败，其余负值照常绿；p50 原值由
+  `fts_query@*_warm` 四行普通 2× 逐行覆盖不变。**受影响：无**（唯一判据
+  实现一处内部分流，普通行 2× 判据逐字不变）。
+- **闸门运行器 env 红线补齐 + 回写账面入库收口**（同批评审必改）：
+  run_tests.py 与 tests/test_sa_contract.py 的 child_env 补摘
+  `MEMORY_ECOLOGY_SIM_BACKEND` / `MEMORY_ECOLOGY_SEARCH_BACKEND`（与
+  bench/eval/ablation 同一红线——宿主 export 检索后端旗标此前会流入 sa
+  golden 逐字节重放）；evals/receipts/ 的 `writeback_queue.jsonl`（回写触发
+  留痕）与样张 `sample-smoke-synth-tier-all.json`（sandbox_root 已剥离占位串，
+  TestCommittedSamples 守门）随本批 commit 入库，兑现 .gitignore 自订规则
+  （「追加的条目须随收口 commit 入库」）。
+ - **`gate all` 新增自动 prune 调度**（src/memory_ecology/gates.py `_auto_prune`）：
   四门顺跑收尾**每天至多一次**归档 `hit` / `circle_hit` 账本与备份（水位文件
   `.eco/prune.watermark`，ARCHITECTURE §12 已知边界 4 收口）。**受影响：`gate all`
   输出新增 `auto_prune` 字段**（dry-run 为 null；其余调用方未知字段自动忽略）。
+- **归档范围扩到 `inject_event` 账**（ledger.py `prune_inject_event` +
+  config.py `INJECT_KEEP_DAYS`；cli.py `cmd_prune` 人工口、gates.py `_auto_prune`
+  自动口同批并入，同 hit/circle_hit 口径默认保留 180 天）。**受影响：`eco prune`
+  载荷**——新增 `inject_event_rows_deleted` 字段；**sys 账 prune 事件 note**——
+  人工口（`deleted=… circle_hit=… inject_event=… moved_backups=…`）与自动口
+  （`hit=… circle_hit=… inject_event=… moved_backups=…`）都新增 `inject_event`
+  段；`gate all` 的 `auto_prune` 载荷**不带**该计数（sa 契约 golden 逐字节钉死，
+  不动）。受影响调用方：消费 prune 载荷 / 账 event note 的解析方按新字段对号
+  （对未知段自动忽略则零影响）。
 - **门① 归档段不再读 limit 截断后的文件**（src/memory_ecology/gates.py 归档段 +
   store.py `iter_candidates(text_cache=)` / `unconsumed_counts()`）：在读文件只读
   一遍。**受影响：积压超过门① limit（500 行）时的 `consumed_files` 数字**——
@@ -90,6 +159,13 @@
   查不到圈、条目过滤不到）。**受影响：传非归一 `--scope` 的调用方**——行为
   从「两处不一致」变为「与条目落库口径一致」；归一 scope 与不带 `--scope`
   的输出不变。
+- **消融阶梯 runner 交付**（evals/ablation.py，蓝图 ① 钉 3）：FTS→+vec→+graph→full
+  四档逐档实测 + delta 表入 receipts（`ablation_ladder` 扩展字段；相邻档恰差
+  一个能力，缺席档 delta=null 不编 0）；嵌入锚点为占位合成替身，receipts 如实
+  带 placeholder 标。`python tools/eval.py --suite ablation` 经外部套件动态分发
+  （上条 `_external_suites`）调 `evals.ablation.run(root=…, out_dir=…, limit=)`
+  出数（exit 0 实跑过闸，receipts 落 evals/receipts/）；`python evals/ablation.py`
+  直跑同一实现。**受影响：无**（纯新增文件，不改任何既有输出语义）。
 
 ## v3.4.2（2026-11-12）—— 运行时性能收口：12 热点基线→复测 + `tools/bench.py` 交付
 

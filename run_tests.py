@@ -13,11 +13,22 @@
   9. mutation     tests/test_mutation.py      变异测试（证明前几套真的能抓 bug）——默认跑，`--no-mutation` 跳过
   10. eval-receipts tests/test_eval_receipts.py  评测回执契约：必填/锚点/星号 + 判不可得回写队列（㊴/㉓）
   11. eval-registry tests/test_eval_registry.py  评测注册表契约：registry.json 与 schema/常量互证
+  11b. eval-harness tests/test_eval_harness.py   eval harness 契约：判定原语/种子幂等/分发拒绝矩阵/env 红线（M0-G1）
   12. eval-freeze    tests/test_freeze_manifest.py    冻结协议契约：装配/幂等/漂移判据（M0-G2-3）
   13. eval-batch2    evals/datasets/fetch_batch2.py --check  二批 pinned sha256 + 回写队列断言（M0-G2-2）
   14. eval-batch1    evals/datasets/fetch_longmemeval.py / fetch_halumem.py --check
                                                   一批 pinned sha256 + 审计表↔PINNED 逐行断言（M0-G2-1）
   15. bench-guardrail tests/test_bench_guardrail.py  bench 护栏 2×：基线钉死/超限必红/新 target 必补基线行（M0-G3-2）
+  16. r4-ledger    tests/test_r4_ledger.py     R4 五账一形：五账查询走单一事件表 + sa 门语义钉子（M1-G1）
+  17. r4-migrate   tests/test_r4_migrate.py    R4 迁移：守恒断言/chain 重建/未知 legacy 动作 fail-closed（M2a）
+  18. r4-runner    tests/test_r4_runner.py     R4 门运行器契约（M1-G1）
+  19. fts-index    tests/test_fts_index.py     FTS5 词面索引：重建逐位一致/行形对齐/fail-open 分界（M1-G2）
+  20. multilingual tests/test_multilingual.py  多语言分词：span 往返/terms 互证/词桥（M1-G2）
+  21. vec-tier     tests/test_vec_tier.py      向量分层：eco[vec] 门/回填幂等/KNN=暴力/重放（M1-G2-4）
+  22. write-pipeline tests/test_write_pipeline.py  写入管线：崩溃注入零丢失/重放幂等/durable 分列（M1-G2-5）
+  23. serve        tests/test_serve.py         eco serve 常驻薄壳：壳开销/协议 e2e/仅绑回环（M1-G3-1）
+  24. inject-tiers tests/test_inject_tiers.py  注入两通道：V4 前缀封存/预算路由/四档披露（M1-G3-2）
+  25. recipe       tests/test_recipe.py        检索配方：解析矩阵/参数面还原/解释账（M1-G3-3）
 
 用法：
     python run_tests.py                    # 全量
@@ -54,13 +65,20 @@ def _bootstrap() -> None:
 
 
 def child_env() -> dict:
-    """子进程环境：UTF-8 + **摘掉宿主 MEMORY_ECOLOGY_ROOT**。
+    """子进程环境：UTF-8 + **摘掉宿主 MEMORY_ECOLOGY_* 指针**。
 
     测试全部自带沙盒；宿主的全局根反而可能把子进程指到真实生态根（那是最坏的一种
     "测试通过但写坏了生产数据"）。2026-10-26 起强制摘除。
+    v3.5.0 起同摘检索后端旗标（同 tools/bench.py:135 的 _ENV_ROOT_KEYS 名单）：
+    宿主 export SIM/SEARCH_BACKEND 会流入全部子进程——read_latency 系靶静默测成
+    降级档、sa golden 逐字节重放按宿主档位出字，契约假红/漂移（评审必改：三个
+    runner 已钉、两个闸门运行器漏钉，同一红线必须同步）。
     """
     env = os.environ.copy()
     env.pop("MEMORY_ECOLOGY_ROOT", None)
+    env.pop("MEMORY_ECOLOGY_CONFIG", None)
+    env.pop("MEMORY_ECOLOGY_SIM_BACKEND", None)
+    env.pop("MEMORY_ECOLOGY_SEARCH_BACKEND", None)
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONPATH"] = str(REPO / "src")
@@ -79,6 +97,26 @@ GROUPS = [
     # False）——「逐字节向后兼容」的受控执行点，任何实现改动后都要过这一关。
     ("sa-contract", [PY, str(REPO / "tests" / "test_sa_contract.py")], REPO, 300),
     ("regress", [PY, str(REPO / "tests" / "test_regressions.py")], REPO, 300),
+    # R4 五账一形契约（M1-G1）：sa 门语义钉子/chain 重建/迁移 fail-closed 只有
+    # 这三套能拦——不注册进来，python run_tests.py 拦不住统一账表漂移（与
+    # eval-*/bench-guardrail 条目同款理由：契约测试必须入组，全量门才拦得住）。
+    ("r4-ledger", [PY, str(REPO / "tests" / "test_r4_ledger.py")], REPO, 300),
+    ("r4-migrate", [PY, str(REPO / "tests" / "test_r4_migrate.py")], REPO, 300),
+    ("r4-runner", [PY, str(REPO / "tests" / "test_r4_runner.py")], REPO, 300),
+    # M1-G2 混合检索核与写入管线契约：崩溃注入零丢失/重放幂等/重建逐位一致/分词
+    # 互证只有这四套能拦——不注册进来，python run_tests.py 拦不住（与上方 r4-*
+    # 条目同款理由：契约测试必须入组，全量门才拦得住）。
+    ("fts-index", [PY, str(REPO / "tests" / "test_fts_index.py")], REPO, 300),
+    ("multilingual", [PY, str(REPO / "tests" / "test_multilingual.py")], REPO, 300),
+    ("vec-tier", [PY, str(REPO / "tests" / "test_vec_tier.py")], REPO, 300),
+    ("write-pipeline", [PY, str(REPO / "tests" / "test_write_pipeline.py")], REPO, 600),
+    # M1-G3 常驻 serve / 注入通道 / 检索配方契约：壳开销 <1ms、协议错误分层、
+    # 仅绑 127.0.0.1、V4 前缀 hash 封存、预算路由器、四档披露、配方解析矩阵
+    # 与参数面还原只有这三套能拦——不注册进来，python run_tests.py 拦不住
+    # （与上方 r4-*/fts-* 条目同款理由：契约测试必须入组，全量门才拦得住）。
+    ("serve", [PY, str(REPO / "tests" / "test_serve.py")], REPO, 300),
+    ("inject-tiers", [PY, str(REPO / "tests" / "test_inject_tiers.py")], REPO, 300),
+    ("recipe", [PY, str(REPO / "tests" / "test_recipe.py")], REPO, 300),
     ("equiv", [PY, str(REPO / "tests" / "test_scanner_equivalence.py")], REPO, 300),
     ("concurrency", [PY, str(REPO / "tests" / "test_concurrency.py")], REPO, 300),
     ("stability", [PY, str(REPO / "tests" / "test_stability.py")], REPO, 900),
@@ -87,6 +125,11 @@ GROUPS = [
     # 全量门跑——不注册进来，python run_tests.py 就拦不住契约漂移。
     ("eval-receipts", [PY, str(REPO / "tests" / "test_eval_receipts.py")], REPO, 300),
     ("eval-registry", [PY, str(REPO / "tests" / "test_eval_registry.py")], REPO, 300),
+    # eval harness 判定/分发契约（M0-G1 评审必改补钉）：判定原语（covered/
+    # hit_in_top/abstained）、种子幂等、外部分发拒绝矩阵、SEARCH_BACKEND env
+    # 红线——评测核此前零测试面，JUDGE_VERSION 口径漂移只有这套拦（与上方
+    # eval-* 条目同款理由：契约测试必须入组，全量门才拦得住）。
+    ("eval-harness", [PY, str(REPO / "tests" / "test_eval_harness.py")], REPO, 300),
     # 冻结协议契约（M0-G2-3）：manifest 装配/幂等/漂移判据只有这套能拦。
     ("eval-freeze", [PY, str(REPO / "tests" / "test_freeze_manifest.py")], REPO, 300),
     # 二批 pinned + 回写队列断言（M0-G2-2）：--check 离线，UNAVAILABLE ↔
@@ -104,6 +147,14 @@ GROUPS = [
      REPO, 120),
     ("eval-batch1-halumem",
      [PY, str(REPO / "evals" / "datasets" / "fetch_halumem.py"), "--check"],
+     REPO, 120),
+    # 一批 V2 pinned（2026-11-14 回写）：--check 离线，3/3 sha256 + §2↔PINS/
+    # PIN_SIZES 双向断言——不注册进来，单方改 audit_batch1.md §2 或本侧抄本，
+    # 全量门仍全绿（同 eval-batch1 注册时自己写的理由，评审必改）。脚本路径形
+    # 可过 runner 的 cmd[1] 文件预检（-m 形会被 S18-b 判「文件不存在」红掉）；
+    # 脚本直跑能活靠 longmemeval_v2.py 自己把 REPO 补进了 sys.path。exit 2=
+    # 数据未下载同样拦（门要的是「语料在位且账平」，与 eval-batch1 两行同款）。
+    ("eval-batch1-v2", [PY, str(REPO / "evals" / "longmemeval_v2.py"), "--check"],
      REPO, 120),
     # bench 护栏 2×（M0-G3-2）：基线/护栏判据漂移只有这套能拦——ms<0 失败行、
     # 超 2× 基线+slack、实测行在基线无对应行（新 target 未同步扩基线）都必红；

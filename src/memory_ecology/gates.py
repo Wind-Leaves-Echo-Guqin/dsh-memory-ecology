@@ -1290,7 +1290,8 @@ def review(root, dry_run: bool = False) -> dict:
 # ── 一次跑全部门（runMaintenance 的落点）────────────────────────────
 
 def _auto_prune(root) -> dict:
-    """hit/circle_hit 账本与备份的**自动归档调度**（ARCHITECTURE §12 已知边界 4 收口）。
+    """hit/circle_hit/inject_event 账本与备份的**自动归档调度**（ARCHITECTURE
+    §12 已知边界 4 收口）。
 
     零 cron 的口径：四门顺跑（插件 turn-stopping 维护链）本来就周期性发生，
     在它收尾**每天至多一次**顺手归档——水位文件 `.eco/prune.watermark` 记上次
@@ -1312,13 +1313,20 @@ def _auto_prune(root) -> dict:
             info["circle_hit_rows_deleted"] = ledger.prune_circle_hit(
                 conn, keep_days=int(config.get(root.path, "CIRCLE_HIT_KEEP_DAYS",
                                                config.CIRCLE_HIT_KEEP_DAYS)))
+            # inject_event 归档照跑（评审 R2），但 **计数不进 auto_prune 载荷**：
+            # sa 契约把 gate all 的 stdout 逐字节钉死（tests/test_sa_contract.py
+            # golden[6]，加键即红——实测）。行数走 prune 的 sys 账备注出账；
+            # 人工 `eco prune` 的载荷不受 golden 约束，带全量计数。
+            n_inject = ledger.prune_inject_event(
+                conn, keep_days=int(config.get(root.path, "INJECT_KEEP_DAYS",
+                                               config.INJECT_KEEP_DAYS)))
             info["backups_archived"] = sum(
                 len(paths.prune_backups(t, config.BACKUP_KEEP))
                 for t in (root.memory_md, root.user_md))
             ledger.event(conn, "prune", "auto",
-                         "hit=%d circle_hit=%d moved_backups=%d"
+                         "hit=%d circle_hit=%d inject_event=%d moved_backups=%d"
                          % (info["hit_rows_deleted"], info["circle_hit_rows_deleted"],
-                            info["backups_archived"]))
+                            n_inject, info["backups_archived"]))
             conn.commit()
         finally:
             conn.close()

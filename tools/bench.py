@@ -7,14 +7,17 @@
 
 红线（不碰生产数据——机制保证，不靠自觉）：
   1. 进程启动即摘掉 MEMORY_ECOLOGY_ROOT / MEMORY_ECOLOGY_CONFIG /
-     MEMORY_ECOLOGY_SIM_BACKEND（同 run_tests.py ``child_env`` 的做法）；
+     MEMORY_ECOLOGY_SIM_BACKEND / MEMORY_ECOLOGY_SEARCH_BACKEND
+     （同 run_tests.py ``child_env`` 的做法；第 4 个是 v3.5.0 检索后端旗标，
+     宿主若设 scan 会让 read_latency 系 target 静默测成降级档）；
   2. DSH_HOME 指进临时目录——即使哪里误调了无参 ``resolve_root()``，
      也读不到 ~/.dsh/memory-eco-root；
   3. 所有 cli_main / 子进程一律显式 ``--root`` 指向沙盒；
   4. 全部沙盒建在 RUN_BASE 临时目录下，正常退出与 atexit 双保险 rmtree。
 
 用法：
-    python tools/bench.py                          # 全量（约 2 分钟），表格
+    python tools/bench.py                          # 全量（旧 12 项约 2 分钟
+                                                    # + M1-G4-3 规模块约 6-8 分钟），表格
     python tools/bench.py --json                   # 机器可读：[{"target","ms","note"}]
     python tools/bench.py --only gate3,hit_stats   # 只跑名字含这些子串的 target
     python tools/bench.py --keep                   # 调试：保留沙盒并打印路径
@@ -27,6 +30,9 @@
   · 规模锚点（生产自述，非猜测）：detail≈229-274 条、正文 ≤800 字符
     （CHANGELOG「生产 detail 229 篇」/ store.BODY_MAX）；声明圈典型 8 个；
     门① 候选上限 500、典型 100；hit 180 天保留且无自动 prune → 5k/50k/200k 三档。
+    M1-G4-3 规模块锚点（上限表参照系，见各 target note）：FTS 摄取 279k 条
+    （ai-memory 实测 278,946 items 取整档）、延迟矩阵 5k/50k/500k/1M 四档、
+    向量档 50k 条分区（registry ②㉒㉓ 口径）。
   · 每个 target 先预热再计时：Windows Defender 对新建文件首读有 ~5ms/文件的
     冷扫描噪声（实测把 300 文件的第一跑抬高约 20 倍）——不预热会把环境噪声
     误判成热点。秒级大项的预热 = 一条 `stats` 只读命令把全部 detail/pending
@@ -41,7 +47,10 @@
   · ``--variance N``（默认 1=既有单轮口径逐字不变）：N>1 时每 target 完整跑
     N 轮（建议 ≥5，统计核见 tools/variance.py），ms = N 轮中位并附全距
     （max-min）——单轮中位仍受「这一轮赶上了什么毛刺」支配，多轮全距把
-    离散度摆到台面上。总耗时按轮数等比放大（180s 预算指单轮）。
+    离散度摆到台面上。总耗时按轮数等比放大（180s 预算指单轮）。进程内缓存
+    型靶（vec 回填/warm p50，见 _FRESH_ROUND 注）逐轮绕过缓存重测——否则
+    第 2..N 轮复用第 1 轮读数，输出 range=0.0，把「只测一轮」谎报成
+    「N 轮完美复现」（评审必改实锤）。
 """
 from __future__ import annotations
 
@@ -51,6 +60,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import math
 import os
 import platform
 import random
@@ -98,6 +108,24 @@ N_PENDING_FILES = 200    # 门① 归档段 pending 文件数
 N_PENDING_LINES = 10     # 每 pending 文件候选行数
 SEED = 20261110          # 固定随机种子（可重复）
 
+# ── M1-G4-3 规模块锚点（registry ②㉒㉓ 命令钉的 target 名单，见各 note）──
+
+FTS_INGEST_N = 279_000   # fts_ingest@279k：ai-memory 实测 278,946 items 取整档
+WP_ROWS = 5_000          # write_pipeline_endtoend_{durable,buffered}@5k 行数
+WP_TEXT_CHARS = 160      # 候选正文字符（deposit 按 BODY_MAX=800 截断的上限档内）
+WP_ITERS = 3             # 写入管线的计时批次数（durable 单批 ~3-4s，守总预算）
+SCALE_TIERS = (5_000, 50_000, 500_000, 1_000_000)   # 延迟矩阵四档（registry ㉒）
+SCALE_TIER_NAMES = {5_000: "5k", 50_000: "50k", 500_000: "500k", 1_000_000: "1M"}
+SCALE_TAG_HITS = 40      # 每主题标签的命中条数（有界——事实型查询选择性，见
+                         # _scale_body 的口径注）
+SCALE_BODY_CHARS = 160   # 规模块语料正文字符（800 字符生产档在 1M 行 = 800MB 内存
+                         # 与 ~6 分钟建库，矩阵档取 160——口径注在各 note）
+SCALE_WARM_ROUNDS = 20   # 延迟矩阵 warm 计时轮数（×6 查询 = 120 样本取 p50）
+VEC_ITEMS = 50_000       # 向量档条数（registry ②「50k 分区档」）
+VEC_DIM = 384            # 伪嵌入维度（对齐 384 维小模型的生产形态）
+VEC_K = 10               # KNN 取近邻数
+VEC_QUERY_ROUNDS = 15    # vec_query warm 计时查询数
+
 ITERS_SLOW = 3           # 秒级 target 的计时迭代数（gate3 旗舰热点）
 ITERS_G1SIM = 2          # 门① 相似度全对扫（单轮 ~20-25s，3 分钟总预算下取 2 轮中位）
 ITERS_FAST = 5           # 毫秒级 target 的计时迭代数
@@ -105,7 +133,8 @@ ITERS_TIER = 3           # hit 大档（50k/200k）的计时迭代数（单查�
 ITERS_MICRO = 3          # 微基准批次数（批内再循环 N 次折算单次）
 
 _ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
-                  "MEMORY_ECOLOGY_SIM_BACKEND")
+                  "MEMORY_ECOLOGY_SIM_BACKEND",
+                  "MEMORY_ECOLOGY_SEARCH_BACKEND")   # v3.5.0 检索后端旗标
 
 RUN_BASE: Path | None = None
 _READ_SB: "Sandbox | None" = None
@@ -751,6 +780,450 @@ def bench_ledger_log() -> list[dict]:
         conn.close()
 
 
+# ── 规模块：FTS 摄取 / 向量档 / 写入管线 / 延迟矩阵 / 规模斜率（M1-G4-3）──
+#
+# registry ②㉑㉒㉓ 四行 A 级数字的生产路径（evals/registry.json dims.command 钉死
+# --only 名单）。与旧 12 项热点靶的分工：旧靶测「单点函数的每操作成本」，本块测
+# 「上限表口径的端到端量纲」——靶粒度从函数升到管线，规模从数百条升到 1M。
+
+# 主题标签字母表（有界命中的关键，先读这个）：
+#   语料每条挂一个 2 字中文标签，每 ~SCALE_TAG_HITS 条共享一个标签 → 任一标签查询
+#   的命中数**不随语料规模增长**（事实型查询的选择性守恒——语料多样性增长而非重复
+#   增长，与上限表参照系 ai-memory 12ms / beads 12.5ms@10k 的口径同源）。
+#   字符取 U+4E00.. 的已赋值区段且整体落在 retrieve.terms 的 [\u4e00-\u9fff] 词法
+#   区间内——实测越界（>U+9FFF）会让查询分词产出空 → MATCH 空集 → 静默零命中
+#   （fts_index.search 对 sqlite3.Error 静默返 []，假绿不自知），每次建库都有
+#   命中数自证（见 _scale_sandbox）兜底。
+_SCALE_TAG_BASE = 0x4E00
+_SCALE_TAG_SPAN = 500    # 第二字符偏移上限（首字符 × 500 = 25k 个标签 ≥ 1M/40）
+
+
+def _scale_tag(k: int) -> str:
+    """标签序号 → 2 字中文标签（确定性；k 需 < _SCALE_TAG_SPAN²）。"""
+    return (chr(_SCALE_TAG_BASE + k // _SCALE_TAG_SPAN)
+            + chr(_SCALE_TAG_BASE + k % _SCALE_TAG_SPAN))
+
+
+def _scale_body(i: int, chars: int = SCALE_BODY_CHARS) -> str:
+    """规模矩阵语料正文：标签（每 40 条共享一个，见 _SCALE_TAG_BASE）+
+    _POOL 背景词。标签独占行首、以「、」隔断——中文 run 恰 2 字，
+    retrieve.terms 产出单 token（不与背景词的 2-gram 相撞）。"""
+    rng = random.Random(SEED + 1 + i)
+    words = rng.sample(_POOL, 12)
+    parts = ["%s、%s：%s。" % (_scale_tag(i // SCALE_TAG_HITS), words[0],
+                              "、".join(rng.choice(words) for _ in range(14)))]
+    n = len(parts[0])
+    while n < chars:
+        line = "%s：%s。" % (words[0], "、".join(rng.choice(words) for _ in range(16)))
+        parts.append(line)
+        n += len(line)
+    return "".join(parts)[:chars]
+
+
+def _scale_queries(n: int) -> list[str]:
+    """规模 n 上的固定查询集：6 个标签，均布在标签空间（每查询命中 ~40 条）。"""
+    ntags = n // SCALE_TAG_HITS
+    return [_scale_tag(round((ntags - 1) * j / 5)) for j in range(6)]
+
+
+def _scale_items(n: int) -> list[dict]:
+    """规模矩阵的轻量条目列表（load_detail 行形的合成交替形：fm.id/scope/body
+    齐备——hybrid 融合的 by_id 映射与 vec_backfill 的分区键都从这些键取）。"""
+    out = []
+    for i in range(n):
+        out.append({
+            "fm": {"id": "d-%07d" % i, "fate": "retained",
+                   "created": "2026-%02d-%02dT00:00:00" % (i % 12 + 1, i % 28 + 1)},
+            "body": _scale_body(i),
+            "type": "semantic",
+            "scope": "c%d" % (i % 8),   # 8 圈均布（对齐 N_CIRCLES；vec 圈分区键）
+            "name": "d-%07d" % i,
+        })
+    return out
+
+
+_SCALE_SBS: dict = {}     # n → Sandbox（进程内建一次；FTS 库随 RUN_BASE 清理）
+_SCALE_ITEMS: dict = {}   # n → items 列表（50k 档 ~70MB 内存，仅该档缓存）
+_VEC_BUILD: dict | None = None   # 50k 档向量档的回填计时与统计（建一次）
+_FRESH_ROUND = False      # --variance N>1 置位（main 装配处）：**被计量的量**缓存
+                          # （_VEC_BUILD 回填墙钟、_WARM_P50 warm p50）逐轮绕过——
+                          # 沙盒/语料等**建库成本**缓存（_SCALE_SBS/_SCALE_ITEMS）
+                          # 不受影响，其量纲不在任何靶的计时区内（评审必改：
+                          # 缓存复用令第 2..N 轮 range 恒 0，--variance 谎报）
+
+
+def _scale_sandbox(n: int) -> Sandbox:
+    """规模 n 的 FTS 语料沙盒（建一次）：词面经 fts_index._row 单源投影直灌
+    （跳过 rebuild 的全量 list 形——1M 行的条目列表内存不可行；_row 保证行形
+    与生产重建逐键一致）。查询侧走真 retrieve.terms，量纲 = 索引查询，非摄取
+    （摄取口径见 bench_fts_ingest）。"""
+    if n in _SCALE_SBS:
+        return _SCALE_SBS[n]
+    sb = Sandbox("scale-%d" % n, init=False)
+    from memory_ecology import fts_index
+    conn = paths.connect(sb.db)
+    try:
+        fts_index.ensure(conn)
+        print("  · scale@%s 建库中（词面直灌 %d 行）…" % (SCALE_TIER_NAMES[n], n),
+              file=sys.stderr, flush=True)
+        t0 = time.perf_counter()
+        conn.executemany(
+            "INSERT INTO %s(body, id, kind, scope, line, chars) VALUES (?,?,?,?,?,?)"
+            % fts_index.FTS_TABLE,
+            (fts_index._row({"id": "d-%07d" % i, "body": _scale_body(i),
+                             "kind": "semantic", "scope": "c%d" % (i % 8)})
+             for i in range(n)))
+        conn.commit()
+        # 命中数自证：标签查询零命中 = 语料/词法错位（假绿不自知的洞，见
+        # _SCALE_TAG_BASE 注）——宁停不凑。
+        for q in _scale_queries(n):
+            if not fts_index.search(conn, q, limit=32):
+                raise RuntimeError("规模 %d 语料自证失败：标签查询 %r 零命中"
+                                   "（词法/语料错位）" % (n, q))
+        print("  · scale@%s 建库 %.1fs" % (SCALE_TIER_NAMES[n],
+                                           time.perf_counter() - t0),
+              file=sys.stderr, flush=True)
+    finally:
+        conn.close()
+    _SCALE_SBS[n] = sb
+    return sb
+
+
+def _scale_items_cached(n: int) -> list[dict]:
+    if n not in _SCALE_ITEMS:
+        _SCALE_ITEMS[n] = _scale_items(n)
+    return _SCALE_ITEMS[n]
+
+
+def _vec_ready(fresh: bool = False) -> tuple:
+    """50k 档向量档建一次：similarity.vec_backfill 全量首嵌（计时）。
+    返回 (整批墙钟 ms, 回填统计 dict)。embed = 确定性伪嵌入查表（zlib.crc32
+    种子 + array('f') 预生成，计时区外完成）——嵌入回调成本不在口径内
+    （蓝图 ②「嵌入不在热路径」，本靶量纲 = 账本/vec0 写入管线吞吐）。
+    fresh=True（--variance N>1 的 vec_backfill_rate 传入 _FRESH_ROUND）：绕过
+    _VEC_BUILD 逐轮重测——回填是内容寻址增量，同一沙盒第 2..N 轮会整批 skip
+    成 ~0ms 假读数，须先删派生索引再全量回填（similarity.vec_rebuild，删表
+    重放 = 生产重建原语）才是同口径的整批墙钟；每轮统一走 vec_rebuild（空库
+    首轮 DROP/DELETE 空转，量纲与首嵌逐字节一致）；沙盒/伪嵌入表仍建一次复用。"""
+    global _VEC_BUILD
+    if _VEC_BUILD is not None and not fresh:
+        return _VEC_BUILD["ms"], _VEC_BUILD["stats"]
+    import array
+    import zlib
+    sb = _scale_sandbox(VEC_ITEMS)
+    items = _scale_items_cached(VEC_ITEMS)
+    print("  · vec@50k 伪嵌入预生成（%d 条×dim=%d，计时区外）…"
+          % (VEC_ITEMS, VEC_DIM), file=sys.stderr, flush=True)
+    cache = {it["body"]: array.array(
+        "f", (random.Random(zlib.crc32(it["body"].encode("utf-8"))).uniform(-1.0, 1.0)
+              for _ in range(VEC_DIM))) for it in items}
+
+    def embed(texts: list[str]) -> list:
+        return [cache[t] for t in texts]
+
+    print("  · vec@50k 回填中（dim=%d）…" % VEC_DIM, file=sys.stderr, flush=True)
+    t0 = time.perf_counter()
+    if fresh:
+        # fresh 口径每轮统一走删表重放：空库上 DROP/DELETE 均空转 = 首嵌同量纲，
+        # 非空库上绕过内容寻址增量（否则第 2..N 轮整批 skip 成 ~0ms 假读数）
+        stats = similarity.vec_rebuild(sb.root, embed, items=items)
+    else:
+        stats = similarity.vec_backfill(sb.root, embed, items=items)
+    ms = (time.perf_counter() - t0) * 1000.0
+    if stats.get("embedded") != VEC_ITEMS:
+        raise RuntimeError("向量档回填自证失败：embedded=%s ≠ %d"
+                           % (stats.get("embedded"), VEC_ITEMS))
+    _VEC_BUILD = {"ms": ms, "stats": stats}
+    return ms, stats
+
+
+# ── registry ②：FTS 摄取与向量档 ─────────────────────────────────────
+
+def bench_fts_ingest() -> list[dict]:
+    """fts_ingest@279k：279k 条×800 字符正文过 fts_index.rebuild（删表重放重建
+    = 生产摄取原语，词面化 + FTS5 倒排单事务）。验收 <500s（registry ②）；
+    重建逐位一致（fingerprint）与 core 旗标断言归 tests/test_fts_index.py /
+    tests/test_vec_tier.py，不在本靶口径。单发口径（整批墙钟，无预热——摄取是
+    一次性批作业，预热无意义）；279k = ai-memory 实测 278,946 items 取整档。"""
+    from memory_ecology import fts_index, ledger
+    sb = Sandbox("fts-ingest")
+    print("  · fts_ingest 语料生成中（%d 条×800 字符）…" % FTS_INGEST_N,
+          file=sys.stderr, flush=True)
+    items = [{"id": "d-%06d" % i, "body": make_body(i), "kind": "semantic",
+              "scope": "global"} for i in range(FTS_INGEST_N)]
+    conn = ledger.open_rw(sb.db)
+    try:
+        t0 = time.perf_counter()
+        n = fts_index.rebuild(conn, items)
+        ms = (time.perf_counter() - t0) * 1000.0
+    finally:
+        conn.close()
+    if n != FTS_INGEST_N:
+        raise RuntimeError("摄取自证失败：rebuild 落表 %d ≠ %d" % (n, FTS_INGEST_N))
+    return [row(
+        "fts_ingest@279k", ms,
+        "fts_index.rebuild 整批墙钟（单发，无预热——一次性批作业）：%d 条×800 字符"
+        "（生产上限档，同既有 bench 口径）词面化+FTS5 倒排单事务；"
+        "279k = ai-memory 实测 278,946 items 取整档；验收 <500s（registry ②），"
+        "同口径 2× 护栏见基线行；重建逐位一致与 core 旗标断言归 "
+        "tests/test_fts_index.py / tests/test_vec_tier.py（不在本靶口径）"
+        % FTS_INGEST_N)]
+
+
+def bench_vec_backfill_rate() -> list[dict]:
+    # fresh=_FRESH_ROUND：回填墙钟是本靶被计量量，--variance N>1 时逐轮重测
+    # （fresh=False 的 vec_query 走建一次缓存——回填不是它的量纲，见其 docstring）
+    ms, stats = _vec_ready(fresh=_FRESH_ROUND)
+    return [row(
+        "vec_backfill_rate", ms,
+        "similarity.vec_backfill 全量首嵌 %d 条整批墙钟 ms → rate = %d/ms×1000"
+        " rows/s（registry ② 判据 ≥30/s）；embed = 确定性伪嵌入（zlib.crc32 种子、"
+        "dim=%d）——嵌入回调成本不在口径内（蓝图 ②「嵌入不在热路径」，本靶量纲 = "
+        "账本/vec0 写入管线吞吐）；--variance N>1 每轮统一走 vec_rebuild 删表重放"
+        "全量重嵌（空库首嵌同量纲，评审必改：缓存复用曾令全距恒 0）；"
+        "内容寻址增量/幂等续跑归 tests/test_vec_tier.py"
+        % (VEC_ITEMS, VEC_ITEMS, VEC_DIM))]
+
+
+def bench_vec_query() -> list[dict]:
+    """vec_query@50k_partitioned：vec0 精确 KNN（sqlite-vec 0.1.x 无 ANN——
+    MATCH 即全分区暴力扫，这正是「精确」的来源）+ 圈分区预过滤。warm p50 为
+    registry ② 的判据口径（<50ms@50k 分区档）。"""
+    _vec_ready()
+    sb = _SCALE_SBS[VEC_ITEMS]
+    qs = [[random.Random(SEED + 2 + j).uniform(-1.0, 1.0) for _ in range(VEC_DIM)]
+          for j in range(VEC_QUERY_ROUNDS)]
+    xs = []
+    for qv in qs:                                # 首查询付分区/句柄冷启动，计入
+        t0 = time.perf_counter()
+        hits = similarity.vec_query(sb.root, qv, k=VEC_K, circle="c3")
+        xs.append((time.perf_counter() - t0) * 1000.0)
+        if len(hits) != VEC_K:
+            raise RuntimeError("vec 查询自证失败：命中 %d ≠ k=%d" % (len(hits), VEC_K))
+    ms = statistics.median(xs)
+    return [row(
+        "vec_query@50k_partitioned", ms,
+        "similarity.vec_query 精确 KNN（vec0 0.1.x 无 ANN，MATCH 即全分区暴力扫）："
+        "%d 条×8 圈分区，k=%d + circle 预过滤（约 1/8 分区扫），%d 查询取 p50；"
+        "验收 p50 <50ms（registry ② 分区档）；嵌入不在查询路径（查询向量由调用方"
+        "供给，similarity.vec_query 不碰模型）"
+        % (VEC_ITEMS, VEC_K, VEC_QUERY_ROUNDS))]
+
+
+# ── registry ㉑：写入管线双口径 ───────────────────────────────────────
+
+def _wp_bench(mode: str) -> list[dict]:
+    """write_pipeline_endtoend_{durable,buffered}@5k：5k 行候选过 WritePipeline
+    （deposit 按 BODY_MAX 截断、账本先行 + md 批 flush）。durable =
+    deposit_durable（每行 commit + md 即时落盘，无缓冲窗口）；buffered =
+    deposit（512 行自动 flush + 批末收尾）。行速率 = 行数/整批墙钟，验收
+    durable ≥1,000 rows/s ∧ 缓冲 ≥5,000 rows/s（registry ㉑）；缓冲崩溃零丢失
+    断言归 tests/test_write_pipeline.py（replay_pending 对账），不在本靶口径。
+    轮间重置：清空 candidate_stage + pending/（回到空账本起点，幂等）。"""
+    sb = Sandbox("wp-%s" % mode)
+    texts = [_scale_body(i, WP_TEXT_CHARS) for i in range(WP_ROWS)]
+    pipe = store.WritePipeline(sb.root)
+    conn = pipe._connection()
+    # try/finally 收口（同 evals/ablation.py:471-487）：自证 RuntimeError 中途
+    # 抛不泄漏连接——Windows 下被锁 eco.db 会让 atexit rmtree 静默失败、沙盒残留。
+    try:
+
+        def reset() -> None:
+            conn.execute("DELETE FROM candidate_stage")
+            conn.commit()
+            shutil.rmtree(sb.pending, ignore_errors=True)
+            pipe.deposited = pipe.md_lines = 0
+            pipe._md.clear()
+
+        reset()
+        xs: list[float] = []
+        deposited = 0
+        for _ in range(WP_ITERS):
+            t0 = time.perf_counter()
+            for i, t in enumerate(texts):
+                if mode == "durable":
+                    pipe.deposit_durable("global", "semantic", t, "bench")
+                else:
+                    pipe.deposit("global", "semantic", t, "bench")
+            if mode == "buffered":
+                pipe.flush()
+            xs.append((time.perf_counter() - t0) * 1000.0)
+            deposited = pipe.deposited
+            reset()
+    finally:
+        conn.close()
+    if deposited != WP_ROWS:
+        raise RuntimeError("写入管线自证失败：deposited=%d ≠ %d" % (deposited, WP_ROWS))
+    ms = statistics.median(xs)
+    return [row(
+        "write_pipeline_endtoend_%s@5k" % mode, ms,
+        "store.WritePipeline %s 口径：%d 行×%d 字符/行，%d 批取中位 → rate = "
+        "%d/ms×1000 rows/s（registry ㉑ 判据：durable ≥1,000 ∧ 缓冲 ≥5,000，"
+        "两口径分列，--variance N ≥5 轮得全距）；durable=deposit_durable（每行 "
+        "commit+md 即时落盘，无缓冲窗口），buffered=deposit（512 行自动 flush+"
+        "批末收尾）；账本先行+md 异步，崩溃零丢失归 replay_pending 对账 "
+        "（tests/test_write_pipeline.py，不在本靶口径）"
+        % ("deposit_durable" if mode == "durable" else "deposit+flush",
+           WP_ROWS, WP_TEXT_CHARS, WP_ITERS, WP_ROWS))]
+
+
+def bench_wp_durable() -> list[dict]:
+    return _wp_bench("durable")
+
+
+def bench_wp_buffered() -> list[dict]:
+    return _wp_bench("buffered")
+
+
+# ── registry ㉒㉓：延迟矩阵与规模斜率 ─────────────────────────────────
+
+_WARM_P50: dict = {}     # n → warm p50（fts_query 与 scale_curve 共享一次测量）
+
+
+def _fts_warm_p50(n: int) -> float:
+    """规模 n 的 FTS warm p50（建一次测一次，fts_query 与 scale_curve 共享）：
+    20 轮 × 6 查询的样本中位。查询 = 主题标签（有界命中 ~40 条，口径注见
+    _SCALE_TAG_BASE）。_FRESH_ROUND（--variance N>1）时绕过缓存逐轮重测并覆写
+    （评审必改：缓存令第 2..N 轮复用第 1 轮读数，warm 行与斜率行 range 恒 0）；
+    共享语义只服务单轮口径。"""
+    if n in _WARM_P50 and not _FRESH_ROUND:
+        return _WARM_P50[n]
+    from memory_ecology import fts_index
+    sb = _scale_sandbox(n)
+    qs = _scale_queries(n)
+    conn = paths.connect(sb.db)
+    try:
+        warm: list[float] = []
+        for _ in range(SCALE_WARM_ROUNDS):
+            for q in qs:
+                t0 = time.perf_counter()
+                hits = fts_index.search(conn, q, limit=32)
+                warm.append((time.perf_counter() - t0) * 1000.0)
+                if len(hits) < 1:
+                    raise RuntimeError("延迟矩阵自证失败：查询 %r 零命中" % q)
+    finally:
+        conn.close()
+    ms = statistics.median(warm)
+    _WARM_P50[n] = ms
+    return ms
+
+
+def bench_read_latency() -> list[dict]:
+    """fts_query@{5k,50k,500k,1M}×{cold,warm}（registry ㉒ 矩阵）：生产查询路径
+    fts_index.search（词面单源分词 + bm25 降序 LIMIT 32，与 _fts_channel 同参）。
+    cold = 新连接首查询（sqlite 页缓存冷态；OS 页缓存不逐出——硬件口径注记同
+    ㉒ A*：环境差异以 receipts 注记处理，不逐库清页缓存）；warm = 常驻连接
+    多轮中位。验收：FTS p50 <10ms@50k / <50ms@1M。"""
+    from memory_ecology import fts_index
+    rows: list[dict] = []
+    for n in SCALE_TIERS:
+        sb = _scale_sandbox(n)
+        qs = _scale_queries(n)
+        warm_ms = _fts_warm_p50(n)
+        colds: list[float] = []
+        for q in qs:
+            c2 = paths.connect_ro(sb.db)             # 新连接 = 页缓存冷态
+            try:
+                t0 = time.perf_counter()
+                hits = fts_index.search(c2, q, limit=32)
+                colds.append((time.perf_counter() - t0) * 1000.0)
+            finally:
+                c2.close()
+            if len(hits) < 1:
+                raise RuntimeError("延迟矩阵自证失败：cold 查询 %r 零命中" % q)
+        cold_ms = statistics.median(colds)
+        rows.append(row(
+            "fts_query@%s_cold" % SCALE_TIER_NAMES[n], cold_ms,
+            "fts_index.search 新连接首查询（sqlite 页缓存冷态；OS 页缓存不逐出——"
+            "硬件口径注记同 registry ㉒ A*）：语料 %d 行×%d 字符（词面直灌，量纲 = "
+            "索引查询非摄取），6 标签查询取 p50（每查询有界命中 ~%d 条）；"
+            "语料词面行形经 fts_index._row 单源投影"
+            % (n, SCALE_BODY_CHARS, SCALE_TAG_HITS)))
+        rows.append(row(
+            "fts_query@%s_warm" % SCALE_TIER_NAMES[n], warm_ms,
+            "fts_index.search 常驻连接 %d 轮×6 标签查询样本中位（bm25 降序 LIMIT 32，"
+            "与 retrieve._fts_channel 同参）；验收 p50 <10ms@50k / <50ms@1M "
+            "（registry ㉒）；查询选择性=主题标签（有界命中，事实型查询口径，"
+            "见 _SCALE_TAG_BASE 注）" % SCALE_WARM_ROUNDS))
+    return rows
+
+
+def bench_hybrid_query() -> list[dict]:
+    """hybrid_query@50k×{cold,warm}（registry ㉒ 混合路径）：retrieve.search
+    混合默认档（FTS 通道 + RRF 融合 + 显著性加权；50k > SCAN_JOIN_MAX，
+    scan 兜底不加入融合）。by_id 映射构建是本路径唯一的全量代价
+    （retrieve.py:265-325，50k 实测 ~12ms）。验收 hybrid p50 <30ms。"""
+    sb = _scale_sandbox(VEC_ITEMS)
+    items = _scale_items_cached(VEC_ITEMS)
+    qs = _scale_queries(VEC_ITEMS)
+    conn = paths.connect_ro(sb.db)
+    try:
+        warm: list[float] = []
+        meta: dict = {}
+        for _ in range(SCALE_WARM_ROUNDS):
+            for q in qs:
+                t0 = time.perf_counter()
+                hits = retrieve.search(items, q, limit=32, conn=conn, meta=meta)
+                warm.append((time.perf_counter() - t0) * 1000.0)
+            if meta.get("backend") != "hybrid" or meta.get("degraded"):
+                raise RuntimeError("混合档自证失败：backend=%r degraded=%r reason=%r"
+                                   % (meta.get("backend"), meta.get("degraded"),
+                                      meta.get("reason")))
+        colds: list[float] = []
+        for q in qs:
+            c2 = paths.connect_ro(sb.db)
+            try:
+                t0 = time.perf_counter()
+                hits = retrieve.search(items, q, limit=32, conn=c2, meta=meta)
+                colds.append((time.perf_counter() - t0) * 1000.0)
+            finally:
+                c2.close()
+            if len(hits) < 1:
+                raise RuntimeError("混合档自证失败：cold 查询 %r 零命中" % q)
+    finally:
+        conn.close()
+    return [
+        row("hybrid_query@50k_cold", statistics.median(colds),
+            "retrieve.search 混合档新连接首查询（%d items 内存列表 + FTS 通道；"
+            "50k > SCAN_JOIN_MAX=2000，scan 兜底不加入融合）；by_id 映射构建 = "
+            "本路径唯一全量代价（retrieve.py:265-325）" % VEC_ITEMS),
+        row("hybrid_query@50k_warm", statistics.median(warm),
+            "retrieve.search 混合档常驻连接 %d 轮×6 查询中位（FTS+RRF+显著性，"
+            "backend/degraded 旗标逐轮自证）；验收 hybrid p50 <30ms（registry ㉒）；"
+            "向量/图通道缺席不假装——core 档本靶 = fts 单路 + 融合" % SCALE_WARM_ROUNDS),
+    ]
+
+
+def bench_scale_curve() -> list[dict]:
+    """scale_curve@1M（registry ㉓）：warm p50 对 {5k,50k,500k,1M} 四档做
+    log-log 最小二乘，斜率 <1 断言（≥1 = 查询成本线性化，蓝图 ㉓ 亚线性判据红
+    ——宁停不凑，抛错走 bench 失败行路径）。ms 列 = 斜率（无量纲，非 ms/op——
+    护栏按斜率行专口判：固定判据 <1 + 专口倍数（tests/test_bench_guardrail.py
+    的 SLOPE_* 与基线 guardrail.slope_row 互钉）；普通 2× 在亚毫秒 p50 拟合出的
+    斜率上噪声脆弱——单点 ±0.02ms 抖动即摆动斜率 ±0.07（评审必改）。"""
+    xs = [math.log(n) for n in SCALE_TIERS]
+    # p50 一次取齐（_FRESH_ROUND 时 _fts_warm_p50 逐轮重测并覆写缓存——错误路径
+    # 再调一遍会重测出另一组数，红行回显的就不是判红用的那组测量）
+    p50s = [_fts_warm_p50(n) for n in SCALE_TIERS]
+    ys = [math.log(max(v, 1e-4)) for v in p50s]
+    xbar = sum(xs) / len(xs)
+    ybar = sum(ys) / len(ys)
+    slope = (sum((x - xbar) * (y - ybar) for x, y in zip(xs, ys))
+             / sum((x - xbar) ** 2 for x in xs))
+    if slope >= 1.0:
+        raise RuntimeError("规模斜率 %.3f ≥ 1（查询成本线性化——registry ㉓ 亚线性"
+                           "判据红：各档 warm p50 = %s）"
+                           % (slope, ["%.3f" % v for v in p50s]))
+    return [row(
+        "scale_curve@1M", slope,
+        "warm p50 对 {5k,50k,500k,1M} 四档 log-log 最小二乘斜率（<1 断言，≥1 抛错"
+        "→本靶红——registry ㉓ 亚线性判据）；1M 行 FTS 索引实测在场（语料见 "
+        "_scale_sandbox 口径注）；**ms 列 = 斜率（无量纲，非 ms/op）**，护栏按"
+        "斜率行专口判（基线经 --variance 5 重归档；固定判据 <1 + 专口倍数，见"
+        "基线 guardrail.slope_row——p50 原值另有 fts_query@*_warm 四行 2× 逐行覆盖，"
+        "普通 2× 在亚毫秒 p50 拟合的斜率上噪声脆弱）")]
+
+
 # ── 装配与输出 ───────────────────────────────────────────────────────
 
 TARGETS = [
@@ -766,6 +1239,15 @@ TARGETS = [
     ("catalog_payload_parse_ts_per_row", bench_parse_ts),
     ("config_toml_reparse_per_call", bench_config),
     ("ledger_log_pragma_per_row", bench_ledger_log),
+    # ── M1-G4-3 规模块（registry ②㉑㉒㉓ 的 --only 名单钉死下列主名）──
+    ("fts_ingest@279k", bench_fts_ingest),
+    ("vec_backfill_rate", bench_vec_backfill_rate),
+    ("vec_query@50k_partitioned", bench_vec_query),
+    ("write_pipeline_endtoend_durable@5k", bench_wp_durable),
+    ("write_pipeline_endtoend_buffered@5k", bench_wp_buffered),
+    ("fts_query", bench_read_latency),      # 8 行：SCALE_TIERS × {cold,warm}
+    ("hybrid_query", bench_hybrid_query),   # 2 行：50k × {cold,warm}
+    ("scale_curve", bench_scale_curve),     # 1 行：斜率断言（<1，≥1 抛错即红）
 ]
 
 
@@ -829,6 +1311,8 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.variance < 1:
         ap.error("--variance 需 ≥1（默认 1=既有单轮口径）")
+    global _FRESH_ROUND
+    _FRESH_ROUND = args.variance > 1   # 缓存型靶（_VEC_BUILD/_WARM_P50）逐轮重测
 
     _setup_run_base()
     t0 = time.perf_counter()

@@ -1,6 +1,6 @@
 {
   "schema": "eco-bench-baseline/1",
-  "description": "护栏 2× 基线（M0-G3-2）—— tools/bench.py --json 的 2026-11-13 本机实跑值归档。护栏判据见 tests/test_bench_guardrail.py：任一 target 实测 ms 超 2× 本表基线即红；新 target 落地（M1-G4-3/M7-G3-1 追加）时本表同步扩行，护栏按行自动覆盖。",
+  "description": "护栏 2× 基线（M0-G3-2）—— tools/bench.py --json 的 2026-11-13 本机实跑值归档。护栏判据见 tests/test_bench_guardrail.py：任一 target 实测 ms 超 2× 本表基线即红；新 target 落地（M1-G4-3/M7-G3-1 追加）时本表同步扩行，护栏按行自动覆盖。 M1-G4-3 扩展（2026-11-14 同机同口径实跑归档，extension 字段登记）：追加 fts_ingest@279k/vec_backfill_rate/vec_query@50k_partitioned/write_pipeline_endtoend_{durable,buffered}@5k/fts_query@{5k,50k,500k,1M}×{cold,warm}/hybrid_query@50k×{cold,warm}/scale_curve@1M 共 16 行——护栏按行自动覆盖；measured_at 保持原 17 行的全量实跑时点。唯一例外 scale_curve@1M 斜率行：按 guardrail.slope_row 专口判（固定判据 <1 + 专口倍数，基线经 --variance 5 中位重归档），普通 2× 在亚毫秒 p50 拟合的斜率上噪声脆弱（评审必改）。",
   "measured_at": "2026-11-13T10:31:09+08:00",
   "command": "python tools/bench.py --json",
   "environment": {
@@ -12,7 +12,14 @@
   "guardrail": {
     "factor": 2.0,
     "abs_slack_ms": 0.01,
-    "rule": "ms > factor×baseline + abs_slack_ms（按 0.001ms 网格向下取整）→ 红；ms < 0（bench 对执行失败记 -1.0）一律红。abs_slack 吸收 bench 输出 0.001ms 舍入的噪声 tick，只对 <0.01ms 的微基准生效。"
+    "rule": "ms > factor×baseline + abs_slack_ms（按 0.001ms 网格向下取整）→ 红；ms < 0（bench 对执行失败记 -1.0）一律红。abs_slack 吸收 bench 输出 0.001ms 舍入的噪声 tick，只对 <0.01ms 的微基准生效。",
+    "slope_row": {
+      "target_prefix": "scale_curve@",
+      "fixed_max": 1.0,
+      "factor": 4.0,
+      "abs_slack_ms": 0.01,
+      "rule": "斜率行专口（评审必改）：红 = ms==-1.0（bench 失败标记，见下）∨ ms ≥ fixed_max（registry ㉓ 亚线性判据破）∨ > factor×baseline + abs_slack_ms（按 0.001ms 网格向下取整）。普通 2× 在该行噪声脆弱：ms 列是 4 个亚毫秒 warm p50 的 log-log 拟合斜率，单点 ±0.02ms 抖动即摆动斜率 ±0.07（三次独立测量 0.043/0.087/0.095 横跨旧 2× 上限 0.064 两侧，普通复跑可红可绿）；且斜率可合法为负（p50 全在抖动带内时拟合斜率过 0，修后单跑实测 -0.086——平/降仍满足 <1 亚线性判据），bench 失败标记 -1.0 与合法负值相撞，故失败以 ==-1.0 单判（斜率 -1.000 在 0.001 舍入网格上物理不可达），其余负值照常绿；本行基线按 --variance 5 重归档（5 轮中位 0.031，全距 0.028），p50 原值由 fts_query@*_warm 四行普通 2× 逐行覆盖——斜率行只拦「形状向线性化漂移」，判据实现单源在 tests/test_bench_guardrail.py 的 violations()。"
+    }
   },
   "rows": [
     {
@@ -99,6 +106,93 @@
       "target": "ledger_log_pragma_per_row",
       "ms": 0.004,
       "note": "ledger.log×1e3/批 ×3 批写入 inject_event；v3.4.2 起按 (连接,表,行键集)缓存列名+INSERT 串+取值器（ledger._LOG_PLAN/log，PRAGMA 每连接每表一次，行内零现拼）——修复前每行先 PRAGMA table_info 查列名，门① 500 候选轮 ≈500+ 次；批末一次 commit 不计入（同生产批量口径）"
+    },
+    {
+      "target": "fts_ingest@279k",
+      "ms": 29980.786,
+      "note": "fts_index.rebuild 整批墙钟（单发，无预热——一次性批作业）：279000 条×800 字符（生产上限档，同既有 bench 口径）词面化+FTS5 倒排单事务；279k = ai-memory 实测 278,946 items 取整档；验收 <500s（registry ②），同口径 2× 护栏见基线行；重建逐位一致与 core 旗标断言归 tests/test_fts_index.py / tests/test_vec_tier.py（不在本靶口径）"
+    },
+    {
+      "target": "vec_backfill_rate",
+      "ms": 28431.888,
+      "note": "similarity.vec_backfill 全量首嵌 50000 条整批墙钟 ms → rate = 50000/ms×1000 rows/s（registry ② 判据 ≥30/s）；embed = 确定性伪嵌入（zlib.crc32 种子、dim=384）——嵌入回调成本不在口径内（蓝图 ②「嵌入不在热路径」，本靶量纲 = 账本/vec0 写入管线吞吐）；--variance N>1 每轮统一走 vec_rebuild 删表重放全量重嵌（空库首嵌同量纲，评审必改：缓存复用曾令全距恒 0）；内容寻址增量/幂等续跑归 tests/test_vec_tier.py"
+    },
+    {
+      "target": "vec_query@50k_partitioned",
+      "ms": 12.893,
+      "note": "similarity.vec_query 精确 KNN（vec0 0.1.x 无 ANN，MATCH 即全分区暴力扫）：50000 条×8 圈分区，k=10 + circle 预过滤（约 1/8 分区扫），15 查询取 p50；验收 p50 <50ms（registry ② 分区档）；嵌入不在查询路径（查询向量由调用方供给，similarity.vec_query 不碰模型）"
+    },
+    {
+      "target": "write_pipeline_endtoend_durable@5k",
+      "ms": 2638.85,
+      "note": "store.WritePipeline deposit_durable 口径：5000 行×160 字符/行，3 批取中位 → rate = 5000/ms×1000 rows/s（registry ㉑ 判据：durable ≥1,000 ∧ 缓冲 ≥5,000，两口径分列，--variance N ≥5 轮得全距）；durable=deposit_durable（每行 commit+md 即时落盘，无缓冲窗口），buffered=deposit（512 行自动 flush+批末收尾）；账本先行+md 异步，崩溃零丢失归 replay_pending 对账 （tests/test_write_pipeline.py，不在本靶口径）"
+    },
+    {
+      "target": "write_pipeline_endtoend_buffered@5k",
+      "ms": 359.683,
+      "note": "store.WritePipeline deposit+flush 口径：5000 行×160 字符/行，3 批取中位 → rate = 5000/ms×1000 rows/s（registry ㉑ 判据：durable ≥1,000 ∧ 缓冲 ≥5,000，两口径分列，--variance N ≥5 轮得全距）；durable=deposit_durable（每行 commit+md 即时落盘，无缓冲窗口），buffered=deposit（512 行自动 flush+批末收尾）；账本先行+md 异步，崩溃零丢失归 replay_pending 对账 （tests/test_write_pipeline.py，不在本靶口径）"
+    },
+    {
+      "target": "fts_query@5k_cold",
+      "ms": 0.77,
+      "note": "fts_index.search 新连接首查询（sqlite 页缓存冷态；OS 页缓存不逐出——硬件口径注记同 registry ㉒ A*）：语料 5000 行×160 字符（词面直灌，量纲 = 索引查询非摄取），6 标签查询取 p50（每查询有界命中 ~40 条）；语料词面行形经 fts_index._row 单源投影"
+    },
+    {
+      "target": "fts_query@5k_warm",
+      "ms": 0.113,
+      "note": "fts_index.search 常驻连接 20 轮×6 标签查询样本中位（bm25 降序 LIMIT 32，与 retrieve._fts_channel 同参）；验收 p50 <10ms@50k / <50ms@1M （registry ㉒）；查询选择性=主题标签（有界命中，事实型查询口径，见 _SCALE_TAG_BASE 注）"
+    },
+    {
+      "target": "fts_query@50k_cold",
+      "ms": 0.792,
+      "note": "fts_index.search 新连接首查询（sqlite 页缓存冷态；OS 页缓存不逐出——硬件口径注记同 registry ㉒ A*）：语料 50000 行×160 字符（词面直灌，量纲 = 索引查询非摄取），6 标签查询取 p50（每查询有界命中 ~40 条）；语料词面行形经 fts_index._row 单源投影"
+    },
+    {
+      "target": "fts_query@50k_warm",
+      "ms": 0.112,
+      "note": "fts_index.search 常驻连接 20 轮×6 标签查询样本中位（bm25 降序 LIMIT 32，与 retrieve._fts_channel 同参）；验收 p50 <10ms@50k / <50ms@1M （registry ㉒）；查询选择性=主题标签（有界命中，事实型查询口径，见 _SCALE_TAG_BASE 注）"
+    },
+    {
+      "target": "fts_query@500k_cold",
+      "ms": 0.777,
+      "note": "fts_index.search 新连接首查询（sqlite 页缓存冷态；OS 页缓存不逐出——硬件口径注记同 registry ㉒ A*）：语料 500000 行×160 字符（词面直灌，量纲 = 索引查询非摄取），6 标签查询取 p50（每查询有界命中 ~40 条）；语料词面行形经 fts_index._row 单源投影"
+    },
+    {
+      "target": "fts_query@500k_warm",
+      "ms": 0.128,
+      "note": "fts_index.search 常驻连接 20 轮×6 标签查询样本中位（bm25 降序 LIMIT 32，与 retrieve._fts_channel 同参）；验收 p50 <10ms@50k / <50ms@1M （registry ㉒）；查询选择性=主题标签（有界命中，事实型查询口径，见 _SCALE_TAG_BASE 注）"
+    },
+    {
+      "target": "fts_query@1M_cold",
+      "ms": 0.788,
+      "note": "fts_index.search 新连接首查询（sqlite 页缓存冷态；OS 页缓存不逐出——硬件口径注记同 registry ㉒ A*）：语料 1000000 行×160 字符（词面直灌，量纲 = 索引查询非摄取），6 标签查询取 p50（每查询有界命中 ~40 条）；语料词面行形经 fts_index._row 单源投影"
+    },
+    {
+      "target": "fts_query@1M_warm",
+      "ms": 0.127,
+      "note": "fts_index.search 常驻连接 20 轮×6 标签查询样本中位（bm25 降序 LIMIT 32，与 retrieve._fts_channel 同参）；验收 p50 <10ms@50k / <50ms@1M （registry ㉒）；查询选择性=主题标签（有界命中，事实型查询口径，见 _SCALE_TAG_BASE 注）"
+    },
+    {
+      "target": "hybrid_query@50k_cold",
+      "ms": 13.72,
+      "note": "retrieve.search 混合档新连接首查询（50000 items 内存列表 + FTS 通道；50k > SCAN_JOIN_MAX=2000，scan 兜底不加入融合）；by_id 映射构建 = 本路径唯一全量代价（retrieve.py:265-325）"
+    },
+    {
+      "target": "hybrid_query@50k_warm",
+      "ms": 13.085,
+      "note": "retrieve.search 混合档常驻连接 20 轮×6 查询中位（FTS+RRF+显著性，backend/degraded 旗标逐轮自证）；验收 hybrid p50 <30ms（registry ㉒）；向量/图通道缺席不假装——core 档本靶 = fts 单路 + 融合"
+    },
+    {
+      "target": "scale_curve@1M",
+      "ms": 0.031,
+      "note": "warm p50 对 {5k,50k,500k,1M} 四档 log-log 最小二乘斜率（<1 断言，≥1 抛错→本靶红——registry ㉓ 亚线性判据）；1M 行 FTS 索引实测在场（语料见 _scale_sandbox 口径注）；**ms 列 = 斜率（无量纲，非 ms/op）**，护栏按斜率行专口判（基线经 --variance 5 重归档；固定判据 <1 + 专口倍数，见基线 guardrail.slope_row——p50 原值另有 fts_query@*_warm 四行 2× 逐行覆盖，普通 2× 在亚毫秒 p50 拟合的斜率上噪声脆弱）"
     }
-  ]
+  ],
+  "extension": {
+    "batch": "M1-G4-3",
+    "measured_at": "2026-11-14",
+    "command": "python tools/bench.py --only fts_ingest,vec_backfill_rate,vec_query,write_pipeline_endtoend,fts_query,hybrid_query,scale_curve --json",
+    "rows_added": 16,
+    "note": "同机（environment 同形）低负载时段实跑；负载敏感批次靶（fts_ingest/write_pipeline）复跑极差 <3% 后归档。registry ②㉒㉓ 验收全部达标：ingest 30.0s<500s；backfill 1758 rows/s≥30；vec p50 12.9ms<50；durable 1895 rows/s≥1000；缓冲 13901 rows/s≥5000；FTS p50 0.112ms@50k<10、0.127ms@1M<50；hybrid 13.1ms<30；斜率 0.027<1。评审必改收口（2026-11-14）：scale_curve@1M 斜率行按 `python -I tools/bench.py --variance 5 --json --only fts_query,scale_curve` 重归档——5 轮中位 0.031（min 0.020 / max 0.048 / 全距 0.028，逐轮真测为 M0-G3 方差修复前置），普通 2×（旧上限 0.064）在该行噪声脆弱改走 guardrail.slope_row 专口；vec_backfill_rate 与全部 warm 行的 bench 口径注随方差修复同步（--variance N>1 逐轮绕缓存真测，不再 range 恒 0），ms 归档值不变。"
+  }
 }
