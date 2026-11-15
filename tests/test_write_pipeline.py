@@ -22,6 +22,7 @@ import io
 import json
 import os
 import shutil
+import sqlite3
 import statistics
 import subprocess
 import sys
@@ -29,6 +30,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parent / "src"
@@ -254,6 +256,171 @@ class TestWritePipelineReplay(Base):
         p._md.clear()   # 该行已由重放补写，清管线缓冲防 close 双写
         p.close()
 
+    def test_replay_empty_stage_skips_pending_scan(self):
+        """出界常态（robustness 收口③）：暂存表空 → **零扫描**——.done/.rejected
+        历史无界累积也不进对账（read_text 一次都不许调，机制级钉死；接线
+        M1-G4-3 起 reconcile 前置对账，这是常态成本）。带暂存行的恢复路径仍全扫
+        ——「已消费不得复活」判据的固有成本，截窗/归集方案升级裁决，见
+        store.replay_pending docstring 出界段。"""
+        p = self.pipe()
+        for i in range(3):
+            p.deposit("global", "semantic", "历史已消费 %d" % i, session="hist")
+        p.flush()
+        self.assertEqual(self.cli("gate", "1")["new"], 3)   # 制造 .done 历史
+        conn = Root(self.root_path).connect()
+        try:
+            with mock.patch.object(store.paths, "read_text",
+                                   side_effect=AssertionError(
+                                       "暂存表空不得扫描 pending（出界常态）")):
+                r = store.replay_pending(conn, self.root_path)
+            self.assertEqual((r["staged"], r["replayed"], r["drained"],
+                              r["files"], r["errors"]), (0, 0, 0, 0, []), r)
+        finally:
+            conn.close()
+        p.close()
+
+
+class TestCandidateConsumedCollection(Base):
+    """消费归集表（M1-G4-3 接线前收口 ③，裁决方案②）：mark_consumed(conn=…)
+    归集先提交、改名后行；replay 恢复路径窄扫（已消费指纹走 candidate_consumed，
+    不读历史 .done/.rejected），语义与「已消费候选不得复活/静默排空不重写」
+    逐字节一致；归集表空而已消费文件在场 → 全扫自愈回填（老库升级首跑）。"""
+
+    def _stage_row(self, text: str, session: str = "cc"):
+        """投递到「账本已提交、md 未写」的崩溃窗口（暂存行在场）。"""
+        p = self.pipe()
+        p.deposit("global", "semantic", text, session=session)
+        p.commit()
+        p._md.clear()   # 该行由后续 replay 处理，清缓冲防 close 双写
+        return p
+
+    def test_mark_consumed_records_before_rename(self):
+        p = self.pipe()
+        p.deposit("global", "semantic", "归集钉子 unique-cc1", session="cc")
+        p.flush()
+        conn = Root(self.root_path).connect()
+        try:
+            n = store.mark_consumed(self.root_path / "memories" / "pending",
+                                    conn=conn)
+            self.assertEqual(n, 1)
+            fps = [fp for (fp,) in conn.execute(
+                "SELECT fp FROM candidate_consumed")]
+            self.assertTrue(fps, "消费没归集（replay 窄扫的前提断了）")
+            # 原子序：归集先提交、改名后行——改名后的文件必然已归集
+            done = list((self.root_path / "memories" / "pending")
+                        .rglob("*.done.md"))
+            self.assertEqual(len(done), 1)
+        finally:
+            conn.close()
+        p.close()
+
+    def test_mark_consumed_unreadable_file_not_consumed(self):
+        """读不了 = 不可归集 = 不可消费（fail-closed）：宁留活树重试（门① 幂等
+        吸收重整），不造「改名了但没记 fp」第三态。"""
+        pend = self.root_path / "memories" / "pending"
+        f = pend / "cand-20260101-cc.md"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("- [semantic] 读不了的文件 unique-cc2\n", encoding="utf-8")
+        conn = Root(self.root_path).connect()
+        try:
+            with mock.patch.object(store.paths, "read_text",
+                                   side_effect=OSError("disk error")):
+                n = store.mark_consumed(pend, conn=conn)
+            self.assertEqual(n, 0, "读不了的文件被消费了（第三态重开）")
+            self.assertTrue(f.exists(), "文件被改名（未归集先改名）")
+            self.assertEqual(conn.execute(
+                "SELECT count(*) FROM candidate_consumed").fetchone()[0], 0)
+        finally:
+            conn.close()
+
+    def test_mark_consumed_rename_failure_leaves_benign_recorded_state(self):
+        """「已归集未改名」是良态：指纹仍在活文件里（replay 在场判据照常）、
+        门① 照常整合——表先落定不被 rename 失败回滚出第三态。"""
+        p = self.pipe()
+        p.deposit("global", "semantic", "良态钉子 unique-cc3", session="cc")
+        p.flush()
+        pend = self.root_path / "memories" / "pending"
+        conn = Root(self.root_path).connect()
+        try:
+            with mock.patch.object(Path, "rename", side_effect=OSError("locked")):
+                n = store.mark_consumed(pend, conn=conn)
+            self.assertEqual(n, 0)
+            self.assertGreater(conn.execute(
+                "SELECT count(*) FROM candidate_consumed").fetchone()[0], 0,
+                "rename 失败连归集一起没了（同事务语义破坏）")
+            self.assertTrue(any(is_active for is_active in
+                                [store.is_pending_active(f.name)
+                                 for f in pend.rglob("*.md")]),
+                            "文件没了（rename 失败却丢文件）")
+        finally:
+            conn.close()
+        p.close()
+
+    def test_replay_narrow_scan_never_reads_consumed_history(self):
+        """恢复窄扫（文件级计数断言）：已消费指纹走归集表，历史 .done 一次都
+        不读；崩溃窗口暂存行照常补写（replayed=1）；同 fp 重投行静默排空不
+        重写（与全扫语义逐字节一致）。"""
+        p = self.pipe()
+        p.deposit("global", "semantic", "已消费批次 unique-cc4", session="cc")
+        p.flush()
+        self.assertEqual(self.cli("gate", "1")["new"], 1)   # 消费 + 归集
+        p.deposit("global", "semantic", "崩溃窗口行 unique-zzq", session="crash")
+        p.commit()
+        p._md.clear()
+        # 同 fp 重投：已消费候选再来一行（同文同 fp）
+        p.deposit("global", "semantic", "已消费批次 unique-cc4", session="cc")
+        p.commit()
+        p._md.clear()
+        conn = Root(self.root_path).connect()
+        try:
+            read_files = []
+            orig = store.paths.read_text
+
+            def spy(f, **kw):
+                read_files.append(Path(f).name)
+                return orig(f, **kw)
+
+            with mock.patch.object(store.paths, "read_text", side_effect=spy):
+                r = store.replay_pending(conn, self.root_path)
+            self.assertEqual((r["drained"], r["replayed"]), (2, 1), r)
+            self.assertFalse(any(".done" in n for n in read_files),
+                             "窄扫读了历史 .done 文件（归集表没接管）：%s"
+                             % read_files)
+            lines = "".join(self.pending_lines())
+            self.assertNotIn("unique-cc4", lines,
+                             "已消费重投行被补写（复活语义翻转）")
+            self.assertIn("unique-zzq", lines,
+                          "崩溃窗口行没补写（零丢失被窄扫破坏）")
+        finally:
+            conn.close()
+        p.close()
+
+    def test_replay_backfills_consumed_table_on_legacy(self):
+        """覆盖自愈：归集表空 + 已消费文件在场（老库升级首跑/手工 .done）→
+        全扫保真 + 回填归集表——此后窄扫。已消费 staged 行照旧静默排空不重写
+        （语义零翻转的验收口径）。"""
+        p = self.pipe()
+        p.deposit("global", "semantic", "老库已消费行 unique-cc5", session="cc")
+        p.commit()
+        p._md.clear()
+        # 手工制造「升级前已消费」：md 写好 → 改名 .done.md（不经 mark_consumed）
+        day = paths.today().replace("-", "")
+        f = (self.root_path / "memories" / "pending"
+             / store.pending_file_name(day, "cc"))
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("- [semantic] 老库已消费行 unique-cc5\n", encoding="utf-8")
+        f.rename(f.with_name(f.name + ".done.md"))
+        conn = Root(self.root_path).connect()
+        try:
+            r = store.replay_pending(conn, self.root_path)
+            self.assertEqual((r["drained"], r["replayed"]), (1, 0), r)
+            self.assertGreater(conn.execute(
+                "SELECT count(*) FROM candidate_consumed").fetchone()[0], 0,
+                "老库消费史没回填（自愈断了，下次窄扫会复活）")
+        finally:
+            conn.close()
+        p.close()
+
 
 class TestWritePipelineIdempotency(Base):
     """跨批幂等（fp 主键 + 门① 指纹判重同口径）。"""
@@ -321,6 +488,106 @@ class TestWritePipelineDurable(Base):
         finally:
             conn.close()
         self.assertEqual(self.cli("gate", "1")["new"], 5)
+
+
+class TestWritePipelineLockWindow(Base):
+    """锁窗契约（robustness 收口②，M1-G4-3 serve 常驻接入必读）：缓冲窗口 =
+    未提交事务，WAL 下持**写锁**——批内第二连接写面撞 busy（robustness 实探
+    3.4s database is locked），flush/commit 即释放。常驻接入必须批末即 flush
+    或写面独占文档化（契约文本见 WritePipeline docstring 锁窗段）；只读面
+    不受影响（WAL 读写不互斥）。"""
+
+    def test_buffered_window_blocks_second_writer_flush_releases(self):
+        p = self.pipe()
+        p.deposit("global", "semantic", "锁窗批次行", session="lw")
+        other = paths.connect(self.root_path / "eco.db", timeout=0.2)   # 短 busy
+        try:
+            with self.assertRaises(sqlite3.OperationalError):
+                other.execute("INSERT OR IGNORE INTO candidate_stage "
+                              "VALUES ('x','','semantic','global','x','',NULL)")
+        finally:
+            other.close()
+        p.flush()   # 批末 flush → 写锁释放（含暂存排空 commit）
+        other = paths.connect(self.root_path / "eco.db", timeout=0.2)
+        try:
+            other.execute("INSERT OR IGNORE INTO candidate_stage "
+                          "VALUES ('x','','semantic','global','x','',NULL)")
+            other.commit()   # 释放后第二连接写面照常
+        finally:
+            other.close()
+        p.close()
+
+
+class TestWritePipelineErrorShapes(Base):
+    """错误形态收口（robustness 收口④）：全类的账面失败不外扔——deposit 回执
+    ok:False、md 写留批重试、排空 DELETE 吸收；commit 水位成功后才清。"""
+
+    def test_commit_failure_keeps_watermark_for_retry(self):
+        """④a 水位在 commit 成功后才清：commit 抛错（盘满/锁 busy）不丢行数账
+        ——修复前先清后提，失败后水位 0，未提交行成孤儿（后续 commit 因水位 0
+        跳过，滞留到 close 隐式回滚——账本行丢了而调用方拿过 ok:True）。"""
+        p = self.pipe()
+        p.deposit("global", "semantic", "水位保留钉子", session="wm")
+        real = p._connection()
+
+        class _FlakyCommit:
+            # sqlite3.Connection 属性不可写（C 类型），代理一层拦截 commit
+            def __init__(self, inner):
+                self._inner = inner
+                self.calls = 0
+
+            def commit(self):
+                self.calls += 1
+                if self.calls == 1:
+                    raise sqlite3.OperationalError("disk I/O error")
+                return self._inner.commit()
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+        p._conn = _FlakyCommit(real)
+        with self.assertRaises(sqlite3.OperationalError):
+            p.commit()
+        self.assertEqual(p._rows, 1, "提交失败水位必须保留（修复前先清后提）")
+        self.assertEqual(p.commit(), 1)   # 同一行数重试成功
+        p._conn = real
+        ro = ledger.open_ro(self.root_path / "eco.db")
+        try:
+            n = ro.execute("SELECT count(*) FROM candidate_stage").fetchone()[0]
+        finally:
+            ro.close()
+        self.assertEqual(n, 1, "重试 commit 后行真落库")
+        p.close()
+
+    def test_drain_delete_failure_absorbed_rows_staged_for_replay(self):
+        """④b 排空 DELETE 失败同形状吸收：此前裸抛是全类唯一往外扔
+        sqlite3.Error 的账面写点（deposit 回执 ok:False、md 写留批重试，都不抛）。
+        吸收后 md 已落盘、暂存行原样保留——replay_pending 按 fp 在场幂等排空，
+        不重写行（零丢失不变式照旧）。"""
+        p = self.pipe()
+        p.deposit("global", "semantic", "排空失败吸收钉子", session="dd")
+        real = p._connection()
+
+        class _NoDelete:
+            def __getattr__(self, name):
+                return getattr(real, name)
+
+            def executemany(self, *args, **kwargs):
+                raise sqlite3.OperationalError("database is locked")
+
+        p._conn = _NoDelete()
+        n = p.flush()             # 不抛（修复前裸抛穿 flush/close）
+        self.assertEqual(n, 1)
+        p._conn = real
+        self.assertEqual(len(self.pending_lines()), 1, "md 已落盘")
+        conn = Root(self.root_path).connect()
+        try:
+            self.assertEqual(self.staged(conn), 1, "暂存行原样保留")
+            r = store.replay_pending(conn, self.root_path)
+            self.assertEqual((r["drained"], r["replayed"]), (1, 0), r)
+        finally:
+            conn.close()
+        p.close()
 
 
 class TestWritePipelineUnit(Base):
@@ -422,6 +689,48 @@ class TestWritePipelineUnit(Base):
         self.assertEqual(p._md, {}, "失败行残留在 md 缓冲——账本先行的洞")
         self.assertEqual(p.flush(), 0, "flush 不得吐出账本侧零行的 md")
         self.assertFalse((self.tmp / "root" / "memories").exists())
+        p.close()
+
+    def test_deposit_marked_readonly_refused_like_cli(self):
+        """root.readonly 阀（robustness 收口①，等价断言）：root.json 在场而自证
+        失败（损坏/schema 不匹配）的根——open_rw 照样可写（eco.db 层面无阻拦）
+        ——必须在开库前拒绝，载荷与 cli.cmd_deposit 的 readonly_payload 逐键一致
+        （同一 Root 对象出账）。无 root.json 的裸根不在此阀（原语沙盒形态，
+        上方行形/塌缩用例即裸根投递照常）。"""
+        root = self.tmp / "root"
+        (root / ".eco").mkdir(parents=True)
+        (root / ".eco" / "root.json").write_text("{corrupt", encoding="utf-8")
+        p = store.WritePipeline(root)
+        r = p.deposit("global", "semantic", "已标记只读的根不该收行")
+        self.assertFalse(r["ok"], r)
+        self.assertTrue(r["readonly"], r)
+        self.assertEqual(r["reason"], "root.json-corrupt")
+        self.assertEqual(r["root"], str(root))
+        self.assertFalse((root / "eco.db").exists(), "阀在开库前：账本不得被建")
+        self.assertEqual(p._md, {})
+        # 等价断言：同一根同一输入，cli.cmd_deposit 的回执逐键一致（readonly → exit 3）
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = cli_main(["--root", str(root), "deposit",
+                             "--text", "已标记只读的根不该收行"])
+        self.assertEqual(code, 3)
+        self.assertEqual(json.loads(buf.getvalue().strip().splitlines()[-1]), r,
+                         "管线阀与 cli 阀必须同一载荷（readonly_payload 单源）")
+        p.close()
+
+    def test_deposit_schema_mismatch_refused(self):
+        """阀覆盖 schema 不匹配（自证失败第二态）：root.json 在场、schema_version
+        漂移 → 拒投；未初始化裸根（无 root.json）照常收行——阀的覆盖面钉死。"""
+        root = self.tmp / "root"
+        cli_main(["--root", str(root), "init"])
+        meta = json.loads((root / ".eco" / "root.json").read_text(encoding="utf-8"))
+        meta["schema_version"] = 999
+        (root / ".eco" / "root.json").write_text(json.dumps(meta), encoding="utf-8")
+        p = store.WritePipeline(root)
+        r = p.deposit("global", "semantic", "schema 不匹配的根不该收行")
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(r["reason"], "schema-mismatch:999")
+        self.assertEqual(p._md, {})
         p.close()
 
 

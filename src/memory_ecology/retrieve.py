@@ -81,7 +81,16 @@ def search(items: list[dict], query: str, limit: int = SEARCH_DEFAULT,
     t0 = time.perf_counter()
     ts = terms(query)
     if not ts:
-        return _finish(meta, [], _report(backend(), [], False, "no-terms", t0))
+        # **no-terms 早退纳入零命中旗标口径**（M1-G2-4 接线前收口）：零命中旗标
+        # 的分野是「通道看过了仍没有」（小库 scan 兜底=真没有）vs「通道没看到」
+        # （大库索引落后、本早退=伪零）——本早退先于**一切**通道（包括收原始
+        # query 的扩展通道），degraded=False 是假安心：纯 kana/符号查询的零命中
+        # 是查询形态的伪零，不是真没有。channels 照实空（一路都没跑）。
+        return _finish(meta, [], _report(
+            backend(), [], True,
+            "no-terms：查询未产出词面（拉丁/汉字以外的字形，如纯 kana/纯符号）"
+            "——词面通道与扩展通道都到不了，零命中是查询形态的伪零，不是真没有",
+            t0))
     if backend() == "hybrid":
         own = conn is None
         fconn = conn if conn is not None else _probe_conn(items)
@@ -179,9 +188,13 @@ def register_channel(name: str, fn) -> None:
       search 的降级根）**不咨询扩展通道**——降级档上已注册未跑的通道在
       channels 与 channel_errors 两处皆无，与未注册不可分（账面不假装跑过）。
       向量/图接线后做通道级归因时记住这个盲区。
-    - **items 不出进程**：通道拿到的是全宇宙进程内列表（含其他圈正文，圈隔离
-      只在融合输出侧强制）；必须出进程（远程 embedding 等）时**先自滤
-      scope+global**，圈内容不许越过结果级过滤外送。"""
+    - **items 出境面机制化自滤**（M1-G2-4 接线前收口）：通道 fn 收到的 items
+      已在调用边界按 scope+global 预滤（_channel_scope_guard，与融合输出侧
+      同一谓词；scope=None=全宇宙口径时不过滤，输出侧同）——「必须出进程
+      （远程 embedding 等）时先自滤」从文档责任变成机制，遗忘不再构成违约；
+      被弃置的超时线程持有的同样是预滤后的列表（出境窗口收窄）。scope=None
+      的全宇宙口径下预滤与输出侧同不过滤——远程通道在该口径的出境红线须
+      通道自带或调用方显式给 scope（残余窗口如实写明，_call_channel 注）。"""
     _CHANNELS[name] = fn
     _CHANNEL_BREAKER.pop(name, None)   # 同名覆盖 = 新配方生效，熔断计数一并复位
                                        # （挂死通道修好后 re-register 即恢复咨询）
@@ -276,6 +289,21 @@ def _fts_channel(conn, query: str, pool: int, scope: str | None) -> tuple:
         return False, []
 
 
+def _channel_scope_guard(fn):
+    """出境自滤包装（M1-G2-4 接线前收口，机制层）：items 先按 scope+global
+    预滤再交通道 fn——「圈内容不许越过结果级过滤外送」从 register_channel
+    契约末条的纯文档责任变成调用边界上的机制（唯一咨询点 _call_channel 强制，
+    register_channel 与直接写 _CHANNELS 的调用方——evals/ablation 换场器——
+    同受覆盖）。谓词与融合输出侧逐字一致（scope 真值时留 scope+global，scope
+    空 = 全宇宙口径时不过滤、输出侧同口径）：通道能投进融合的 id 集合不受
+    预滤影响，只少非本圈 wasted slots。"""
+    def guarded(items, query, limit, scope):
+        if scope:
+            items = [it for it in items if it.get("scope") in (scope, "global")]
+        return fn(items, query, limit, scope)
+    return guarded
+
+
 def _call_channel(name: str, items: list, query: str, limit: int,
                   scope: str | None) -> tuple:
     """扩展通道的受护栏调用 → (list/tuple 排名 | None, 错误 | None)。
@@ -304,10 +332,13 @@ def _call_channel(name: str, items: list, query: str, limit: int,
     退出，但 serve 常驻下每次超时泄漏一个线程；熔断后增长封顶在 K 个）；
     持有 GIL 不放的 native 挂死连 join 都到不了，那需要进程隔离（subprocess），
     不在本护栏承诺内。**数据出境窗口**：超时弃置不撤销 items 已交付的事实——
-    被弃线程若稍后才完成，仍持有完整宇宙列表并可能把内容外送进程外，通道契约
-    的 scope 自滤责任不因弃置消失（register_channel 契约末条）；护栏保的是
-    「检索与 worker 不被钉死、失败有账、线程有界」，不是替通道兜底无限挂起、
-    更不是数据出境的裁断——通道作者的正道仍是通道内部自带超时、快进快出。
+    但被弃线程持有的是**调用边界预滤后的列表**（_channel_scope_guard：scope
+    真值时只剩 scope+global，与融合输出侧同一谓词），出境面收窄到结果级过滤
+    同口径；scope=None（全宇宙口径，CLI 默认）时预滤与输出侧同不过滤——远程
+    通道（M1-G2-4 接线）在该口径下的出境红线须由通道自带或调用方显式给
+    scope，这是如实写明的残余窗口。护栏保的是「检索与 worker 不被钉死、失败
+    有账、线程有界」，不是替通道兜底无限挂起、更不是数据出境的裁断——通道
+    作者的正道仍是通道内部自带超时、快进快出。
     """
     # threading 惰性 import（v3.4.2 热点 cli_startup_import_chain 的 ledger/
     # fts_index 先例）：只有注册了扩展通道的检索才走到这里，core 快路径不背。
@@ -318,11 +349,17 @@ def _call_channel(name: str, items: list, query: str, limit: int,
     if streak >= CHANNEL_BREAKER_K:
         return None, ("熔断: 连续 %d 次超时，跳过不咨询（恢复 = re-register "
                       "复位或进程重启）" % streak)
+    # **起跑前快照 + 出境自滤**（M1-G2-4 接线前收口）：fn 在主线程取定并包上
+    # scope+global 预滤（_channel_scope_guard）再进闭包——起跑与执行之间同名
+    # re-register（register_channel 契约「同名覆盖=新配方生效」）不得偷换本次
+    # 咨询的配方（TOCTOU，修复前 _run 线程内再查 _CHANNELS[name]），出境面也
+    # 不再依赖通道代码自律（唯一咨询点强制，直接写 _CHANNELS 的调用方同受覆盖）。
+    fn = _channel_scope_guard(_CHANNELS[name])
     out: dict = {}
 
     def _run() -> None:
         try:
-            out["ranking"] = _CHANNELS[name](items, query, limit, scope)
+            out["ranking"] = fn(items, query, limit, scope)
         except BaseException as exc:  # noqa: BLE001 — 失败不阻塞检索；BaseException
                                       # （通道内 sys.exit 等击穿）也记**真异常类名**
                                       # 再转错误形态（"SystemExit: 2"）——threading

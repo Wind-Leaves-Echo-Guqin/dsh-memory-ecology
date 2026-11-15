@@ -2009,13 +2009,14 @@ class TestHybridSearch(Base):
                          "LAST_SEARCH 预留读口与 meta 两出口账目不一致")
 
     def test_channel_contract_items_stay_in_process_or_self_filter(self):
-        """安全契约（security#1，M1-G2-4 向量通道接线前钉死）：通道拿到的是
-        **全宇宙进程内对象**（含其他圈正文——圈隔离只在融合输出侧强制），所以
-        「items 不出进程；若必须出进程（远程 embedding 等）则先自滤 scope+global」
-        是通道实现侧的硬约束（契约正文钉在 register_channel）。两头钉：
-        (1) 承重面——交给通道的确实是无过滤宇宙的**同一进程内对象**（自滤条款
-        不是装饰）；(2) 自滤口径的可执行参照——模拟远程 sink，scope=a 下跨过
-        （模拟）进程边界的正文只能是 a/global，b 圈正文出界即失败。"""
+        """安全契约（security#1，M1-G2-4 向量通道接线前钉死；出境自滤已机制化
+        ——M1-G2-4 接线前收口）：通道拿到的 items 已在**调用边界**按 scope+global
+        预滤（_channel_scope_guard，与融合输出侧同一谓词）——原「通道实现侧
+        自滤」的纯文档责任升为机制层（不靠通道自律，直接写 _CHANNELS 的调用方
+        同受覆盖），通道侧自滤降为纵深防御。两头钉：
+        (1) 承重面——b 圈正文不在交付面内（机制强制）、本圈正文不被错杀；
+        (2) 端到端不变式保留——模拟远程 sink，scope=a 下跨过（模拟）进程边界
+        的正文只能是 a/global，b 圈正文出界即失败（参照通道自带的自滤照旧）。"""
         self.init()
         self.deposit("A 圈机密：内部密钥轮换表", scope="a")
         self.deposit("B 圈机密：另一套静态令牌", scope="b")
@@ -2037,8 +2038,8 @@ class TestHybridSearch(Base):
         sent: list = []   # （模拟）跨进程边界的 sink：远程 embedding 收到的正文
 
         def vec_like(items_, query, limit, scope_):
-            # M1-G2-4 的参照形：出进程前先自滤 scope+global（契约正文钉在
-            # register_channel）；通道拿到的调用面先拍下来当证据。
+            # M1-G2-4 的参照形：通道侧自滤留作纵深防御（机制层已在调用边界
+            # 预滤——两道防线任一失效都不越过结果级口径）；调用面拍下来当证据。
             handed["items"], handed["scope"] = items_, scope_
             visible = [it for it in items_
                        if not scope_ or it.get("scope") in (scope_, "global")]
@@ -2054,16 +2055,125 @@ class TestHybridSearch(Base):
                 ro.close()
         self.assertIn("vec", meta["channels"],
                       "成功零命中的通道没进披露（零命中 ≠ 缺席的口径被改回去了）")
-        self.assertIs(handed["items"], items,
-                      "通道拿到的不是调用方的进程内列表（items 不出进程的前提面变了）")
-        self.assertTrue(any("静态令牌" in it["body"] for it in handed["items"]),
-                        "通道拿到的 items 已被预滤——契约前提变了，自滤条款不再承重，"
-                        "改契约先改这条")
+        self.assertIsNot(handed["items"], items,
+                         "交付面回到了调用方原宇宙对象——调用边界预滤被绕过"
+                         "（机制层自滤失效，security#1 前置洞重开）")
+        self.assertFalse(any("静态令牌" in it["body"] for it in handed["items"]),
+                         "b 圈正文还在通道交付面里——出境自滤没机制化"
+                         "（security#1 前置洞重开）")
+        self.assertTrue(any("密钥轮换表" in it["body"] for it in handed["items"]),
+                        "本圈正文被预滤错杀（预滤只滤圈外，不动本圈可见面）")
         self.assertTrue(sent, "自滤参照通道零外送（测试自己没跑起来）")
         self.assertNotIn("静态令牌", "".join(sent),
                          "b 圈正文越过自滤出了进程（security#1 泄漏）")
         self.assertIn("密钥轮换表", "".join(sent),
                       "本圈正文被自滤错杀（自滤只滤圈外，不动本圈可见面）")
+
+    def test_channel_items_scope_guard_mechanized(self):
+        """出境自滤机制化（M1-G2-4 接线前收口）：通道 fn 收到的 items 已按
+        scope+global 预滤（与融合输出侧同一谓词），scope=None（全宇宙口径，
+        CLI 默认）不预滤——与输出侧同口径。机制层在唯一咨询点 _call_channel
+        强制，直接写 _CHANNELS 的调用方同受覆盖。"""
+        items = [{"fm": {"id": "g1"}, "scope": "global", "body": "x"},
+                 {"fm": {"id": "w1"}, "scope": "work", "body": "x"},
+                 {"fm": {"id": "s1"}, "scope": "secret", "body": "x"}]
+        seen = {}
+
+        def spy(items_, query, limit, scope):
+            seen["scopes"] = sorted({i.get("scope") for i in items_})
+            return []
+
+        with self._channels({"spy": spy}):
+            retrieve._call_channel("spy", items, "q", 5, "work")
+            self.assertEqual(seen["scopes"], ["global", "work"],
+                             "圈内容越过了调用边界预滤（出境面仍靠通道自律）")
+            retrieve._call_channel("spy", items, "q", 5, None)
+            self.assertEqual(seen["scopes"], ["global", "secret", "work"],
+                             "scope=None 全宇宙口径被预滤（与输出侧口径漂移）")
+
+    def test_channel_fn_snapshot_before_thread_start(self):
+        """TOCTOU 收口（M1-G2-4 接线前）：咨询的 fn 在**线程起跑前**快照进闭包
+        ——起跑与执行之间同名 re-register（「同名覆盖=新配方生效」）不得偷换
+        本次咨询的配方（修复前 _run 线程内再查 _CHANNELS[name]）。用代理 dict
+        拦住通道线程内的查表、放行主线程的起跑前快照，把竞争窗放大成确定性：
+        修复后本次咨询根本不在线程内查表（旧配方照跑）；未修复则查到新配方。"""
+        import threading as threading_mod
+        calls = {"old": 0, "new": 0}
+        consulted = threading_mod.Event()   # 旧配方真被调用（主线程快照已过）
+
+        def old(items_, query, limit, scope):
+            calls["old"] += 1
+            consulted.set()   # 快照语义的锚：helper 在此**之后**才许 re-register
+            return ["old-id"]
+
+        def new(items_, query, limit, scope):
+            calls["new"] += 1
+            return ["new-id"]
+
+        swapped = threading_mod.Event()
+
+        class _BlockingLookup(dict):
+            # 只拦通道线程内对 "snap" 的取值（主线程的起跑前快照放行）：
+            # 未修复实现在线程内查表会卡到 swapped（re-register 完成后放行）
+            # ——竞争窗被放大成确定性；修复实现线程内不查表，照常快跑。
+            def __getitem__(self, k):
+                if (k == "snap"
+                        and threading_mod.current_thread().name.startswith(
+                            "eco-channel-")):
+                    swapped.wait(2.0)
+                return dict.__getitem__(self, k)
+
+        proxy = _BlockingLookup({"snap": old})
+        real_table = retrieve._CHANNELS          # 按对象身份还原（helper 迟到注册只落代理）
+        saved_breaker = dict(retrieve._CHANNEL_BREAKER)
+
+        def re_register_then_release():
+            # 等「旧配方已被调用」（= 主线程快照已定）再同名覆盖——否则 helper
+            # 与主线程快照自身赛跑，测试就测不出被测语义（未修复实现反而可能
+            # 撞上先注册的窗口而侥幸「过」）。
+            consulted.wait(2.0)
+            retrieve.register_channel("snap", new)   # 同名覆盖（新配方生效）
+            swapped.set()
+
+        helper = threading_mod.Thread(target=re_register_then_release,
+                                      name="eco-test-reregister", daemon=True)
+        try:
+            retrieve._CHANNELS = proxy
+            helper.start()
+            ranking, err = retrieve._call_channel("snap", [], "q", 5, None)
+        finally:
+            helper.join(2.0)   # helper 的注册先于收尾（迟到写只进代理/被 pop 弹外）
+            retrieve._CHANNELS = real_table
+            real_table.pop("snap", None)
+            retrieve._CHANNEL_BREAKER.clear()
+            retrieve._CHANNEL_BREAKER.update(saved_breaker)
+        self.assertIsNone(err)
+        self.assertEqual(ranking, ["old-id"],
+                         "起跑与执行之间的同名 re-register 偷换了本次咨询的配方"
+                         "（fn 未在线程起跑前快照，TOCTOU 重开）")
+        self.assertEqual((calls["old"], calls["new"]), (1, 0),
+                         "本次咨询跑到新配方上（快照语义破坏）")
+
+    def test_no_terms_flags_pseudo_zero_hit(self):
+        """no-terms 早退纳入零命中旗标口径（M1-G2-4 接线前收口）：纯 kana/纯符号
+        查询未产出词面 → 早退先于**一切**通道（包括收原始 query 的扩展通道），
+        degraded=True + reason 讲清「伪零」——修复前 degraded=False 把「查询
+        形态的伪零」与「小库 scan 兜底的真没有」两态混为一谈（假安心）。"""
+        root, items = self._seed_root()
+        consulted = []
+        with self._channels({"spy": lambda *a: consulted.append(1) or []}):
+            meta = {}
+            self.assertEqual(retrieve.search(items, "ァィウェェォ", meta=meta), [])
+            self.assertTrue(meta["degraded"],
+                            "no-terms 零命中没出旗（伪零装真没有）")
+            self.assertIn("no-terms", meta["reason"])
+            self.assertEqual(meta["channels"], [], "一路通道都没跑，照实空")
+            meta2 = {}
+            retrieve.search(items, "!!!!", meta=meta2)   # 纯符号同口径
+            self.assertTrue(meta2["degraded"])
+            self.assertIn("no-terms", meta2["reason"])
+            self.assertEqual(consulted, [],
+                             "no-terms 早退咨询了扩展通道（早退先于一切通道）")
 
 
 # ── 圈 ────────────────────────────────────────────────────────────────

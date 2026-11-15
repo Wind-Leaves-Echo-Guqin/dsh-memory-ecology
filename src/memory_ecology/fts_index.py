@@ -112,7 +112,13 @@ def rebuild(conn, items: list) -> int:
 
 def upsert(conn, item: dict) -> None:
     """增量单条（同 id 先删后插）。索引不可用 → 静默返回（派生索引永不为
-    写路径加锁；缺的一致性由删表重放兜底，见 rebuild docstring）。"""
+    写路径加锁；缺的一致性由删表重放兜底，见 rebuild docstring）。
+
+    **事务边界归调用方**（M1-G4-3 接线契约，钉测在 tests/test_fts_index.py）：
+    本函数不 commit——DELETE/INSERT 留在调用方事务里，接线方必须随批自管
+    提交点（与账本行同批提交才能拿到「索引账与事实同生共死」）；把「调过
+    upsert」当「已持久」会在崩溃时静默丢增量（派生索引可 rebuild 重放，不算
+    事实丢失，但别拿它当提交点）。"""
     if conn is None or not ensure(conn):
         return
     try:
@@ -129,7 +135,8 @@ def remove(conn, ident: str) -> None:
 
     WHERE id=? 走 UNINDEXED 列的全表扫（C 层；10 万行库实测 ~30ms/次）——
     增量维护是缓冲写路径的兜底原语，热路径的批量 flush 由调用方摊销；
-    不做行号映射副表（第二事实源即漂移）。
+    不做行号映射副表（第二事实源即漂移）。事务边界归调用方（不 commit，
+    契约同 upsert docstring）。
     """
     if conn is None or not ensure(conn):
         return

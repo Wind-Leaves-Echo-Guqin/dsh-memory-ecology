@@ -185,6 +185,39 @@ class TestSearch(Base):
                           fts_index.search(self.conn, "unique-token-xyz")), (4, []))
 
 
+class TestTxnBoundary(Base):
+    """M1-G4-3 接线契约（robustness 收口）：upsert/remove **不 commit**——
+    增量留在调用方事务里，第二连接不可见，调用方 commit 后才对库可见。
+    把「调过 upsert = 已持久」的误读钉死（契约文本见两函数 docstring）。"""
+
+    def test_upsert_remove_stay_in_caller_txn(self):
+        self.assertTrue(fts_index.ensure(self.conn))
+        fts_index.upsert(self.conn, {"id": "t1", "body": "事务边界钉子 token-q",
+                                     "scope": "global"})
+        self.assertTrue(self.conn.in_transaction,
+                        "upsert 后不在事务里 = 有人代管了提交点（契约漂移）")
+        other = ledger.open_ro(self.tmp / "eco.db")   # 第二连接：未提交不可见
+        try:
+            self.assertEqual(fts_index.count(other), 0)
+        finally:
+            other.close()
+        self.conn.commit()
+        other = ledger.open_ro(self.tmp / "eco.db")
+        try:
+            self.assertEqual([r["id"] for r in
+                              fts_index.search(other, "token-q")], ["t1"])
+        finally:
+            other.close()
+        fts_index.remove(self.conn, "t1")
+        self.assertTrue(self.conn.in_transaction)     # remove 同契约
+        self.conn.commit()
+        other = ledger.open_ro(self.tmp / "eco.db")
+        try:
+            self.assertEqual(fts_index.count(other), 0)
+        finally:
+            other.close()
+
+
 class TestReplayBitIdentical(Base):
     """验收 1：删表重放重建逐位一致（输入打乱也不影响——rebuild 内部排序）。"""
 

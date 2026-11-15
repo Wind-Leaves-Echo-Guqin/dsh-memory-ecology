@@ -614,7 +614,18 @@ def scope_of_file(f: Path, pending_root: Path | None = None) -> str:
     return norm_scope(rel.parts[0]) if len(rel.parts) > 1 else "global"
 
 
-def mark_consumed(pending_dir: Path, only: set[str] | None = None) -> int:
+def _collect_fps(f: Path, pend: Path, body_max: int = BODY_MAX) -> set[str]:
+    """单候选文件的指纹集（消费归集与 replay presence 同一口径）：行形 →
+    candidate_fp（scope 按相对 pending 首段归一，与 replay 逐字一致）。读不了
+    → OSError 上抛（调用方各自 fail-closed：归集侧跳过该文件不消费）。"""
+    sc = scope_of_file(f, pend)
+    raw = paths.read_text(f, strict=True)
+    return {candidate_fp(sc, line, body_max)[0]
+            for line in candidate_lines_of_text(raw)}
+
+
+def mark_consumed(pending_dir: Path, only: set[str] | None = None,
+                  conn=None, fps: set[str] | None = None) -> int:
     """消费后改名 `.done.md`。`only=None` 消费全部。
 
     **`only` 必须是"相对 pending 的 posix 路径"集合**（不是文件名）。
@@ -622,11 +633,27 @@ def mark_consumed(pending_dir: Path, only: set[str] | None = None) -> int:
     同名，只整合了前者却把后者也改名 → **后者永远不再参与整合**（实测：返回
     `new=1 consumed_files=2`，另一圈那条从未入库却已成 .done）。
     截断保护也要靠它（只消费本轮真正整合完的文件）。
-    """
+
+    `conn`（可选，M1-G4-3 接线前收口 ③ 裁决方案②）：可写账本连接时，消费
+    文件的指纹**先归集进 candidate_consumed 并提交、再改名**——「已改名必已
+    归集」由此成立（rename 不进 sqlite 事务，同 commit 的可达形态是归集先
+    行：反向窗口「已归集未改名」是良态，指纹仍在活文件里、replay 在场判据
+    与门① 整合照常）；「改名了但没记 fp」第三态消除。读不了的文件不归集也
+    不改名（留在活树重试，门① 指纹幂等吸收重整）。conn=None 时与旧行为
+    逐字节一致（fail-open：不归集；replay 对未归集消费的覆盖缺角见
+    replay_pending docstring 已知边界）。
+
+    `fps`（可选，随 conn 用）：调用方**已读过**这些文件的指纹集（gates 门①
+    主循环单遍读口径的产出，v3.4.2 热点 9——本函数不再回读文件付第二遍）；
+    必须与 `only` 同源同口径（candidate_fp）。缺省时按文件回读提取（直调
+    场景，不在门① 热路径上）。"""
     n = 0
     p = Path(pending_dir)
     if not p.is_dir():
         return 0
+    todo: list = []
+    todo: list[Path] = []
+    collected: set[str] = set()
     for f in sorted(p.rglob("*.md")):
         rel = f.relative_to(p)
         if "archive" in rel.parts or "quarantine" in rel.parts:
@@ -635,6 +662,25 @@ def mark_consumed(pending_dir: Path, only: set[str] | None = None) -> int:
             continue
         if only is not None and rel.as_posix() not in only:
             continue
+        if conn is not None and fps is None:
+            try:
+                collected |= _collect_fps(f, p)
+            except OSError:
+                continue   # 读不了 = 不可归集 = 不可消费（宁留活树，不造第三态）
+        todo.append(f)
+    if conn is not None and todo:
+        import sqlite3
+        record = fps if fps is not None else collected
+        try:
+            conn.executemany(
+                "INSERT OR IGNORE INTO candidate_consumed VALUES (?,?)",
+                [(fp, paths.now()) for fp in sorted(record)])
+            conn.commit()   # 归集先落定（改名前）——第三态消除的关键序
+        except sqlite3.Error:
+            return 0   # 归集失败 = 不消费（fail-closed）：带 conn 路径改名以归集
+                       # 落定为前提，归集不了就整批留在活树下轮重试（门① 幂等
+                       # 吸收重整）；不带 conn 的旧路径才允许纯改名
+    for f in todo:
         target = f.with_name(f.name + ".done.md")
         if target.exists():
             target = f.with_name("%s.%s.done.md" % (f.name, paths.stamp_ms()))
@@ -721,6 +767,14 @@ class WritePipeline:
     `root` 收数据根 Path（rootmod.Root.path / bench Sandbox.root 同收）。
     连接**惰性打开**（首次 deposit 才开库，构造零副作用）；close 幂等，
     支持 with 语句。
+
+    **锁窗契约**（serve 常驻接入 M1-G4-3 必读）：缓冲窗口 = 未提交事务，在
+    WAL 下持**写锁**——批内（deposit 后未 flush/commit）第二进程的写面会阻塞
+    到其 busy timeout（robustness 实探：第二连接 3.4s 撞 database is locked）。
+    常驻接入必须二选一：**批末即 flush**（每请求/每批终点收尾，锁窗 ≤ 单批
+    处理时长）或**写面独占文档化**（serve 持管线期间声明不接受并行写方）。
+    只读面不受影响（WAL 读写不互斥）。flush/commit 即释放写锁——由
+    tests/test_write_pipeline.py 锁窗测试钉死。
     """
 
     def __init__(self, root, flush_limit: int = CANDIDATE_FLUSH_LIMIT):
@@ -732,6 +786,26 @@ class WritePipeline:
         self._md: dict = {}     # 待批写 md：文件 → [(fp, 行), ...]
         self.deposited = 0      # 累计有效投递行（不含空文本拒绝）
         self.md_lines = 0       # 累计已随 flush 落盘的 md 行
+        self._rootobj = None    # 惰性自证缓存（_certified_root，首笔 deposit 付一次）
+
+    def _certified_root(self):
+        """首笔投递前的只读自证（与 cli.cmd_deposit 的 root.readonly 阀同一对象、
+        同一载荷形状）。
+
+        open_rw 对「已标记只读」的根照样可写（eco.db 层面无阻拦）——阀不下沉到
+        原语，接线层再漏挂 cli 同款阀时缺陷面就静默扩大（robustness 收口，
+        等价断言钉进 tests/test_write_pipeline.py）。阀只拦**已标记**只读
+        （root.json 在场而自证失败：损坏/schema 不匹配/探针不可写）——无
+        root.json 的裸根是原语的合法沙盒形态（bench/单元口径故意不 init），
+        不在此拒；cli 的完整四态阀（含 not-initialized）在接线层持有 Root
+        对象处生效（cmd_deposit 原样）。Root.open(create=False) 在缺 root.json
+        时早退（只读不写盘、无探针副作用）；已初始化根付一次 writability
+        探针，结果按管线实例缓存。惰性 import：root.py 模块级 import store
+        （reverse 依赖），store 不进 root 的 import 链（仓库惯例同 ledger）。"""
+        if self._rootobj is None:
+            from . import root as rootmod
+            self._rootobj = rootmod.Root(self.root).open(create=False)
+        return self._rootobj
 
     def _connection(self):
         if self._conn is None:
@@ -754,17 +828,20 @@ class WritePipeline:
             不静默落进可见面最宽的 global（cmd_deposit 同一输入 exit 5）；
           ② 只读圈拒绝——circle_readonly 的圈照投等于绕过圈级只读阀；
           ③ 部分塌缩警示——混合名（如「机密圈X」→「x」）照投但 warn 回执让
-            投递方看见改名这一步（cli.py 同款文案，M1-G4-3 等价断言的第三项）。
+            投递方看见改名这一步（cli.py 同款文案，M1-G4-3 等价断言的第三项）；
+          ④ root.readonly 阀（robustness 收口，本批下沉到原语）——**已标记只读**
+            的根（root.json 在场而自证失败：损坏/schema 不匹配/探针不可写）
+            open_rw 照样可写，这里在开库前按 cli 同一对象拒绝（readonly_payload
+            同一载荷形状）；无 root.json 的裸根不在此列（原语沙盒形态，完整
+            四态阀在接线层 cmd_deposit）。
 
         **账本先行**（错误路径不变式）：先 INSERT 成功、再入 _md 缓冲——库打不开/
         INSERT 失败时 _md 不残留该行，调用方即便吞掉返回值继续跑，flush_md 也不
         会把「账本侧零行」的 md 写上盘（重试即 md 重复行、occurrences 双计）。
-
-        与 cli 的残余差额（接线项 M1-G4-3 必须断言等价，不许静默扩大）：cli 的
-        root.readonly 阀（root.json 损坏/未初始化/schema 不匹配 → exit 3）在这里
-        不设——管线是原语，TestWritePipelineUnit 与 bench 沙盒故意用裸根；不可写
-        根已由账本先行 fail-closed 兜住（open_rw/INSERT 抛 → ok:False，md 不写）。
         """
+        r = self._certified_root()
+        if r.readonly and r.meta_path.is_file():
+            return r.readonly_payload()
         text = paths.norm_text(text)[:BODY_MAX]
         if not text:
             return {"ok": False, "error": "empty-text"}
@@ -813,16 +890,26 @@ class WritePipeline:
 
     def commit(self) -> int:
         """持久点：缓冲行 WAL 提交（md 不动——此刻崩溃由 replay_pending 收敛）。
-        返回本次提交的行数；无连接/无未提交行时零成本。"""
-        n, self._rows = self._rows, 0
+        返回本次提交的行数；无连接/无未提交行时零成本。水位在 commit **成功后**
+        才清零（robustness 收口）：先清后提时 commit 抛错（盘满/锁 busy）会把
+        行数账清零，未提交行成孤儿——后续 commit 因水位 0 跳过，行滞留到 close
+        隐式回滚（账本行丢了而调用方拿过 ok:True）。提交失败水位原样保留，
+        下次 commit 以同一行数重试。"""
+        n = self._rows
         if n and self._conn is not None:
             self._conn.commit()
+        self._rows = 0
         return n
 
     def flush_md(self, drain: bool = False) -> int:
         """只写 md 批（不 commit）。`drain=True` 时顺带删除已落 md 文件的暂存行
         （DELETE 随调用方下一次 commit 落定）。写失败的文件整批留在缓冲等下次
-        flush 重试（不静默丢；账本行已兜底，最坏由 replay_pending 补）。"""
+        flush 重试（不静默丢；账本行已兜底，最坏由 replay_pending 补）。排空
+        DELETE 失败与本类其余账面错误同形状吸收（robustness 收口：此前裸抛，
+        是全类唯一往外扔 sqlite3.Error 的账面写点——deposit 回执 ok:False、md
+        写留批重试，都不抛）：md 已落盘、暂存行原样保留，replay_pending 按
+        fp 在场幂等排空，不重写行。"""
+        import sqlite3
         n = 0
         for f in sorted(self._md):
             items = self._md[f]
@@ -833,8 +920,12 @@ class WritePipeline:
             del self._md[f]
             n += len(items)
             if drain and self._conn is not None:
-                self._conn.executemany("DELETE FROM candidate_stage WHERE fp=?",
-                                       [(fp,) for fp, _l in items])
+                try:
+                    self._conn.executemany(
+                        "DELETE FROM candidate_stage WHERE fp=?",
+                        [(fp,) for fp, _l in items])
+                except sqlite3.Error:
+                    pass
         self.md_lines += n
         return n
 
@@ -875,6 +966,24 @@ def replay_pending(conn, root, body_max: int = BODY_MAX) -> dict:
     fsync 债同款：账本为准，绝不静默丢）。旧库没有暂存表 → no-op（无从
     丢起的窗口）。幂等：重放重入按 fp 在场判定，第二遍 replayed=0。
 
+    出界（robustness 收口 ③，裁决 2026-11-15 方案②「消费侧 fp 归集表」）：
+    presence 扫描原为全读 pending 树全部 md（.done/.rejected 原地改名后**永不
+    剪枝**，无界累积；接线 M1-G4-3 起对账进 reconcile 前置，热度上升）。本批
+    收口：**暂存表空 → 零扫描**（常态——行秒级排空——重启对账近零成本）；
+    恢复路径改为**窄扫**：已消费指纹从 `candidate_consumed` 归集表直取
+    （mark_consumed(conn=...) 归集先提交、改名后行——「已改名必已归集」），
+    只读**活 pending** 文件；语义与「已消费的候选不得复活/静默排空不重写」
+    逐字节一致（裁决否决了 mtime 截窗——那会翻转同 fp 重投语义）。覆盖自愈：
+    归集表空而已消费文件在场（老库升级首跑/无 conn 消费后的缺口）→ 退回全扫
+    并把读到的已消费指纹**回填归集表**（一次性成本，此后窄扫）。
+    已知边界（如实写明）：`mark_consumed` 不带 conn 的消费不进归集表，且表
+    非空时 replay 的窄扫探测不到这种缺口（改名保 mtime，无覆盖信号可查）——
+    生产唯一调用方 gates 显式传 conn（缺口只在直接调用方的测试/工具场景，
+    出现即「同 fp 重投被补写交付」的复活窗口；彻底关死需逐文件覆盖账，超出
+    本裁决 schema，登记为已知边界）。.done 文件名的**列举**仍是 O(全部历史)
+    （无内容读）——按龄归集/剪枝把文件搬出 pending 树是后续独立优化，不在
+    本裁决范围。
+
     `conn` 必须可写（root.connect()——要排空暂存行）；`root` 是数据根 Path。
     返回 {staged, replayed, drained, files, errors}。
     """
@@ -891,20 +1000,59 @@ def replay_pending(conn, root, body_max: int = BODY_MAX) -> dict:
     out["staged"] = len(rows)
     pend = Path(root) / "memories" / "pending"
     present: set[str] = set()
-    if pend.is_dir():
+    # 归集表取已消费指纹（ledger._SCHEMA 建表，任何 open_rw 都有；防御旧库
+    # 异常形态——读不了当空表走全扫回填，宁滥勿缺）。
+    consumed_fps: set[str] = set()
+    try:
+        consumed_fps = {fp for (fp,) in
+                        conn.execute("SELECT fp FROM candidate_consumed")}
+    except sqlite3.Error:
+        consumed_fps = set()
+    if rows and pend.is_dir():   # 空暂存表零扫描（出界常态）
+        active: list[Path] = []
+        consumed_files: list[Path] = []
         for f in sorted(pend.rglob("*.md")):
             try:
                 rel = f.relative_to(pend)
             except ValueError:
                 continue
-            sc = norm_scope(rel.parts[0]) if len(rel.parts) > 1 else "global"
+            if "archive" in rel.parts or "quarantine" in rel.parts:
+                # 归档/隔离区同消费桶：表空全扫时照旧算在场（与原判据逐字节
+                # 一致）；窄扫由归集表覆盖——未来往这里写文件的机制必须同步记
+                # candidate_consumed（已知边界见 docstring）。
+                consumed_files.append(f)
+                continue
+            (consumed_files if not is_pending_active(f.name)
+             else active).append(f)
+        if not consumed_fps and consumed_files:
+            scan_files = consumed_files + active   # 覆盖自愈：全扫 + 回填（见 docstring）
+            backfill = True
+        else:
+            scan_files = active   # 窄扫：已消费指纹归集表直取，不读历史文件
+            backfill = False
+        present |= consumed_fps   # 归集表 = 已消费在场（窄扫模式下唯一来源；全扫模式重叠无害）
+        consumed_set = set(consumed_files)
+        for f in scan_files:
+            sc = norm_scope(f.relative_to(pend).parts[0]) \
+                if len(f.relative_to(pend).parts) > 1 else "global"
             try:
                 raw = paths.read_text(f, strict=True)
             except OSError:
                 continue   # 读不了的文件本轮不判「在场」——行按缺失补写（宁滥勿缺）
+            file_fps = set()
             for line in candidate_lines_of_text(raw):
                 fp, _ = candidate_fp(sc, line, body_max)
                 present.add(fp)
+                file_fps.add(fp)
+            if backfill and f in consumed_set:   # 归档/隔离区也在桶内（按桶记，不按名后缀）
+                consumed_fps.update(file_fps)
+        if backfill and consumed_fps:
+            try:
+                conn.executemany(
+                    "INSERT OR IGNORE INTO candidate_consumed VALUES (?,?)",
+                    [(fp, paths.now()) for fp in sorted(consumed_fps)])
+            except sqlite3.Error:
+                pass   # 回填失败下次重试（表仍空 → 仍全扫，宁滥勿缺）
     todo: dict = {}
     for fp, kind, scope, text, sess, first_seen in rows:
         text = str(text or "")
