@@ -286,7 +286,14 @@ def integrate(root, archive: bool = True, dry_run: bool = False,
                 if unconsumed == 0:
                     consumable.add(p.relative_to(root.pending).as_posix())
                     consumed_fps.update(fps)
-            n = store.mark_consumed(root.pending, only=consumable) if consumable else 0
+            # conn+fps 显式传参（M1-G4-3 接线前收口 ③ 裁决方案②）：消费指纹先归集
+            # candidate_consumed 并提交、再改名（「已改名必已归集」）——replay 的
+            # 窄扫（不读历史 .done/.rejected）以此为前提。fps 用主循环单遍读的
+            # 产出（v3.4.2 热点 9：归集不回读文件付第二遍）；无 conn 的调用方
+            # 退回纯改名（fail-open，已知边界见 store.replay_pending docstring）。
+            n = (store.mark_consumed(root.pending, only=consumable, conn=conn,
+                                     fps=consumed_fps)
+                 if consumable else 0)
             # **H3 防回退**：已消费文件里的候选指纹，不能再留在 `known` 里参与判重。
             # 否则同一句话只要被投递第二次（改标点就够），就会再次以 "dup" 身份
             # 去 `+1 occurrences`，于是"不新增任何候选、连跑 reconcile"也能无限灌水

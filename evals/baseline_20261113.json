@@ -1,6 +1,6 @@
 {
   "schema": "eco-bench-baseline/1",
-  "description": "护栏 2× 基线（M0-G3-2）—— tools/bench.py --json 的 2026-11-13 本机实跑值归档。护栏判据见 tests/test_bench_guardrail.py：任一 target 实测 ms 超 2× 本表基线即红；新 target 落地（M1-G4-3/M7-G3-1 追加）时本表同步扩行，护栏按行自动覆盖。 M1-G4-3 扩展（2026-11-14 同机同口径实跑归档，extension 字段登记）：追加 fts_ingest@279k/vec_backfill_rate/vec_query@50k_partitioned/write_pipeline_endtoend_{durable,buffered}@5k/fts_query@{5k,50k,500k,1M}×{cold,warm}/hybrid_query@50k×{cold,warm}/scale_curve@1M 共 16 行——护栏按行自动覆盖；measured_at 保持原 17 行的全量实跑时点。唯一例外 scale_curve@1M 斜率行：按 guardrail.slope_row 专口判（固定判据 <1 + 专口倍数，基线经 --variance 5 中位重归档），普通 2× 在亚毫秒 p50 拟合的斜率上噪声脆弱（评审必改）。",
+  "description": "护栏 2× 基线（M0-G3-2）—— tools/bench.py --json 的 2026-11-13 本机实跑值归档。护栏判据见 tests/test_bench_guardrail.py：任一 target 实测 ms 超 2× 本表基线即红；新 target 落地（M1-G4-3/M7-G3-1 追加）时本表同步扩行，护栏按行自动覆盖。 M1-G4-3 扩展（2026-11-14 同机同口径实跑归档，extension 字段登记）：追加 fts_ingest@279k/vec_backfill_rate/vec_query@50k_partitioned/write_pipeline_endtoend_{durable,buffered}@5k/fts_query@{5k,50k,500k,1M}×{cold,warm}/hybrid_query@50k×{cold,warm}/scale_curve@1M 共 16 行——护栏按行自动覆盖；measured_at 保持原 17 行的全量实跑时点。唯一例外 scale_curve@1M 斜率行：按 guardrail.slope_row 专口判（固定判据 <1 + 专口倍数，基线经 --variance 5 中位重归档），普通 2× 在亚毫秒 p50 拟合的斜率上噪声脆弱（评审必改）。 M0-G3 第 2 轮（2026-11-15）：circles/health/cli_startup 三行 note 按蓝图全局硬约束回滚至 v3.4.2 冻结口径（「既有 12 项 TARGETS 名单与 note 逐字不变」），对账计数按当前代码同机实跑回填（ms 锚值不动；circles 计数逐轮稳定照常聚合，health/cli_startup 行注内嵌实测值 --variance N>1 下轮间漂移由 merge_rounds 宁停不凑，登记见 CHANGELOG 未发布节）。 M0-G3 第 2 轮裁决（2026-11-15，A 方案）：cli_startup 行注内嵌的每轮实测值由护栏按值槽模板归一比对（tests/test_bench_guardrail.py NOTE_VALUE_SLOTS，槽位须命中带符号合法数值形态（可负——负载下双独立中位可真实倒置出负开销）、其余文本逐字）——重归档-重跑流程经实证结构性不收敛（同机 6 次采样 26.1-29.4ms 连续分布），数值真实性由行 ms 的 2× 护栏与槽位合法性双守，ms 锚值不动。",
   "measured_at": "2026-11-13T10:31:09+08:00",
   "command": "python tools/bench.py --json",
   "environment": {
@@ -35,7 +35,7 @@
     {
       "target": "cmd_circles_perscope_full_reread",
       "ms": 47.125,
-      "note": "读侧沙盒（300 detail 分布 global+8 圈 +8 声明圈+5000 hit）；`circles`；预热跑（=计数轮，冷路径）对账 load_detail 实测计数随跑打 stderr（1 次计数 + 每圈 catalog_payload 各重读一遍 root.items()，cli.py:332——修复判据 = 1）；端到端参照见 hit_stats@search_e2e（同沙盒同规模 search）"
+      "note": "读侧沙盒（300 detail 分布 global+8 圈 +8 声明圈+5000 hit）；`circles`；预热跑对账 load_detail=1 次（1 次计数 + 每圈 catalog_payload 各重读一遍 root.items()，cli.py:332——修复判据 = 1）；端到端参照见 hit_stats@search_e2e（同沙盒同规模 search）"
     },
     {
       "target": "hit_stats_groupby_growth",
@@ -60,7 +60,7 @@
     {
       "target": "cli_startup_import_chain",
       "ms": 37.559,
-      "note": "子进程 `python -m memory_ecology --root <沙盒> version` 8 次取中位（runpy + import 链 + version 自检读版本位文件，--root 只指沙盒；快路径无 root.open 探针写删）；裸解释器 `python -c pass` 同法取中位作对照（实测值每轮只打 stderr，不进 note）；插件每次 search/load/catalog/circles 都要付（核心自述子进程预算 80ms）"
+      "note": "子进程 `python -m memory_ecology --root <沙盒> version` 8 次取中位（runpy + import 链 + version 自检读版本位文件，--root 只指沙盒；快路径无 root.open 探针写删）；裸解释器 `python -c pass` 中位 28.4 ms → CLI 自身开销 ≈ 4.7 ms；插件每次 search/load/catalog/circles 都要付（核心自述子进程预算 80ms）"
     },
     {
       "target": "cli_startup_import_chain@import_only",
@@ -70,7 +70,7 @@
     {
       "target": "health_double_read_detail",
       "ms": 8.036,
-      "note": "读侧沙盒（300 detail+5000 hit+注入/门账噪音+物化视图在场）；`health`；预热跑（=计数轮，冷路径）对账实测计数随跑打 stderr（修复判据 = load_detail 1 次 + detail 文件 read_text 1×300）；计时轮走 _detail_snapshot 的 scandir 签名快照——GUI-G2 轮询口径：签名(名,大小,mtime_ns)一致零重读，实测校验 ~1ms/300 条；inject ids 聚合带 14 天 ts 水位"
+      "note": "读侧沙盒（300 detail+5000 hit+注入/门账噪音+物化视图在场）；`health`；预热跑（=计数轮，冷路径）对账 load_detail=1 次、detail 文件 read_text=300（修复判据 = 1 次 + 1×300）；计时轮走 _detail_snapshot 的 scandir 签名快照——GUI-G2 轮询口径：签名(名,大小,mtime_ns)一致零重读，实测校验 ~1ms/300 条；inject ids 聚合带 14 天 ts 水位"
     },
     {
       "target": "write_atomic_fsync_per_item",

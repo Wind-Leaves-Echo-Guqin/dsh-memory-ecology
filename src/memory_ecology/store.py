@@ -679,7 +679,13 @@ def mark_consumed(pending_dir: Path, only: set[str] | None = None,
         except sqlite3.Error:
             return 0   # 归集失败 = 不消费（fail-closed）：带 conn 路径改名以归集
                        # 落定为前提，归集不了就整批留在活树下轮重试（门① 幂等
-                       # 吸收重整）；不带 conn 的旧路径才允许纯改名
+                       # 吸收重整）；不带 conn 的旧路径才允许纯改名。
+                       # 失败后**不回滚**——事务原样交还调用方（评审必改，注释
+                       # 言明）：生产调用方 gates 门① 在同一未提交事务里已攒
+                       # candidate/gate_log 写（门① 收尾才统一 commit），此处
+                       # 回滚会连坐清掉整轮门账；中途失败可能已插入的部分归集行
+                       # 随调用方收尾一并提交——「已归集未改名」是良态（指纹仍在
+                       # 活文件，replay 窄扫照样读活文件），不构成复活窗口
     for f in todo:
         target = f.with_name(f.name + ".done.md")
         if target.exists():
@@ -969,13 +975,25 @@ def replay_pending(conn, root, body_max: int = BODY_MAX) -> dict:
     出界（robustness 收口 ③，裁决 2026-11-15 方案②「消费侧 fp 归集表」）：
     presence 扫描原为全读 pending 树全部 md（.done/.rejected 原地改名后**永不
     剪枝**，无界累积；接线 M1-G4-3 起对账进 reconcile 前置，热度上升）。本批
-    收口：**暂存表空 → 零扫描**（常态——行秒级排空——重启对账近零成本）；
+    收口：**暂存表空 → 零扫描**（常态——行秒级排空——重启对账近零成本；
+    归集表读取也挂在本门内，空暂存表连 `candidate_consumed` 都不读——评审
+    必改：表无剪枝、200k 行探针实测 ~62ms/次，空表时 consumed_fps 根本用不上）；
     恢复路径改为**窄扫**：已消费指纹从 `candidate_consumed` 归集表直取
     （mark_consumed(conn=...) 归集先提交、改名后行——「已改名必已归集」），
     只读**活 pending** 文件；语义与「已消费的候选不得复活/静默排空不重写」
-    逐字节一致（裁决否决了 mtime 截窗——那会翻转同 fp 重投语义）。覆盖自愈：
-    归集表空而已消费文件在场（老库升级首跑/无 conn 消费后的缺口）→ 退回全扫
-    并把读到的已消费指纹**回填归集表**（一次性成本，此后窄扫）。
+    逐字节一致（裁决否决了 mtime 截窗——那会翻转同 fp 重投语义）。窄扫自身的
+    归集表读取是 O(消费史)（表无剪枝，见下段边界登记）——有暂存行才付。
+    覆盖自愈与升级时序（三态全列，评审必改——原只列两态）：
+      ① 升级后首次 replay 先于任何带 conn 消费（表空 + 历史 .done/.rejected
+        在场）→ 退回全扫并把读到的已消费指纹**回填归集表**（一次性成本，
+        此后窄扫）；
+      ② **带 conn 的消费先于首次 replay**（本批起 gates 门① 即带 conn 落表，
+        而 replay 前置进 reconcile 是 M1-G4-3——中间期表已非空、升级前历史
+        指纹从未回填）→ 窄扫对历史缺口无信号（改名保 mtime），升级前已消费
+        指纹的暂存行同 fp 重投会被补写复活——**M1-G4-3 接线必须把「首跑
+        强制全扫（或升级水位标记）」列为前置条件**，本批如实登记该窗口；
+      ③ 无 conn 消费的缺口（表非空、缺口指纹不在表）→ 与②同机理的窄扫盲区
+        （见下段已知边界）。
     已知边界（如实写明）：`mark_consumed` 不带 conn 的消费不进归集表，且表
     非空时 replay 的窄扫探测不到这种缺口（改名保 mtime，无覆盖信号可查）——
     生产唯一调用方 gates 显式传 conn（缺口只在直接调用方的测试/工具场景，
@@ -983,8 +1001,17 @@ def replay_pending(conn, root, body_max: int = BODY_MAX) -> dict:
     本裁决 schema，登记为已知边界）。.done 文件名的**列举**仍是 O(全部历史)
     （无内容读）——按龄归集/剪枝把文件搬出 pending 树是后续独立优化，不在
     本裁决范围。
+    归集表剪枝边界（评审必改登记；DDL 侧同文见 ledger._SCHEMA 注）：表
+    append-only、行数随消费史单调增长（上界 = 已消费候选的去重指纹总数）。
+    **不许**按龄单删（挂进 _auto_prune 之类）：窄扫不读历史文件，指纹先离开
+    表 = 该 fp 的暂存行重投被补写复活。合法剪枝只有一种——与「把 .done/
+    .rejected 文件搬出 pending 树」同批、**先搬文件后删指纹**（表多留是宁滥
+    勿缺，在场判据超覆盖无害；反过来先删即开窗），与上述文件面优化同期落地。
 
-    `conn` 必须可写（root.connect()——要排空暂存行）；`root` 是数据根 Path。
+    `conn` 必须可写（root.connect()——要排空暂存行）；调用方进本函数时事务里
+    不得持有需保留的未提交写——恢复路径的归集回填失败会 **rollback 整个事务**
+    （保空表走全扫宁滥勿缺；生产接线 replay 前置在 reconcile 门① 写面前跑，
+    契约自洽）。`root` 是数据根 Path。
     返回 {staged, replayed, drained, files, errors}。
     """
     out = {"staged": 0, "replayed": 0, "drained": 0, "files": 0, "errors": []}
@@ -1000,15 +1027,18 @@ def replay_pending(conn, root, body_max: int = BODY_MAX) -> dict:
     out["staged"] = len(rows)
     pend = Path(root) / "memories" / "pending"
     present: set[str] = set()
-    # 归集表取已消费指纹（ledger._SCHEMA 建表，任何 open_rw 都有；防御旧库
-    # 异常形态——读不了当空表走全扫回填，宁滥勿缺）。
     consumed_fps: set[str] = set()
-    try:
-        consumed_fps = {fp for (fp,) in
-                        conn.execute("SELECT fp FROM candidate_consumed")}
-    except sqlite3.Error:
-        consumed_fps = set()
-    if rows and pend.is_dir():   # 空暂存表零扫描（出界常态）
+    if rows and pend.is_dir():   # 空暂存表零扫描（出界常态）——归集表**也一行不读**
+        # 归集表取已消费指纹（ledger._SCHEMA 建表，任何 open_rw 都有；防御旧库
+        # 异常形态——读不了当空表走全扫回填，宁滥勿缺）。读取必须挂在本门内
+        # （评审必改，200k 行探针实测 ~62ms/次）：表无剪枝、行数随消费史只增
+        # （剪枝边界登记见 ledger._SCHEMA 注），空暂存表的常态对账用不上
+        # consumed_fps，付不起这 O(消费史) 的全表读。
+        try:
+            consumed_fps = {fp for (fp,) in
+                            conn.execute("SELECT fp FROM candidate_consumed")}
+        except sqlite3.Error:
+            consumed_fps = set()
         active: list[Path] = []
         consumed_files: list[Path] = []
         for f in sorted(pend.rglob("*.md")):
@@ -1052,7 +1082,18 @@ def replay_pending(conn, root, body_max: int = BODY_MAX) -> dict:
                     "INSERT OR IGNORE INTO candidate_consumed VALUES (?,?)",
                     [(fp, paths.now()) for fp in sorted(consumed_fps)])
             except sqlite3.Error:
-                pass   # 回填失败下次重试（表仍空 → 仍全扫，宁滥勿缺）
+                # 回填**中途**失败（磁盘满/IO 错）会留部分行——INSERT OR IGNORE
+                # 只防约束冲突、不防中途错（触发器引爆探针实测：先执行的行滞留
+                # 未提交事务），而「表非空」正是窄扫的判据：部分行静默坐表 = 缺口
+                # 指纹永远回填不齐（同 fp 重投复活窗口，恰是本收口要关死的）。
+                # 显式回滚把表退回空态，下轮仍走全扫宁滥勿缺；rollback 只及本
+                # 事务（并发他方的已提交行免疫），调用方前置未提交写被连坐——
+                # 调用契约见 docstring（进本函数不得持有需保留的未提交写）。
+                # 本轮 decisions 不受影响：present 在回填前已并入 consumed_fps。
+                try:
+                    conn.rollback()
+                except sqlite3.Error:
+                    pass   # 连接已坏时回滚也救不回——下轮重开连接仍全扫，宁滥勿缺
     todo: dict = {}
     for fp, kind, scope, text, sess, first_seen in rows:
         text = str(text or "")

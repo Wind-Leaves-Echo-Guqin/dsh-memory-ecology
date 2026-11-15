@@ -421,6 +421,100 @@ class TestCandidateConsumedCollection(Base):
             conn.close()
         p.close()
 
+    def test_replay_empty_stage_never_reads_consumed_table(self):
+        """评审必改（无剪枝归集表）：暂存表空 → 零扫描，连 candidate_consumed
+        都不许读——表无剪枝、200k 行探针实测 ~62ms/次，空暂存表时 consumed_fps
+        根本用不上（读取原挂 if rows 门外的 O(消费史) 无谓成本）。SQL 级钉死：
+        trace 回调数触表语句；对照组证明带暂存行的恢复路径照读（窄扫前提没被
+        本收口误伤）。"""
+        conn = Root(self.root_path).connect()
+        try:
+            stmts: list[str] = []
+            conn.set_trace_callback(stmts.append)
+            try:
+                r = store.replay_pending(conn, self.root_path)
+            finally:
+                conn.set_trace_callback(None)
+            self.assertEqual(r["staged"], 0, r)
+            touched = [s for s in stmts if "candidate_consumed" in s]
+            self.assertEqual(touched, [],
+                             "空暂存表仍读归集表（无剪枝表的 O(消费史) 读进热路径）：%s"
+                             % touched)
+        finally:
+            conn.close()
+        # 对照：有暂存行 → 归集表读取在场（窄扫前提仍在）
+        p = self.pipe()
+        p.deposit("global", "semantic", "窄扫前提行 unique-cc6", session="cc")
+        p.commit()
+        p._md.clear()
+        conn = Root(self.root_path).connect()
+        try:
+            stmts = []
+            conn.set_trace_callback(stmts.append)
+            try:
+                r = store.replay_pending(conn, self.root_path)
+            finally:
+                conn.set_trace_callback(None)
+            self.assertEqual(r["replayed"], 1, r)
+            self.assertTrue(any("candidate_consumed" in s for s in stmts),
+                            "恢复路径没读归集表（窄扫前提被收口误伤）")
+        finally:
+            conn.close()
+        p.close()
+
+    def test_replay_backfill_midway_failure_rolls_back_to_empty(self):
+        """评审必改（恢复不收敛窗口）：回填 executemany **中途**失败（磁盘满/
+        IO 错的忠实替身 = BEFORE INSERT 触发器 RAISE(ABORT)）会留部分行——
+        INSERT OR IGNORE 只防约束冲突不防中途错，而「表非空」正是窄扫判据，
+        部分行静默坐表 = 缺口指纹永远回填不齐（同 fp 重投复活窗口，恰是本收口
+        要关死的）。修后显式回滚保空表：本轮 decisions 不变（present 在回填前
+        已并入、已消费行照旧排空不重写），下轮仍全扫宁滥勿缺；触发器解除后
+        回填成功——复活窗口关死。"""
+        p = self.pipe()
+        p.deposit("global", "semantic", "回填窗口行 unique-cc7", session="cc")
+        p.commit()
+        p._md.clear()
+        # 手工「升级前已消费」的历史文件：3 条已消费候选（凑出可中途失败的
+        # 回填批），第 1 条与暂存行同文同 fp（复活窗口的钉子）
+        day = paths.today().replace("-", "")
+        f = (self.root_path / "memories" / "pending"
+             / store.pending_file_name(day, "cc"))
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("- [semantic] 回填窗口行 unique-cc7\n"
+                     "- [semantic] 历史已消费甲 unique-cc7a\n"
+                     "- [semantic] 历史已消费乙 unique-cc7b\n", encoding="utf-8")
+        f.rename(f.with_name(f.name + ".done.md"))
+        conn = Root(self.root_path).connect()
+        try:
+            conn.execute(
+                "CREATE TRIGGER backfill_boom BEFORE INSERT ON candidate_consumed "
+                "WHEN (SELECT count(*) FROM candidate_consumed) >= 2 "
+                "BEGIN SELECT RAISE(ABORT,'backfill boom'); END;")
+            r = store.replay_pending(conn, self.root_path)
+            # 本轮 decisions 不变：同 fp 重投行在 full-scan 的 present 里 → 排空
+            self.assertEqual((r["drained"], r["replayed"]), (1, 0), r)
+            self.assertNotIn("unique-cc7", "".join(self.pending_lines()),
+                             "已消费重投行被补写（复活语义翻转）")
+            self.assertEqual(conn.execute(
+                "SELECT count(*) FROM candidate_consumed").fetchone()[0], 0,
+                "中途失败留了部分行坐表（窄扫从此把缺口当已覆盖——恢复不收敛）")
+            # 解除引爆器 → 重投同 fp 行再对账（复活窗口的正场景）：表已回空 →
+            # 全扫 + 回填成功，行排空不重写——窗口关死
+            conn.execute("DROP TRIGGER backfill_boom")
+            p.deposit("global", "semantic", "回填窗口行 unique-cc7", session="cc")
+            p.commit()
+            p._md.clear()
+            r2 = store.replay_pending(conn, self.root_path)
+            self.assertEqual((r2["drained"], r2["replayed"]), (1, 0), r2)
+            self.assertEqual(conn.execute(
+                "SELECT count(*) FROM candidate_consumed").fetchone()[0], 3,
+                "解除后回填没补齐（自愈断了）")
+            self.assertNotIn("unique-cc7", "".join(self.pending_lines()),
+                             "已消费重投行被补写（复活语义翻转）")
+        finally:
+            conn.close()
+        p.close()
+
 
 class TestWritePipelineIdempotency(Base):
     """跨批幂等（fp 主键 + 门① 指纹判重同口径）。"""

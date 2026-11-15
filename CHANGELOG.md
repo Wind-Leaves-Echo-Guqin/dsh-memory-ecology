@@ -9,6 +9,70 @@
 
 > 本节登记工作区已落库、随下一版发布的**输出语义变化**——受影响调用方逐条对号。
 
+- **检索扩展通道出境自滤机制化 + no-terms 早退出旗（M1-G2-4 接线前收口）**
+  （src/memory_ecology/retrieve.py `_channel_scope_guard`/`_call_channel`/
+  `search` no-terms 分支）：① 通道 fn 收到的 items 改为在**调用边界**按
+  scope+global 预滤（与融合输出侧同一谓词；scope=None 全宇宙口径不过滤、
+  输出侧同）——原「必须出进程先自滤 scope+global」从 register_channel 契约
+  末条的纯文档责任升为机制层（唯一咨询点强制，直接写 `_CHANNELS` 的调用方
+  同受覆盖；被弃置的超时线程持有的同为预滤后列表）。② 咨询 fn 改为**线程
+  起跑前快照**进闭包——起跑与执行之间同名 re-register 不再偷换本次咨询的
+  配方（TOCTOU 收口）。③ no-terms 早退（纯 kana/纯符号查询）degraded=False
+  → **True** + reason 讲明「查询形态的伪零，不是真没有」——早退先于一切
+  通道，伪零与「小库 scan 兜底的真没有」两态可分。
+  **受影响：扩展通道实现方**——通道拿到的 items 不再是全宇宙（scope 给定时
+  只剩 scope+global），通道侧自留的自滤代码降为纵深防御；scope=None 口径的
+  出境红线仍须通道自带或调用方显式给 scope（残余窗口如实写明于
+  `_call_channel`/register_channel 注）。**受影响：消费 `degraded`/`reason`
+  的调用方**——纯 kana/纯符号查询从「无旗零命中」变「有旗零命中」。
+- **写管线原语收口五件（M1-G4-3 接线前，robustness 实探收口）**
+  （src/memory_ecology/store.py `WritePipeline.deposit`/`commit`/`flush_md`/
+  `replay_pending` + fts_index.py `upsert`/`remove` docstring）：
+  ① deposit 新增 root.readonly 阀（已标记只读的根——root.json 在场而自证
+  失败：损坏/schema 不匹配/探针不可写——在开库前拒绝，载荷与 cli.cmd_deposit
+  的 readonly_payload 同一对象同形状；无 root.json 的裸根不在此阀，原语沙盒
+  形态照旧）；② commit 水位改在提交**成功后**清零（修复前先清后提，commit
+  抛错即丢行数账、未提交行滞留到 close 隐式回滚）；③ flush_md 排空 DELETE
+  失败由裸抛改为同形状吸收（md 已落盘、暂存行原样保留，replay_pending 幂等
+  排空——修复前是全类唯一外扔 sqlite3.Error 的账面写点）；④ replay_pending
+  暂存表空 → **零扫描**（.done/.rejected 历史无界累积不进常态对账）；
+  ⑤ 锁窗契约文档化（缓冲窗口=未提交事务持 WAL 写锁，serve 常驻接入必须批末
+  即 flush 或写面独占——robustness 实探第二连接 3.4s 撞 database is locked）
+  + fts_index.upsert/remove 不 commit 契约显式化（事务边界归接线方）。
+  **受影响：管线直投调用方**——已标记只读的根从「静默写成」变「readonly 拒绝
+  回执」（cli 同款，exit 3）；**受影响：消费 commit 返回值/捕获 flush 异常的
+  调用方**——失败形态从抛错变回执/留批（②③）。
+- **replay 恢复路径窄扫：消费指纹归集表 candidate_consumed（M1-G4-3 接线前
+  收口 ③ 裁决方案②，2026-11-15）**（store.py `mark_consumed` 加可选
+  `conn`/`fps` 参数 + `_collect_fps`；ledger.py `_SCHEMA` 建表；gates.py
+  门① 调用点显式传 conn+fps）：带暂存行的恢复对账从**全读历史
+  .done/.rejected**（无界累积）改为窄扫——已消费指纹从归集表直取，只读活
+  pending 文件；语义与「已消费的候选不得复活/静默排空不重写」**逐字节一致**
+  （裁决否决 mtime 截窗——那会翻转同 fp 重投语义）。mark_consumed 带 conn
+  时归集**先提交、改名后行**（「已改名必已归集」；「已归集未改名」是良态：
+  指纹仍在活文件里、在场判据与门① 整合照常），归集失败整批不消费
+  （fail-closed，下轮重试）；conn=None 行为与旧版逐字节一致（fail-open）。
+  fps 参数收调用方**单遍读**的指纹产出（gates 门① 主循环已读过，v3.4.2
+  热点 9 不回归——钉测 test_gate1_reads_in_scope_files_once 把过关门）。
+  归集表空而已消费文件在场（老库升级首跑）→ replay 退回全扫并**回填归集表**
+  （一次性自愈，此后窄扫）。评审必改补强（S_eff=73，同批）：回填**中途失败
+  显式回滚保空表**（INSERT OR IGNORE 只防约束冲突不防中途错，部分行静默坐表
+  = 窄扫把缺口当已覆盖、同 fp 重投复活窗口——修后下轮仍全扫宁滥勿缺，钉测
+  test_replay_backfill_midway_failure_rolls_back_to_empty）；归集表读取挂进
+  「有暂存行」门内（表无剪枝、200k 行探针实测 ~62ms/次，空暂存表的常态对账
+  付不起——修后同探针 0.1ms，「零扫描」名实相符，钉测
+  test_replay_empty_stage_never_reads_consumed_table）；归集表**剪枝边界登记**
+  与升级时序三态全列（②带 conn 消费先于首次 replay 的复活窗口如实列明，
+  M1-G4-3 接线的前置条件）见 replay_pending docstring 与 ledger._SCHEMA 注。
+  已知边界（如实写明，replay_pending docstring）：
+  conn=None 的消费不进归集表且表非空时窄扫探测不到缺口（生产唯一调用方
+  gates 显式传 conn，缺口只在直调场景）；pending/archive 是预留槽位，未来
+  写文件的机制须同步记归集表。
+  **受影响：mark_consumed 调用方**——新参数可选、缺省行为不变；**受影响：
+  replay_pending 直接调用方**——归集回填失败会 **rollback 整个事务**（进函数
+  不得持有需保留的未提交写，docstring 契约；生产接线 replay 前置在 reconcile
+  门① 写面前跑，自洽）；其余 replay 语义零变化（只变扫描面与失败收敛；
+  退出码/回执键不变）。
 - **新命令 `eco inject`：注入两通道组装（M1-G3-2，蓝图 §3/§4㉚/上限表㉔）**
   （src/memory_ecology/inject.py `assemble`/`seal`/`route` + cli.py
   `cmd_inject`）：稳定前缀（charter + 目录段，逐段内容寻址 hash 封存）+
@@ -151,6 +215,75 @@
   与 bench 失败标记 -1.0 的相撞以 `==-1.0` 单判失败，其余负值照常绿；p50 原值由
   `fts_query@*_warm` 四行普通 2× 逐行覆盖不变。**受影响：无**（唯一判据
   实现一处内部分流，普通行 2× 判据逐字不变）。
+- **bench 护栏行注断言改「模板归一 + 数值守卫」（M0-G3 第 2 轮裁决 A 方案，
+  2026-11-15）**（tests/test_bench_guardrail.py `_assert_notes_synced`/
+  `NOTE_VALUE_SLOTS`/`_normalize_note` + tools/bench.py 模块 docstring 行注
+  协议自述）：三靶行注逐字回滚后，`cli_startup_import_chain` 行注内嵌的
+  裸解释器中位/开销是**每轮实测值**，与行注逐字断言结构性互斥——按既定
+  流程重归档基线行注并重跑两轮（27.5/5.2 → 28.4/4.7）均再红，同机另做
+  6 次独立采样（`--only cli_startup`）：26.1/26.4/26.6/26.7/26.9/29.4 ms
+  连续分布、两值跨次逐字复现概率≈0，重归档-重跑不收敛（数学性，非负载
+  噪声）。裁决 A：行注**固定文本段**保持逐字冻结（漂移一字即红）；内嵌
+  每轮实测值的行注经 `NOTE_VALUE_SLOTS` 值槽归一比对——槽位正则须命中
+  （带符号合法 %.1f 形，可负——双独立中位在负载下可真实倒置出负开销，
+  数值真实性由行 ms 的 2× 护栏守；非数值文本/缺位不命中即红），命中则值通配；
+  范围收紧到唯一登记行（circles/health 计数单轮内逐字确定，保持逐字断言）；
+  数值真实性不放松（行 ms 仍走 2× 护栏 + 槽位合法性双守；规格与基线行注
+  互钉，`test_note_value_slots_cover_baseline` 拦规格腐化）。
+  **受影响：比对 bench 行注的调用方**——`cli_startup_import_chain` 行注的
+  两个数值跨次可变（口径文本与数值形态仍有护栏钉死）；护栏测试协议自述
+  同步（tools/bench.py docstring）。--variance N>1 的轮间断言后由
+  merge_rounds 按同一登记表归一（见下条，评审必改 S_eff=73 收口——当时
+  「不在本裁决范围」的残余口径分叉收敛）。
+- **`tools/bench.py` exit 闸门放行合法负斜率行**（同轮收口，T-Live 间歇
+  flakes 的实测根因）：main 的 `all(ms >= 0)` 把斜率行的**合法负值**（p50 全
+  在抖动带内时拟合可过 0，护栏 `==-1.0` 单判失败、其余负值照常绿）与失败行
+  同判 exit 1——护栏测试 T-Live 的 returncode 断言先于 violations() 红，
+  斜率行专口「负值合法」口径到不了判据（实测：17 靶全跑完无 traceback、
+  纯负斜率触发，两轮 T-Live 间歇 FAILED）。修后 exit 闸门对 `scale_curve@`
+  行以 `==-1.0` 单判失败（与护栏同口径），失败行照旧 exit 1；钉测
+  `test_legal_negative_slope_row_does_not_fail_exit_gate`。**受影响：以
+  bench 退出码判成败的调用方**——负斜率单跑从 exit 1 变 exit 0（护栏判据
+  本就绿）。
+- **`tools/bench.py` 三靶行注逐字回滚至蓝图冻结口径、对账计数随跑打 stderr**
+  （tools/bench.py `bench_circles`/`bench_health`/`bench_cli_startup`，
+  M0-G3 评审判定）：蓝图全局硬约束明文「既有 12 项 TARGETS 名单与 note 逐字
+  不变」（docs/超越SOTA蓝图-v3.5.0-设计.md §5.1，0da869e 冻结、先于 M0 块），
+  `cmd_circles_perscope_full_reread` / `health_double_read_detail` /
+  `cli_startup_import_chain` 三靶行注曾改写（对账实测值移出行注、措辞重排），
+  越权——本批逐字回滚至 v3.4.2 交付口径（git diff bef1944 行注层 0 diff），
+  对账实测值回内嵌行注；实测值**同时**保留随跑打 stderr 的打点（单轮口径与
+  行注重复无害）。--variance N>1 口径实测分野：circles 计数逐轮逐字稳定
+  （预热跑每轮重载一次）照常聚合；health（第 2 轮起 scandir 签名缓存热归零）
+  与 cli_startup（耗时中位每轮实测）行注轮间漂移——评审必改 S_eff=73 起
+  merge_rounds 按 NOTE_VALUE_SLOTS 值槽归一通配（见下条），固定文本段漂移
+  仍宁停不凑落失败行，stderr 打点保留逐轮可归因。基线
+  evals/baseline_20261113.json 三行 note 随冻结口径回填（circles/health
+  计数逐字确定；cli_startup 内嵌耗时值跨次实跑即漂移——冻结口径如此，
+  漂移时按护栏既定流程重归档；ms 锚值不动）。
+  **受影响：比对 bench 行注的调用方**——三靶行注文本回到 v3.4.2 冻结口径
+  （内嵌对账实测值，随实跑变化）；**消费 bench stderr 的调用方**——三靶每轮
+  新增「· 对账」打点行（此前 stderr 无此行）。
+- **`--variance N>1` 全靶可跑：merge_rounds 行注对表改走值槽归一（与护栏同源）
+  （M1-G4-3 接线前收口评审必改 S_eff=73，2026-11-15）**（tools/variance.py
+  `NOTE_VALUE_SLOTS`/`normalize_note`/`merge_rounds`；tests/test_bench_guardrail.py
+  改从本模块取登记表；tools/bench.py docstring 行注协议自述同步）：行注值槽
+  此前只活在护栏测试，merge_rounds 仍逐字断言——内嵌轮间必变实测值的行注
+  使全靶 `--variance N>1` 结构性 exit 1（correctness 复现：
+  `python tools/bench.py --only health_double_read_detail --variance 2 --json`
+  → EXIT=1，ValueError 实捕 load_detail 行注轮间 0 次 vs 1 次；circles 同法
+  EXIT=0 证稳定靶照常），「scale_curve 基线经 --variance 5 中位重归档」的
+  既定流程对全靶构成口径回退、只能 --only 逐靶绕行。修后：登记表**单源化**
+  到 tools/variance.py（护栏与轮间口径共用一份，分叉即测试红），每条目带
+  「每跑必变/轮内确定仅轮间漂」两档语义——每跑必变档（cli_startup 两值）
+  护栏与轮间都归一；轮内确定档（health 计数）护栏对基线**仍逐字钉死**
+  （计数值是修复判据的证据，不许通配）、仅 merge_rounds 轮间归一；固定文本
+  段漂移仍宁停不凑落失败行。correctness 复跑：health/cli_startup 两靶
+  `--variance 2` EXIT=1 → **EXIT=0**，合并行 note 取第 1 轮口径（与单跑
+  逐字同形，重归档基线仍可对表）。
+  **受影响：跑 `--variance N>1` 的调用方**——全靶从结构性 exit 1 变正常
+  聚合（轮间逐字断言不再把真测量误判成口径漂移）；未登记槽位的行注仍逐字
+  断言，宁停不凑不放宽。
 - **闸门运行器 env 红线补齐 + 回写账面入库收口**（同批评审必改）：
   run_tests.py 与 tests/test_sa_contract.py 的 child_env 补摘
   `MEMORY_ECOLOGY_SIM_BACKEND` / `MEMORY_ECOLOGY_SEARCH_BACKEND`（与

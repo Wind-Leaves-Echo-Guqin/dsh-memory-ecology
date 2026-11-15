@@ -141,6 +141,21 @@ _SCHEMA = [
     # 宇宙泡"泡间桥接"的唯一数据源。
     """CREATE TABLE IF NOT EXISTS circle_hit(
         ts TEXT, routed TEXT, scope TEXT, id TEXT, via TEXT)""",
+    # 候选消费归集（M1-G4-3 接线前收口 ③，裁决 2026-11-15 方案②）：已消费
+    # 候选文件的指纹集——replay_pending 的 presence 判据由此免于全读历史
+    # .done/.rejected（原地改名后无界累积）。fp 口径与 candidate_stage/candidate
+    # 同源（candidate_fp），consumed_at = mark_consumed 归集时点（replay 覆盖
+    # 对账用）。写入唯一入口 = store.mark_consumed(conn=...)（归集先提交、
+    # 改名后行——「已改名必已归集」）；fail-open（无 conn）不记不建副作用。
+    # 剪枝边界（评审必改登记；函数侧同文见 store.replay_pending docstring）：
+    # 本表 append-only、无 DELETE，行数随消费史单调增长（上界 = 已消费候选的
+    # 去重指纹总数；200k 行探针实测全表读 ~62ms/次——replay 窄扫的成本源，
+    # 已挂进「有暂存行」门）。**不许**按龄单删（挂进 _auto_prune 之类）：
+    # 窄扫不读历史文件，指纹先离开表 = 该 fp 的暂存行重投被补写复活。合法
+    # 剪枝只有一种——与「把 .done/.rejected 文件搬出 pending 树」同批、
+    # **先搬文件后删指纹**（表多留是宁滥勿缺，在场判据超覆盖无害）。
+    """CREATE TABLE IF NOT EXISTS candidate_consumed(
+        fp TEXT PRIMARY KEY, consumed_at TEXT NOT NULL)""",
 ]
 
 _LEDGER_EVENTS_SCHEMA = [

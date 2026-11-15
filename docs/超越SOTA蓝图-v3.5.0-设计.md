@@ -974,7 +974,27 @@ receipts+目标回写挑战值+差距分析入 CHANGELOG——测量与承诺分
   cli.py 段错峰合入）。
 - **工作项级**：实施者对自己代码跑最小验证（verify 命令绿）。
 - **小组级闸门**（四件全过才算组过）：**最小验证全绿 + code review + 安全性检查 +
-  变异性测试**；组组全过才进下一大块。
+  变异性测试**；组组全过才进下一大块。**闸门实测点纪律（2026-11-15 补，61bef12
+  账实核查后）**：全量（`python run_tests.py`）与 sa 契约实测必须在**提交点树**上
+  成立——提交内容定稿后、commit 前，于等同提交点的树上实跑（或 commit 后在
+  提交点临时 worktree 重放），绿才许在提交信息声明「全量/契约 过」；工作树绿
+  ≠提交点绿（钉测/声明文本晚于实测进提交、实现漏在后续组，都是实测点与提交点
+  错位）。实锤案例：61bef12（M1-G2）提交自带钉测 `test_cli_search_surfaces_
+  search_account` 在其提交点树红（`TestHybridSearch` 10/11，KeyError: 'backend'；
+  cli.py 直传 meta 的实现 2 小时后才随 d52630a 落地），retrieve.py:76/188 的
+  「cmd_search 已直传 meta」在该时点为假声明——该提交「全量+契约 过」对提交点树
+  不可能成立。同型复发实锤：2d22564（M1-G2 后半）提交自带 store.py 的
+  candidate_consumed 归集（INSERT/SELECT）与钉测
+  `TestCandidateConsumedCollection`，建表（ledger._SCHEMA）与 gates 接线
+  （conn+fps 传参）却留在工作树——提交点临时 worktree 重放
+  test_write_pipeline 5 红（3× no such table: candidate_consumed + 2 fail，
+  2026-11-15 实测），工作树同测 5 绿；该提交信息「三审 S_eff=93+全量+契约 过」
+  对提交点树不可能成立，且未按本纪律（提交点临时树重放一条命令可查）核查
+  就登记。落地耦合教训一并记取：schema 建表（ledger）与消费/接线代码必须
+  同批落地——若接线落而建表不落，mark_consumed(conn=…) 每次因缺表静默
+  return 0（pending 永不排空、归集恒空且无错误浮现）；先落建表（惰性无害）、
+  后落接线才可拆。本例的形态是消费侧代码与钉测先行、建表与接线留后续批——
+  两视角分测（提交点临时树 + 工作树）一条命令即可查，实测点必须取提交点。
 - **质量五条硬标准**贯穿全部工作项：性能极致（护栏 2×+北极星对表）、操作简单
   （CLI/文档面显式工作项，M8-G4）、逻辑闭环（每维证明口径可跑）、代码干净
   （core 纯 stdlib+extras 显式档）、GUI 精益求精（显式工作项，M8-G3）。

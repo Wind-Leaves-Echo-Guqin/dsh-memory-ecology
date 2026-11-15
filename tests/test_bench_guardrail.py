@@ -13,7 +13,13 @@
 判据（验收口径）：
   - 基线 = evals/baseline_20261113.json：2026-11-13 本机 `python tools/bench.py --json`
     实跑值归档（17 行 = 12 项 TARGETS 的全部 @变体；评审必改后用当前代码重归档——
-    旧 20261112 版 note 内嵌实测计数与「计数进 stderr」的现行口径漂移）；
+    旧 20261112 版 note 内嵌实测计数与当时「计数进 stderr」的口径漂移。M0-G3 第 2
+    轮：行注层改动越权（蓝图全局硬约束「既有 12 项 TARGETS 名单与 note 逐字不变」，
+    docs/超越SOTA蓝图-v3.5.0-设计.md §5.1），三靶行注逐字回滚至 v3.4.2 冻结口径、
+    基线三行 note 随之回填——circles/health 计数是冷路径逐字确定值，cli_startup
+    行注内嵌裸解释器实测耗时（冻结口径如此），跨次漂移按裁决 A 方案值槽
+    归一通配（2026-11-15：重归档-重跑流程经实证结构性不收敛——同机 6 次采样
+    26.1-29.4ms 连续分布，NOTE_VALUE_SLOTS 注）；
   - 护栏规则：任一 target 实测 ms > 2× 基线 + abs_slack（按 0.001ms 网格向下取整）
     → 红；ms < 0（bench 对执行失败记 -1.0）一律红；实测行在基线无对应行 → 红
     （新 target 落地必须同步扩基线）。唯一例外 scale_curve@1M 斜率行：走专口
@@ -36,6 +42,7 @@ import io
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -96,6 +103,36 @@ def _limit(name: str, base: float) -> float:
     """护栏上限：行倍数×基线 + 行余量，向下取整到 bench 输出的 0.001ms 网格——
     实跑值经 bench 四舍五入后，恰落在网格上限上=绿、高一个 tick=红，无浮动边界。"""
     return math.floor((_row_factor(name) * base + _row_slack(name)) * 1000) / 1000
+
+
+# 行注值槽（裁决 2026-11-15，A 方案「模板归一 + 数值守卫」）：内嵌**每轮必变
+# 实测值**的行注吃通配槽位——固定文本段仍逐字节冻结，槽位只验「在且为带符号
+# 合法数值形态」（bench 的 %.1f 形，可负——双独立中位在负载下可真实倒置出负
+# 开销，数值真实性由行 ms 的 2× 护栏守；非数值文本/缺位不匹配即红）。范围收紧：
+# 只有确有实测值内嵌的行注登记槽位——其余行注保持逐字断言，不许把通配当偷懒
+# 借口扩大化。数值真实性由行 ms 的 2× 护栏（violations，先于 note 断言跑）与
+# 槽位合法性双守。根因（裁决依据）：同机 6 次独立采样裸解释器中位 26.1/26.4/
+# 26.6/26.7/26.9/29.4 连续分布、两值（中位+开销）跨次逐字复现概率≈0——
+# 「重归档基线行注再重跑」的既定流程结构性不收敛（两轮实跑均红：27.5/5.2→
+# 28.4/4.7）。
+# 单一事实源（评审必改 S_eff=73）：登记表与归一函数**只活在 tools/variance.py**
+# （NOTE_VALUE_SLOTS/normalize_note，含「每跑必变」/「轮内确定仅轮间漂」两档
+# 语义）——本文件 spec 直载取用，不再各养一份（merge_rounds 轮间口径与护栏
+# 单跑口径分叉即测试红）；registry 两档语义见该模块注。
+def _load_variance():
+    """加载 tools/variance.py（同 bench._load_variance 口径：tools/ 不进
+    sys.path——目录前插会把未来落在 tools/ 的同名模块提到 stdlib/src 之前，
+    spec 直载两种形态同解）。"""
+    spec = importlib.util.spec_from_file_location(
+        "eco_bench_variance", REPO / "tools" / "variance.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_VAR = _load_variance()
+NOTE_VALUE_SLOTS = _VAR.NOTE_VALUE_SLOTS
+_normalize_note = _VAR.normalize_note
 
 
 def violations(rows: list[dict], baseline: dict) -> list[str]:
@@ -202,6 +239,16 @@ class TestBaseline(unittest.TestCase):
         dups = sorted({n for n in names if names.count(n) > 1})
         self.assertEqual(dups, [], "基线行 target 名不唯一（violations 的 dict 收敛"
                                    "会静默取末值）：%s" % dups)
+
+    def test_note_value_slots_cover_baseline(self):
+        # 值槽规格与基线行注互钉（裁决 A 方案）：正则不命中基线固定文本即红
+        # ——规格不许静默腐化成「永不命中、退化为逐字比对」或「错锚到别的
+        # 数字段」的摆设；基线行注改口径文本必须同步改规格（两头一起红拦）。
+        for target, (pat, _tmpl, _every_run) in NOTE_VALUE_SLOTS.items():
+            note = next(r["note"] for r in self.base["rows"]
+                        if r["target"] == target)
+            self.assertTrue(re.search(pat, note),
+                            "值槽正则不命中基线行注（规格腐化）：%s" % target)
 
 
 class TestCoverage(unittest.TestCase):
@@ -321,9 +368,13 @@ class TestLive(unittest.TestCase):
     默认只跑廉价档（3 个微基准，<1s 计时 + 沙盒开销）守测试预算；
     全量档（12 项全跑，约 2 分钟）由 ECO_BENCH_GUARDRAIL_LIVE=1 显式开启，
     并额外断言实跑 target 集与基线行集一致（防 bench 侧改名/增删静默漂移）。
-    两档都另断言 note 逐字一致（评审必改：旧全量档只比 target 名集合，基线
-    note 与 bench 口径文本漂移无测试拦截——20261112 版基线三个 target 的
-    note 内嵌实测计数而现行口径只打 stderr，即此漂移的实锤）。
+    两档都另断言 note 对表（评审必改：旧全量档只比 target 名集合，基线
+    note 与 bench 口径文本漂移无测试拦截）。行注受蓝图全局硬约束逐字冻结
+    （「既有 12 项 TARGETS 名单与 note 逐字不变」，docs/超越SOTA蓝图-v3.5.0-
+    设计.md §5.1）——口径文本漂移即红；内嵌每轮实测值的行注（cli_startup）
+    按 NOTE_VALUE_SLOTS 值槽模板归一：槽位须命中合法数值、其余文本逐字，
+    跨次实测漂移不红（2026-11-15 裁决 A 方案——重归档-重跑流程经实证结构
+    性不收敛；数值真实性由行 ms 的 2× 护栏与槽位合法性双守）。
     """
 
     @classmethod
@@ -344,14 +395,28 @@ class TestLive(unittest.TestCase):
         return json.loads(proc.stdout)
 
     def _assert_notes_synced(self, rows: list[dict]) -> None:
-        """note 逐字对表（漂移即红）：note 是 bench 装配的确定性文本（每轮实测
-        计数只打 stderr 不进 note——circles/health/cli_startup 三靶的同名先例），
-        基线行与实跑行必须逐字一致。前置：violations() 已过 → target 必在基线
+        """note 模板归一对表（裁决 2026-11-15 A 方案：模板归一 + 数值守卫）：
+        行注**固定文本段**仍逐字节冻结（蓝图硬约束「既有 12 项 TARGETS 名单与
+        note 逐字不变」——口径文本漂移一字即红）；内嵌**每跑必变实测值**的行注
+        （NOTE_VALUE_SLOTS 每跑必变档，当前仅 cli_startup_import_chain）经
+        _normalize_note 值槽归一后比对——槽位正则命中不了（文本漂移/数值形态
+        违约，负数与缺位都不匹配）即红，命中则值通配（跨次实测漂移不再红：
+        同机 6 次独立采样 26.1-29.4ms 连续分布、两值逐字复现概率≈0，重归档-
+        重跑流程结构性不收敛，见 CHANGELOG 未发布节）。登记表里「轮内确定、
+        仅 --variance 轮间漂」的槽位（health 计数）**不进本口径**——单跑对
+        基线仍逐字钉死（计数值是修复判据的证据，不许通配），只由 merge_rounds
+        的轮间口径归一（tools/variance.py 单源，两档语义见该模块注）。数值
+        真实性不放松：行 ms 仍走 violations() 的 2× 护栏（先于本断言），槽位
+        只通配带符号合法 %.1f 形——模板比对付责口径文本，护栏付责数字，两道
+        防线各司其职。其余不内嵌实测值的行注保持逐字断言（不许把通配当偷懒
+        借口扩大化）。
+        前置：violations() 已过 → target 必在基线
         （缺行在护栏已红，这里不会 KeyError）。"""
         base_by = {r["target"]: r for r in self.base["rows"]}
         for r in rows:
             self.assertEqual(
-                r["note"], base_by[r["target"]]["note"],
+                _normalize_note(r["target"], r["note"]),
+                _normalize_note(r["target"], base_by[r["target"]]["note"]),
                 "%s：note 与基线漂移（bench 口径文本改动未同步重归档基线）"
                 % r["target"])
 
@@ -379,7 +444,7 @@ class TestVarianceFailureRow(unittest.TestCase):
     无 median/range 键）；variance 口径的人读表（_print_table rounds>1）读
     median/range 列——修复前 KeyError 令整份报告与其余 target 的测量全弃，
     与 except 分支自述不变量「单点失败不让整份基线缺失」直接矛盾。
-    merge_rounds 轮间错位 ValueError（variance.py:51-56）走同一条 except
+    merge_rounds 轮间错位 ValueError（target 名单断言）走同一条 except
     失败行路径，同根一并覆盖。默认单轮口径（--json 与表格）不受影响：
     except 分支的补键以 args.variance>1 为闸，N=1 行形状逐字不变。
     """
@@ -427,7 +492,7 @@ class TestVarianceFailureRow(unittest.TestCase):
 
     def test_merge_rounds_mismatch_keeps_variance_table(self):
         # 同根：轮间 target 名单错位 → variance.merge_rounds ValueError
-        # （variance.py:51-56），同样落 except 失败行，表不许丢。
+        # （target 名单断言），同样落 except 失败行，表不许丢。
         rounds = {"n": 0}
 
         def drift():
@@ -441,7 +506,7 @@ class TestVarianceFailureRow(unittest.TestCase):
         self.assertIn("总耗时", out)
 
     def test_merge_rounds_mismatch_raises(self):
-        # variance.py:51-56 直测：轮间错位即抛错，宁停不凑。
+        # variance.merge_rounds 直测：轮间错位即抛错，宁停不凑。
         with self.assertRaises(ValueError):
             self.bench.variance.merge_rounds(
                 [[{"target": "a", "ms": 1.0, "note": ""}],
@@ -469,6 +534,53 @@ class TestVarianceFailureRow(unittest.TestCase):
         self.assertEqual(merged[0]["ms"], 2.0)             # 中位
         self.assertEqual(merged[0]["note"], "read_text=3")
 
+    def test_merge_rounds_round_volatile_slot_merges(self):
+        # 评审必改 S_eff=73：轮内确定、仅轮间漂的槽位（health 计数——第 1 轮
+        # 冷路径 1/300、第 2 轮起 scandir 签名缓存归零 0/0，实测轮间必漂）在
+        # merge_rounds 按值槽归一后照常聚合——修复前逐字断言结构性 exit 1
+        # （--only health_double_read_detail --variance 2 复现）。合并行 note
+        # 取第 1 轮（冷路径计数与单跑口径逐字同形，重归档基线仍可对表）。
+        r1 = self.bench.row("health_double_read_detail", 9.0,
+                            "预热跑（=计数轮，冷路径）对账 load_detail=1 次、"
+                            "detail 文件 read_text=300（修复判据 = 1 次 + 1×300）")
+        r2 = self.bench.row("health_double_read_detail", 8.0,
+                            "预热跑（=计数轮，冷路径）对账 load_detail=0 次、"
+                            "detail 文件 read_text=0（修复判据 = 1 次 + 1×300）")
+        merged = self.bench.variance.merge_rounds([[r1], [r2]])
+        self.assertEqual(merged[0]["ms"], 8.5)             # 中位
+        self.assertEqual(merged[0]["note"], r1["note"])    # 第 1 轮口径
+
+    def test_merge_rounds_fixed_text_drift_still_raises(self):
+        # 同锚的红路径：值槽只通配登记段，固定文本段（修复判据 = 1 次 + 1×300）
+        # 漂移仍逐字失配——归一不许把「宁停不凑」放宽成「整行通配」。
+        r1 = self.bench.row("health_double_read_detail", 9.0,
+                            "预热跑（=计数轮，冷路径）对账 load_detail=1 次、"
+                            "detail 文件 read_text=300（修复判据 = 1 次 + 1×300）")
+        r2 = self.bench.row("health_double_read_detail", 8.0,
+                            "预热跑（=计数轮，冷路径）对账 load_detail=0 次、"
+                            "detail 文件 read_text=0（修复判据 = 2 次 + 2×300）")
+        with self.assertRaises(ValueError) as cm:
+            self.bench.variance.merge_rounds([[r1], [r2]])
+        self.assertIn("2 次 + 2×300", str(cm.exception))   # 漂移轮口径回显
+
+    def test_note_slot_scope_semantics_pinned(self):
+        # 两档语义钉死（单源 tools/variance.py）：每跑必变档（cli_startup）在
+        # 单跑口径就归一；轮内确定档（health）单跑口径**逐字返回**（护栏对基线
+        # 仍钉死计数值），只在 cross_round=True（merge_rounds 口径）归一。
+        health = "对账 load_detail=1 次、detail 文件 read_text=300"
+        self.assertEqual(_normalize_note("health_double_read_detail", health),
+                         health, "轮内确定槽位漏进单跑口径（护栏对基线的逐字钉死被通配）")
+        self.assertNotEqual(
+            _normalize_note("health_double_read_detail", health,
+                            cross_round=True),
+            health, "轮间口径没吃轮内确定槽位（--variance 会再 exit 1）")
+        self.assertNotEqual(
+            _normalize_note("cli_startup_import_chain",
+                            "裸解释器 `python -c pass` 中位 27.5 ms → "
+                            "CLI 自身开销 ≈ 5.2 ms"),
+            "裸解释器 `python -c pass` 中位 27.5 ms → CLI 自身开销 ≈ 5.2 ms",
+            "每跑必变槽位在单跑口径没归一（重归档-重跑流程再不收敛）")
+
     def test_print_table_survives_single_round_failure_row(self):
         # 评审复现路径直打：单轮形状失败行进 rounds>1 的表，回退单轮格式，
         # 不再 KeyError（主路径失败行已由 main except 补齐，此处兜底行形状）。
@@ -479,6 +591,20 @@ class TestVarianceFailureRow(unittest.TestCase):
                                 "执行失败：RuntimeError: Boom")], 1.0, rounds=2)
         self.assertIn("fake_target", buf.getvalue())
         self.assertIn("-1.000", buf.getvalue())
+
+    def test_legal_negative_slope_row_does_not_fail_exit_gate(self):
+        # 斜率行专口的 bench 侧半边（2026-11-15 收口）：合法负斜率（p50 全在
+        # 抖动带内时拟合可过 0，护栏 ==-1.0 单判失败、其余负值照常绿）不得把
+        # bench exit 闸门打成 1——修复前 exit 闸门 all(ms>=0) 把合法负斜率与
+        # 失败行同判，T-Live 的 returncode 断言先于 violations() 红，负值合法
+        # 口径到不了判据（实测间歇 flakes）。失败行（-1.0）照旧 exit 1。
+        self.bench.TARGETS = [("scale_curve@1M", lambda: [
+            self.bench.row("scale_curve@1M", -0.086, "合法负斜率（抖动带内）")])]
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = self.bench.main(["--json"])
+        self.assertEqual(code, 0, "合法负斜率行被 exit 闸门拦成 bench 红")
+        self.assertEqual(json.loads(out.getvalue())[0]["ms"], -0.086)
 
 
 if __name__ == "__main__":

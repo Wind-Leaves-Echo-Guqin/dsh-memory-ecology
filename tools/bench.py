@@ -44,6 +44,17 @@
   · ms = statistics.median(迭代墙钟)，单位 ms/操作；随机数据固定种子（可重复）。
   · 对账计数（read_text / load_detail / PairIndex.best_match）用预热跑上的
     monkeypatch 计数，非 cProfile——同一口径、零测量开销。
+  · 行注协议（裁决 2026-11-15 A 方案；评审必改 S_eff=73 起单源化）：行注受
+    蓝图全局硬约束冻结（「既有 12 项 TARGETS 名单与 note 逐字不变」）；内嵌
+    实测值的行注按 NOTE_VALUE_SLOTS 值槽模板归一比对——登记表**只活在
+    tools/variance.py**（护栏测试与 merge_rounds 轮间口径同源取用，两处不各
+    养一份），两档语义：「每跑必变」（cli_startup 的裸解释器中位/开销，
+    bench_cli_startup 注——单跑对基线就归一）与「轮内确定、仅 --variance
+    轮间漂」（health 对账计数，bench_health 注——护栏对基线仍逐字，仅轮间
+    通配）；槽位须命中带符号合法数值形态（%.1f，可负——负载下双独立中位可
+    真实倒置出负开销）、其余文本逐字，跨次/跨轮实测漂移不红、口径文本漂移
+    照红；数值真实性由行 ms 的 2× 护栏与槽位形态合法性双守
+    （tests/test_bench_guardrail.py）。
   · ``--variance N``（默认 1=既有单轮口径逐字不变）：N>1 时每 target 完整跑
     N 轮（建议 ≥5，统计核见 tools/variance.py），ms = N 轮中位并附全距
     （max-min）——单轮中位仍受「这一轮赶上了什么毛刺」支配，多轮全距把
@@ -478,20 +489,21 @@ def bench_circles() -> list[dict]:
         cli(sb, "circles")                           # 预热 + 计数
     ms = median_ms(lambda: cli(sb, "circles"), ITERS_FAST)
     # 对账计数（load_detail 实测次数）是**每轮实测值**：与 health 同一读侧沙盒
-    # （_READ_SB 建一次），第 1 轮冷路径、第 2 轮起 scandir 签名缓存已热归零——
-    # 轮间必变，只随跑打 stderr 不进 note（同 cli_startup/health 先例：note 必须
-    # 逐轮逐字一致，variance.merge_rounds 的 note 断言前提，实测值进 note 会让
-    # --variance N 在本 target 恒红）。
+    # （_READ_SB 建一次），但 `circles` 预热跑每轮都重新加载一次（修复判据 = 1），
+    # 轮间逐字稳定——--variance 2 实测可照常聚合（不同于 health 靠 scandir 签名
+    # 缓存把第 2 轮起计数归零）。note 文本受蓝图全局硬约束逐字冻结（「既有 12 项
+    # TARGETS 名单与 note 逐字不变」，docs/超越SOTA蓝图-v3.5.0-设计.md §5.1，
+    # 0da869e 冻结）——实测值内嵌 note 是 v3.4.2 交付口径，M0 不得改写；实测
+    # 计数另随跑打 stderr 留打点（输出语义变化登记见 CHANGELOG 未发布节）。
     print("  · circles 对账：load_detail=%d 次（修复判据 = 1）"
           % box["n"], file=sys.stderr, flush=True)
     return [row(
         "cmd_circles_perscope_full_reread", ms,
         "读侧沙盒（%d detail 分布 global+%d 圈 +%d 声明圈+%d hit）；`circles`；"
-        "预热跑（=计数轮，冷路径）对账 load_detail 实测计数随跑打 stderr"
-        "（1 次计数 + 每圈 catalog_payload 各重读一遍 root.items()，"
-        "cli.py:332——修复判据 = 1）；端到端参照见 "
+        "预热跑对账 load_detail=%d 次（1 次计数 + 每圈 catalog_payload 各重读一遍 "
+        "root.items()，cli.py:332——修复判据 = 1）；端到端参照见 "
         "hit_stats@search_e2e（同沙盒同规模 search）"
-        % (N_DETAIL, N_CIRCLES, N_CIRCLES, N_HIT))]
+        % (N_DETAIL, N_CIRCLES, N_CIRCLES, N_HIT, box["n"]))]
 
 
 # ── 热点 4：hit 表全表 GROUP BY 的无界增长税 ─────────────────────────
@@ -561,9 +573,13 @@ def bench_cli_startup() -> list[dict]:
     ms_full = median_ms(lambda: spawn(full), 8)
     ms_import = median_ms(lambda: spawn(import_only), 6)
     ms_bare = median_ms(lambda: spawn(bare), 6)
-    # 裸解释器中位与 CLI 自身开销是**每轮实测值**，只随跑打 stderr 不进 note：
-    # note 必须逐轮逐字一致（variance.merge_rounds 的 note 断言前提——每轮 ms
-    # 是唯一的随机量；实测值进 note 会让 --variance N 在本 target 恒红）。
+    # 裸解释器中位与 CLI 自身开销是**每轮实测值**，轮间必变（--variance N>1 下
+    # 由 variance.merge_rounds 按 NOTE_VALUE_SLOTS「每跑必变」档值槽归一通配
+    # ——固定文本段漂移仍宁停不凑；单源 tools/variance.py）。note 文本受蓝图
+    # 全局硬约束逐字冻结（「既有 12 项 TARGETS 名单与 note 逐字不变」，
+    # docs/超越SOTA蓝图-v3.5.0-设计.md §5.1，0da869e 冻结）——实测值内嵌 note
+    # 是 v3.4.2 交付口径，M0 不得改写；实测值另随跑打 stderr 留打点（逐轮可
+    # 归因，输出语义变化登记见 CHANGELOG 未发布节）。
     print("  · cli_startup：裸解释器 `python -c pass` 中位 %.1f ms → "
           "CLI 自身开销 ≈ %.1f ms" % (ms_bare, ms_full - ms_bare),
           file=sys.stderr, flush=True)
@@ -571,9 +587,10 @@ def bench_cli_startup() -> list[dict]:
         row("cli_startup_import_chain", ms_full,
             "子进程 `python -m memory_ecology --root <沙盒> version` 8 次取中位"
             "（runpy + import 链 + version 自检读版本位文件，--root 只指沙盒；"
-            "快路径无 root.open 探针写删）；裸解释器 `python -c pass` 同法取中位"
-            "作对照（实测值每轮只打 stderr，不进 note）；"
-            "插件每次 search/load/catalog/circles 都要付（核心自述子进程预算 80ms）"),
+            "快路径无 root.open 探针写删）；"
+            "裸解释器 `python -c pass` 中位 %.1f ms → CLI 自身开销 ≈ %.1f ms；"
+            "插件每次 search/load/catalog/circles 都要付（核心自述子进程预算 80ms）"
+            % (ms_bare, ms_full - ms_bare)),
         row("cli_startup_import_chain@import_only", ms_import,
             "`python -m memory_ecology --version` 6 次取中位——argparse 短路、"
             "不触任何数据根；即 cli.py:25-26 顶层 import gates/packs 等的 import 链观测点"),
@@ -589,21 +606,26 @@ def bench_health() -> list[dict]:
         cli(sb, "health")                            # 预热 + 计数
     ms = median_ms(lambda: cli(sb, "health"), ITERS_FAST)
     # 对账计数（load_detail/read_text 实测次数）是**每轮实测值**：读侧沙盒进程内
-    # 建一次（_READ_SB），第 1 轮冷路径 1/300、第 2 轮起缓存已热归零——轮间必变，
-    # 只随跑打 stderr 不进 note（同 cli_startup 先例：note 必须逐轮逐字一致，
-    # variance.merge_rounds 的 note 断言前提，实测值进 note 会让 --variance N
-    # 在本 target 恒红）。
+    # 建一次（_READ_SB），第 1 轮冷路径 1/300、第 2 轮起 scandir 签名缓存已热
+    # 归零——单跑内逐字确定（护栏对基线仍逐字钉死）、仅 --variance 轮间漂，
+    # merge_rounds 按 NOTE_VALUE_SLOTS「轮内确定」档值槽归一通配（固定文本段
+    # 漂移仍宁停不凑；单源 tools/variance.py——此前逐字断言使全靶 --variance
+    # N>1 结构性 exit 1，评审必改 S_eff=73）。note 文本受蓝图全局硬约束
+    # 逐字冻结（「既有 12 项 TARGETS 名单与 note 逐字不变」，docs/超越SOTA蓝图-
+    # v3.5.0-设计.md §5.1，0da869e 冻结）——实测值内嵌 note 是 v3.4.2 交付口径，
+    # M0 不得改写；实测计数另随跑打 stderr 留打点（输出语义变化登记见 CHANGELOG
+    # 未发布节）。
     print("  · health 对账：load_detail=%d 次、detail 文件 read_text=%d"
           "（修复判据 = 1 次 + 1×%d）" % (box["n"], rt["n"], N_DETAIL),
           file=sys.stderr, flush=True)
     return [row(
         "health_double_read_detail", ms,
         "读侧沙盒（%d detail+%d hit+注入/门账噪音+物化视图在场）；`health`；"
-        "预热跑（=计数轮，冷路径）对账实测计数随跑打 stderr（修复判据 = "
-        "load_detail 1 次 + detail 文件 read_text 1×%d）；计时轮走 "
-        "_detail_snapshot 的 scandir 签名快照——GUI-G2 轮询口径：签名(名,大小,"
-        "mtime_ns)一致零重读，实测校验 ~1ms/300 条；inject ids 聚合带 14 天 ts 水位"
-        % (N_DETAIL, N_HIT, N_DETAIL))]
+        "预热跑（=计数轮，冷路径）对账 load_detail=%d 次、detail 文件 "
+        "read_text=%d（修复判据 = 1 次 + 1×%d）；计时轮走 _detail_snapshot 的 "
+        "scandir 签名快照——GUI-G2 轮询口径：签名(名,大小,mtime_ns)一致零重读，"
+        "实测校验 ~1ms/300 条；inject ids 聚合带 14 天 ts 水位"
+        % (N_DETAIL, N_HIT, box["n"], rt["n"], N_DETAIL))]
 
 
 # ── 热点 7：逐条 fsync 原子写 ────────────────────────────────────────
@@ -1368,7 +1390,17 @@ def main(argv=None) -> int:
         print("沙盒保留在：%s" % RUN_BASE, file=sys.stderr)
     else:
         _cleanup_run_base()
-    return 0 if all(r["ms"] >= 0 for r in rows) else 1
+    # 失败行（-1.0）之外，唯一合法负值行是斜率行（ms 列 = 无量纲斜率，非
+    # ms/op——4 个亚毫秒 p50 全在抖动带内时可合法过 0，护栏以 ==-1.0 单判
+    # 失败、其余负值照常绿）：exit 闸门此前把合法负斜率也拦成 bench 红，
+    # 护栏测试 T-Live 的 returncode 断言先于 violations() 红——斜率行专口的
+    # 「负值合法」口径到不了判据（2026-11-15 实测 flakes：T-Live 间歇
+    # FAILED 于 returncode，17 靶全跑完无 traceback，纯负斜率触发）。
+    def _exit_bad(r: dict) -> bool:
+        if r["target"].startswith("scale_curve@"):
+            return r["ms"] == -1.0
+        return r["ms"] < 0
+    return 0 if not any(_exit_bad(r) for r in rows) else 1
 
 
 if __name__ == "__main__":
