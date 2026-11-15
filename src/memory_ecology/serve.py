@@ -137,6 +137,10 @@ def handle_request(root, registry: dict, req: dict) -> dict:
         except ValueError as exc:
             result = {"ok": False, "error": "invalid", "detail": str(exc)[:300]}
         except Exception as exc:  # noqa: BLE001 - 明确失败，不静默（同 cli.main）
+            # 已知边界（评审必改 S_eff=88 登记，见 inject._account 落账边界注）：
+            # inject 的 inject_event 落账失败是 sqlite3.Error（非 OSError）——
+            # 落进本分支归 "internal"，而账本锁/磁盘类失败本质可重试 io；改
+            # 映射（或 inject 吞错降级）是行为变更，先过裁决。
             import traceback
             result = {"ok": False, "error": "internal",
                       "detail": "%s: %s" % (type(exc).__name__, exc),

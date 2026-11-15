@@ -357,9 +357,10 @@ class TestCandidateConsumedCollection(Base):
         p.close()
 
     def test_replay_narrow_scan_never_reads_consumed_history(self):
-        """恢复窄扫（文件级计数断言）：已消费指纹走归集表，历史 .done 一次都
-        不读；崩溃窗口暂存行照常补写（replayed=1）；同 fp 重投行静默排空不
-        重写（与全扫语义逐字节一致）。"""
+        """恢复窄扫（文件级计数断言）：**水位落账后**已消费指纹走归集表，历史
+        .done 一次都不读；崩溃窗口暂存行照常补写（replayed=1）；同 fp 重投行
+        静默排空不重写（与全扫语义逐字节一致）。水位前首跑强制全扫（升级水位
+        纪律，态②缓解本体）——首轮全扫属预期、顺带落水位，窄扫资格从第二轮起。"""
         p = self.pipe()
         p.deposit("global", "semantic", "已消费批次 unique-cc4", session="cc")
         p.flush()
@@ -380,6 +381,35 @@ class TestCandidateConsumedCollection(Base):
                 read_files.append(Path(f).name)
                 return orig(f, **kw)
 
+            # 首跑：水位缺行 → 强制全扫（.done 进读面属预期——资格税），判据
+            # 行为与全扫语义逐字节一致，验完落水位（态②缓解本体的可检查出口）
+            with mock.patch.object(store.paths, "read_text", side_effect=spy):
+                r = store.replay_pending(conn, self.root_path)
+            self.assertEqual((r["drained"], r["replayed"]), (2, 1), r)
+            self.assertTrue(any(".done" in n for n in read_files),
+                            "水位缺行没走全扫（态②窗口重新敞开）：%s" % read_files)
+            self.assertIsNotNone(conn.execute(
+                "SELECT 1 FROM ledger_events WHERE gate='sys' "
+                "AND action='replay.backfill-done'").fetchone(),
+                "首跑全扫验完没落升级水位（窄扫永远拿不到资格）")
+        finally:
+            conn.close()
+        p.deposit("global", "semantic", "崩溃窗口行 unique-zzq2", session="crash")
+        p.commit()
+        p._md.clear()
+        p.deposit("global", "semantic", "已消费批次 unique-cc4", session="cc")
+        p.commit()
+        p._md.clear()
+        conn = Root(self.root_path).connect()
+        try:
+            read_files = []
+            orig = store.paths.read_text
+
+            def spy(f, **kw):
+                read_files.append(Path(f).name)
+                return orig(f, **kw)
+
+            # 第二轮：水位在场 → 窄扫——历史 .done 一次都不读
             with mock.patch.object(store.paths, "read_text", side_effect=spy):
                 r = store.replay_pending(conn, self.root_path)
             self.assertEqual((r["drained"], r["replayed"]), (2, 1), r)
@@ -391,6 +421,8 @@ class TestCandidateConsumedCollection(Base):
                              "已消费重投行被补写（复活语义翻转）")
             self.assertIn("unique-zzq", lines,
                           "崩溃窗口行没补写（零丢失被窄扫破坏）")
+            self.assertIn("unique-zzq2", lines,
+                          "第二轮崩溃窗口行没补写（窄扫破坏零丢失）")
         finally:
             conn.close()
         p.close()
@@ -417,11 +449,84 @@ class TestCandidateConsumedCollection(Base):
             self.assertGreater(conn.execute(
                 "SELECT count(*) FROM candidate_consumed").fetchone()[0], 0,
                 "老库消费史没回填（自愈断了，下次窄扫会复活）")
+            self.assertIsNotNone(conn.execute(
+                "SELECT 1 FROM ledger_events WHERE gate='sys' "
+                "AND action='replay.backfill-done'").fetchone(),
+                "首跑回填完没落升级水位（态②缓解本体断了）")
         finally:
             conn.close()
         p.close()
 
-    def test_replay_empty_stage_never_reads_consumed_table(self):
+    def test_upgrade_watermark_closes_conn_consumed_before_first_replay(self):
+        """态②缓解本体（评审必改 S_eff=88，原为「接线前置条件」纸面登记）：
+        带 conn 的消费先于首次 replay（表非空）+ 升级前手工 .done（指纹不在表）
+        → 水位缺行强制全扫，历史缺口指纹回填并入，重投行排空不重写（复活窗口
+        关死，不依赖「接线时记得做」）；水位行落账可查；水位抹掉 → 窄扫资格
+        收回、下轮重回全扫（水位是唯一资格凭据）。"""
+        p = self.pipe()
+        p.deposit("global", "semantic", "升级前已消费 unique-wm1", session="cc")
+        p.flush()
+        # 手工「升级前已消费」：改名 .done.md（不经 mark_consumed——指纹不入表，
+        # 模拟老库升级时点表里只有升级后新消费的账）
+        day = paths.today().replace("-", "")
+        f = (self.root_path / "memories" / "pending"
+             / store.pending_file_name(day, "cc"))
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("- [semantic] 升级前已消费 unique-wm1\n", encoding="utf-8")
+        f.rename(f.with_name(f.name + ".done.md"))
+        # 表先被「升级后」的 conn 消费占住（表非空 + 水位缺行 = 态②场景）
+        p.deposit("global", "semantic", "升级后新消费 unique-wm2", session="cc")
+        p.flush()
+        self.assertEqual(self.cli("gate", "1")["new"], 1)
+        # 重投升级前已消费行（复活窗口的钉子）
+        p.deposit("global", "semantic", "升级前已消费 unique-wm1", session="cc")
+        p.commit()
+        p._md.clear()
+        conn = Root(self.root_path).connect()
+        try:
+            r = store.replay_pending(conn, self.root_path)
+            self.assertEqual((r["drained"], r["replayed"]), (1, 0), r)
+            self.assertNotIn("unique-wm1", "".join(self.pending_lines()),
+                             "升级前已消费重投行被补写（态②复活窗口没关死）")
+            # 缺口指纹回填并入（表里不止升级后的 wm2，升级前的 wm1 也在）
+            line = next(iter(store.candidate_lines_of_text(
+                "- [semantic] 升级前已消费 unique-wm1\n")))
+            fp_wm1, _ = store.candidate_fp("global", line, store.BODY_MAX)
+            self.assertIsNotNone(conn.execute(
+                "SELECT 1 FROM candidate_consumed WHERE fp=?",
+                (fp_wm1,)).fetchone(),
+                "历史缺口指纹没回填并入（态②只靠水位没靠回填）")
+            self.assertIsNotNone(conn.execute(
+                "SELECT 1 FROM ledger_events WHERE gate='sys' "
+                "AND action='replay.backfill-done'").fetchone(),
+                "态②首跑没落升级水位（缓解本体不可检查）")
+            # 水位抹掉 → 资格收回 → 下轮重回全扫（.done 进读面）
+            conn.execute("DELETE FROM ledger_events "
+                         "WHERE action='replay.backfill-done'")
+            conn.commit()
+        finally:
+            conn.close()
+        p.deposit("global", "semantic", "升级前已消费 unique-wm1", session="cc")
+        p.commit()
+        p._md.clear()
+        conn = Root(self.root_path).connect()
+        try:
+            read_files = []
+            orig = store.paths.read_text
+
+            def spy(f, **kw):
+                read_files.append(Path(f).name)
+                return orig(f, **kw)
+
+            with mock.patch.object(store.paths, "read_text", side_effect=spy):
+                r2 = store.replay_pending(conn, self.root_path)
+            self.assertEqual((r2["drained"], r2["replayed"]), (1, 0), r2)
+            self.assertTrue(any(".done" in n for n in read_files),
+                            "水位收回后没重回全扫（窄扫资格凭据不是水位）：%s"
+                            % read_files)
+        finally:
+            conn.close()
+        p.close()
         """评审必改（无剪枝归集表）：暂存表空 → 零扫描，连 candidate_consumed
         都不许读——表无剪枝、200k 行探针实测 ~62ms/次，空暂存表时 consumed_fps
         根本用不上（读取原挂 if rows 门外的 O(消费史) 无谓成本）。SQL 级钉死：
@@ -465,11 +570,11 @@ class TestCandidateConsumedCollection(Base):
     def test_replay_backfill_midway_failure_rolls_back_to_empty(self):
         """评审必改（恢复不收敛窗口）：回填 executemany **中途**失败（磁盘满/
         IO 错的忠实替身 = BEFORE INSERT 触发器 RAISE(ABORT)）会留部分行——
-        INSERT OR IGNORE 只防约束冲突不防中途错，而「表非空」正是窄扫判据，
-        部分行静默坐表 = 缺口指纹永远回填不齐（同 fp 重投复活窗口，恰是本收口
-        要关死的）。修后显式回滚保空表：本轮 decisions 不变（present 在回填前
-        已并入、已消费行照旧排空不重写），下轮仍全扫宁滥勿缺；触发器解除后
-        回填成功——复活窗口关死。"""
+        INSERT OR IGNORE 只防约束冲突不防中途错，部分行静默坐表 = 缺口指纹
+        永远回填不齐（同 fp 重投复活窗口，恰是本收口要关死的）。修后显式回滚
+        保表回原态 + 水位不落：本轮 decisions 不变（present 在回填前已并入、
+        已消费行照旧排空不重写），下轮水位仍缺仍全扫宁滥勿缺；触发器解除后
+        回填成功、水位落账——复活窗口关死。"""
         p = self.pipe()
         p.deposit("global", "semantic", "回填窗口行 unique-cc7", session="cc")
         p.commit()
@@ -497,9 +602,13 @@ class TestCandidateConsumedCollection(Base):
                              "已消费重投行被补写（复活语义翻转）")
             self.assertEqual(conn.execute(
                 "SELECT count(*) FROM candidate_consumed").fetchone()[0], 0,
-                "中途失败留了部分行坐表（窄扫从此把缺口当已覆盖——恢复不收敛）")
-            # 解除引爆器 → 重投同 fp 行再对账（复活窗口的正场景）：表已回空 →
-            # 全扫 + 回填成功，行排空不重写——窗口关死
+                "中途失败留了部分行坐表（缺口指纹永远回填不齐——恢复不收敛）")
+            self.assertIsNone(conn.execute(
+                "SELECT 1 FROM ledger_events WHERE gate='sys' "
+                "AND action='replay.backfill-done'").fetchone(),
+                "回填失败却落了水位（半态：水位在场而表没回填——窄扫从此盲）")
+            # 解除引爆器 → 重投同 fp 行再对账（复活窗口的正场景）：水位仍缺 →
+            # 全扫 + 回填成功 + 水位落账，行排空不重写——窗口关死
             conn.execute("DROP TRIGGER backfill_boom")
             p.deposit("global", "semantic", "回填窗口行 unique-cc7", session="cc")
             p.commit()
@@ -509,6 +618,10 @@ class TestCandidateConsumedCollection(Base):
             self.assertEqual(conn.execute(
                 "SELECT count(*) FROM candidate_consumed").fetchone()[0], 3,
                 "解除后回填没补齐（自愈断了）")
+            self.assertIsNotNone(conn.execute(
+                "SELECT 1 FROM ledger_events WHERE gate='sys' "
+                "AND action='replay.backfill-done'").fetchone(),
+                "回填成功没落水位（窄扫资格发不出去）")
             self.assertNotIn("unique-cc7", "".join(self.pending_lines()),
                              "已消费重投行被补写（复活语义翻转）")
         finally:

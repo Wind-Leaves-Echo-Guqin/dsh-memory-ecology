@@ -150,6 +150,10 @@ def route(cands: list[dict], budget_tokens: int) -> tuple:
     排序，本函数不重排——排序口径单源在 _universe）。三步：
       1. 全员先落 catalog 档（最便宜的兜底披露）；
       2. 预算内连 catalog 行都放不下 → 从队尾丢弃（优先级序），over_budget=True；
+         **锐角（如实写明）**：队首（最高优先）条目连 catalog 档都超预算 ⇒
+         while 循环连队首也 pop → 返回**全弃**（sel 空、全员进 dropped）——
+         不做「跳过放不下的、保住放得下的」：优先序语义下队首必须保，保不住
+         即全体让位；换语义（乱序披露）是行为变更，先过裁决再改。
       3. **顺序贪心升档**：按优先序逐条走，每条沿 abstract→overview→full 尽量
          升到预算允许的最高档，花掉的不回头——预算优先花在优先序靠前的条目上，
          但单条封顶由**自身**的逐档差价决定：各条差价不均时结果档位**可以**
@@ -517,6 +521,15 @@ def _account(root, scope, query, session, budget_tokens, sel, dropped, over,
                        **({"prefix_left": left_prefix} if left_prefix else {})},
     }
     if log_event and not getattr(root, "readonly", False):
+        # 落账边界（评审必改 S_eff=88 如实登记，行为不改——方向安全）：
+        # inject_event 落账失败（sqlite3.OperationalError：locked/磁盘满等）
+        # 异常**向上穿透**，令整次注入作废——已组装好的披露载荷一并丢弃，
+        # 且失败无「注入成功但未落账」的降级旗标可辨。调用方视角：cli 的
+        # traceback / serve 的 `except Exception` → "internal" 形状（sqlite3.Error
+        # 不是 OSError，进不了 io-error 分支）——而账本锁/磁盘类失败本质是
+        # **可重试的 io**，宿主按 internal 当 bug 处理就归错了类。要改（吞错
+        # 降级出账 / 归 io-error）是行为变更，先过裁决再动；当前契约 = 落账
+        # 失败 = 注入未发生，宁可宿主重试整次。
         from . import ledger
         conn = root.connect()
         try:

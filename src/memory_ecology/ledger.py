@@ -59,12 +59,16 @@ ACTIONS = {
     "gate2": ("promote", "extrude", "extrude-manual", "rollback", "idle"),
     "gate3": ("promote", "demote", "merge", "candidate", "rejected", "skip", "idle"),
     "gate4": ("demote", "archive", "merge_candidate", "verify", "bring_back", "revive"),
-    # sys 账（旧 event 表）的 kind 同样枚举化：全仓 12 个写入点逐一收录；
+    # sys 账（旧 event 表）的 kind 同样枚举化：全仓 13 个写入点逐一收录；
     # 新增 kind 必须显式改这份枚举，不是随手写个新串。
     "sys": ("init", "pack.install", "pack.enable", "pack.disable",
             "gate1.pending-read-failed", "prune", "gate.lock-blocked",
             "gate.lock-stale-cleared", "gate.lock-degraded",
-            "circle.attach", "circle.detach", "circles.write"),
+            "circle.attach", "circle.detach", "circles.write",
+            # replay_pending 升级水位（store.replay_pending，评审必改 S_eff=88
+            # 态②缓解本体的可检查出口）：首跑覆盖账回填完成后落一行，窄扫自此
+            # 获资格——缺行强制全扫，宁滥勿缺。
+            "replay.backfill-done"),
 }
 
 # CHECK 一条式：每个账门一个 (gate, action∈枚举) 析取支——未知 (gate, action)

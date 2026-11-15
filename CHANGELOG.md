@@ -62,8 +62,16 @@
   「有暂存行」门内（表无剪枝、200k 行探针实测 ~62ms/次，空暂存表的常态对账
   付不起——修后同探针 0.1ms，「零扫描」名实相符，钉测
   test_replay_empty_stage_never_reads_consumed_table）；归集表**剪枝边界登记**
-  与升级时序三态全列（②带 conn 消费先于首次 replay 的复活窗口如实列明，
-  M1-G4-3 接线的前置条件）见 replay_pending docstring 与 ledger._SCHEMA 注。
+  见 replay_pending docstring 与 ledger._SCHEMA 注；升级时序三态统一走
+  **升级水位机制**（评审必改 S_eff=88，态②缓解本体落地——原「M1-G4-3 接线
+  前置条件」纸面登记升格为代码）：水位缺行（ledger_events sys 账无
+  「replay.backfill-done」行）一律**首跑强制全扫**，验完（已消费文件无一读
+  失败 ∧ 回填成功或无可回填）才与回填行同事务落水位——态②（带 conn 消费
+  先于首次 replay，升级前历史指纹从未回填）的复活窗口关闭且**可检查**
+  （SELECT 1 FROM ledger_events WHERE gate='sys' AND
+  action='replay.backfill-done'），不再依赖「接线时记得做」。
+  **受影响：消费 ledger_events sys 账的调用方**——sys 账新增一种事件行
+  （replay.backfill-done，每库至多一行，首跑 replay 后出现）。
   已知边界（如实写明，replay_pending docstring）：
   conn=None 的消费不进归集表且表非空时窄扫探测不到缺口（生产唯一调用方
   gates 显式传 conn，缺口只在直调场景）；pending/archive 是预留槽位，未来

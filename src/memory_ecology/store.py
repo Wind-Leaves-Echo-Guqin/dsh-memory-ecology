@@ -983,17 +983,23 @@ def replay_pending(conn, root, body_max: int = BODY_MAX) -> dict:
     只读**活 pending** 文件；语义与「已消费的候选不得复活/静默排空不重写」
     逐字节一致（裁决否决了 mtime 截窗——那会翻转同 fp 重投语义）。窄扫自身的
     归集表读取是 O(消费史)（表无剪枝，见下段边界登记）——有暂存行才付。
-    覆盖自愈与升级时序（三态全列，评审必改——原只列两态）：
+    覆盖自愈与升级时序（三态，统一走**升级水位**——评审必改 S_eff=88：态②
+    从「M1-G4-3 接线前置条件」的纸面登记升格为本体机制）。窄扫的可信前提 =
+    ledger_events sys 账存在「replay.backfill-done」水位行（首跑覆盖账回填已
+    完成）：**缺行一律强制全扫**（含把读到的已消费指纹回填归集表，OR IGNORE
+    幂等并入非空表），验完（已消费文件无一读失败 ∧ 回填成功或无可回填）才
+    落水位——与回填行/排空 DELETE 同事务提交，「表已回填而水位未落」与
+    「水位已落而表未回填」两个半态都不存在。可检查（评分器/健康面据此断言
+    「窄扫已获资格」）：`SELECT 1 FROM ledger_events WHERE gate='sys' AND
+    action='replay.backfill-done'`。三态各自的表现：
       ① 升级后首次 replay 先于任何带 conn 消费（表空 + 历史 .done/.rejected
-        在场）→ 退回全扫并把读到的已消费指纹**回填归集表**（一次性成本，
-        此后窄扫）；
-      ② **带 conn 的消费先于首次 replay**（本批起 gates 门① 即带 conn 落表，
-        而 replay 前置进 reconcile 是 M1-G4-3——中间期表已非空、升级前历史
-        指纹从未回填）→ 窄扫对历史缺口无信号（改名保 mtime），升级前已消费
-        指纹的暂存行同 fp 重投会被补写复活——**M1-G4-3 接线必须把「首跑
-        强制全扫（或升级水位标记）」列为前置条件**，本批如实登记该窗口；
-      ③ 无 conn 消费的缺口（表非空、缺口指纹不在表）→ 与②同机理的窄扫盲区
-        （见下段已知边界）。
+        在场）→ 水位缺行强制全扫 + 回填（一次性成本，此后窄扫）；
+      ② **带 conn 的消费先于首次 replay**（表已非空、升级前历史指纹从未回填）
+        → 同一水位门照样拦住：缺行强制全扫，历史缺口指纹照常回填并入，
+        同 fp 重投复活窗口关闭——不再依赖「接线时记得做」；
+      ③ 无 conn 消费的缺口（水位已落、缺口指纹不在表）→ 水位管不到的窄扫
+        盲区（见下段已知边界——水位只承诺「首跑验全」，不承诺此后文件面
+        不再演化）。
     已知边界（如实写明）：`mark_consumed` 不带 conn 的消费不进归集表，且表
     非空时 replay 的窄扫探测不到这种缺口（改名保 mtime，无覆盖信号可查）——
     生产唯一调用方 gates 显式传 conn（缺口只在直接调用方的测试/工具场景，
@@ -1039,6 +1045,18 @@ def replay_pending(conn, root, body_max: int = BODY_MAX) -> dict:
                             conn.execute("SELECT fp FROM candidate_consumed")}
         except sqlite3.Error:
             consumed_fps = set()
+        # 升级水位（态②缓解本体，评审必改 S_eff=88：从「接线前置条件」的纸面
+        # 登记升格为机制）：ledger_events sys 账一行「replay.backfill-done」=
+        # 首跑覆盖账回填已完成——**缺行一律强制全扫**，窄扫在拿到水位前不许信
+        # （带 conn 消费先于首次 replay 的库上，升级前历史指纹从未回填，窄扫
+        # 对它们盲）。读失败当缺行（宁滥勿缺）。查询挂本门内：空暂存表连水位
+        # 都不查（零扫描名实相符）。
+        try:
+            marker = conn.execute(
+                "SELECT 1 FROM ledger_events WHERE gate='sys' AND action=? "
+                "LIMIT 1", ("replay.backfill-done",)).fetchone() is not None
+        except sqlite3.Error:
+            marker = False
         active: list[Path] = []
         consumed_files: list[Path] = []
         for f in sorted(pend.rglob("*.md")):
@@ -1054,20 +1072,28 @@ def replay_pending(conn, root, body_max: int = BODY_MAX) -> dict:
                 continue
             (consumed_files if not is_pending_active(f.name)
              else active).append(f)
-        if not consumed_fps and consumed_files:
-            scan_files = consumed_files + active   # 覆盖自愈：全扫 + 回填（见 docstring）
+        if not marker:
+            # 首跑强制全扫（态②缓解本体）：不管表空不空，历史 .done/.rejected
+            # 全读一遍验覆盖，读到的指纹照常回填（OR IGNORE 幂等并入非空表）。
+            scan_files = consumed_files + active
+            backfill = bool(consumed_files)
+        elif not consumed_fps and consumed_files:
+            scan_files = consumed_files + active   # 覆盖自愈（态①残余）：全扫 + 回填
             backfill = True
         else:
-            scan_files = active   # 窄扫：已消费指纹归集表直取，不读历史文件
+            scan_files = active   # 窄扫：水位在场 + 归集表接管，不读历史文件
             backfill = False
         present |= consumed_fps   # 归集表 = 已消费在场（窄扫模式下唯一来源；全扫模式重叠无害）
         consumed_set = set(consumed_files)
+        consumed_read_fails = 0   # 已消费文件读失败计数——覆盖没验全，水位不落
         for f in scan_files:
             sc = norm_scope(f.relative_to(pend).parts[0]) \
                 if len(f.relative_to(pend).parts) > 1 else "global"
             try:
                 raw = paths.read_text(f, strict=True)
             except OSError:
+                if f in consumed_set:
+                    consumed_read_fails += 1   # 历史消费文件读不了 = 覆盖账没验全
                 continue   # 读不了的文件本轮不判「在场」——行按缺失补写（宁滥勿缺）
             file_fps = set()
             for line in candidate_lines_of_text(raw):
@@ -1076,24 +1102,39 @@ def replay_pending(conn, root, body_max: int = BODY_MAX) -> dict:
                 file_fps.add(fp)
             if backfill and f in consumed_set:   # 归档/隔离区也在桶内（按桶记，不按名后缀）
                 consumed_fps.update(file_fps)
+        backfill_ok = not backfill
         if backfill and consumed_fps:
             try:
                 conn.executemany(
                     "INSERT OR IGNORE INTO candidate_consumed VALUES (?,?)",
                     [(fp, paths.now()) for fp in sorted(consumed_fps)])
+                backfill_ok = True
             except sqlite3.Error:
                 # 回填**中途**失败（磁盘满/IO 错）会留部分行——INSERT OR IGNORE
                 # 只防约束冲突、不防中途错（触发器引爆探针实测：先执行的行滞留
-                # 未提交事务），而「表非空」正是窄扫的判据：部分行静默坐表 = 缺口
-                # 指纹永远回填不齐（同 fp 重投复活窗口，恰是本收口要关死的）。
-                # 显式回滚把表退回空态，下轮仍走全扫宁滥勿缺；rollback 只及本
-                # 事务（并发他方的已提交行免疫），调用方前置未提交写被连坐——
-                # 调用契约见 docstring（进本函数不得持有需保留的未提交写）。
-                # 本轮 decisions 不受影响：present 在回填前已并入 consumed_fps。
+                # 未提交事务），部分行静默坐表 = 缺口指纹永远回填不齐（同 fp 重投
+                # 复活窗口，恰是本收口要关死的）。显式回滚把表退回本事务前的
+                # 形态（态①退回空表、态②退回已提交的旧账），下轮水位仍缺 →
+                # 仍全扫宁滥勿缺；rollback 只及本事务（并发他方的已提交行免疫），
+                # 调用方前置未提交写被连坐——调用契约见 docstring（进本函数不得
+                # 持有需保留的未提交写）。本轮 decisions 不受影响：present 在
+                # 回填前已并入 consumed_fps。
                 try:
                     conn.rollback()
                 except sqlite3.Error:
                     pass   # 连接已坏时回滚也救不回——下轮重开连接仍全扫，宁滥勿缺
+        # 水位落账（态②缓解本体的可检查出口）：首跑全扫验完（已消费文件无一
+        # 读失败 ∧ 回填成功或本就无可回填）才落，**与回填行/排空 DELETE 同事务
+        # 提交**——「表已回填而水位未落」「水位已落而表未回填」两个半态都不
+        # 存在。落不了（连接已坏等）→ 下轮水位仍缺仍全扫，宁滥勿缺。
+        if not marker and not consumed_read_fails and backfill_ok:
+            try:
+                from . import ledger
+                ledger.event(conn, "replay.backfill-done", "candidate_consumed",
+                             "首跑覆盖账回填完成（升级水位；窄扫自此获资格，"
+                             "fp=%d）" % len(consumed_fps))
+            except sqlite3.Error:
+                pass
     todo: dict = {}
     for fp, kind, scope, text, sess, first_seen in rows:
         text = str(text or "")
