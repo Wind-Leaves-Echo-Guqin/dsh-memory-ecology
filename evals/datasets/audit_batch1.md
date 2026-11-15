@@ -57,8 +57,11 @@ environment gotchas、premise awareness）；发布 2026-05-12（arXiv 2605.1249
 不入一批 pinned（预算理由 §5），取数批与 receipts 挂 M1 挑战轴预算另立。
 
 **钉定清单（2026-11-14 回写，评审必改「暂无」销账）**：medium 文本轴子集已取数
-落盘并钉定（questions + trajectories + medium haystack ≈1.20 GB；screenshots、
-small 档 haystack 不取）。判定源在本表，`evals/longmemeval_v2.py::PINS`/
+落盘并钉定（questions + trajectories + medium haystack ≈1.20 GB；screenshots 不取）。
+**2026-11-15 复盘更正**：small 档 haystack 实测已随同会话落盘（822,632 B，sha256
+`9b5301de…b46593` 与随包 checksums.sha256 逐字相符），但**不入钉定清单**——本表与
+PINS 钉定面仍 3 行，全仓无代码引用，按未钉定余量记账（§5）；原「不取」记录与盘面
+不符，以本更正为准。判定源在本表，`evals/longmemeval_v2.py::PINS`/
 `PIN_SIZES` 是执行抄本（sha256 单源=上游 checksums.sha256 现场复算）——两边逐字
 一致由 `python -m evals.longmemeval_v2 --check`（或脚本直跑
 `python evals/longmemeval_v2.py --check`，模块已补 REPO 入 sys.path——两入口
@@ -111,13 +114,16 @@ license 约束），落 `evals/task-continuation`（后续批次按 `evals/freez
   **≈ 412.8 MiB < 512 MiB（一批预算帽）✓**。
 - **V2 文本轴子集回写（2026-11-14）**：questions/trajectories/medium haystack
   共 1,199,944,969 B ≈1.20 GB 已落盘并钉定（§2）——按 §2 原账走 **M1 挑战轴预算
-  另立**，**不计入**上条一批 412.8 MiB 的一批预算帽。
+  另立**，**不计入**上条一批 412.8 MiB 的一批预算帽；盘面另有未钉定余量
+  `haystacks_lme_v2_small.json` 822,632 B ≈0.8 MiB（同会话落盘、不进钉定清单，
+  见 §2 复盘更正），V2 目录实计 ≈1.20 GB + 0.8 MiB，仍在 M1 挑战轴预算账内。
 - **落盘纪律**：原始数据只进 `/data/`（.gitignore 已盖）——实测 `git status`
   干净、原始数据不入库；receipts 只带 dataset sha256 + 版本（钉 2），不带数据本体。
 - **不取挂账**：`longmemeval_m_cleaned.json` 2.55 GiB（S 档口径用不到；除非改口径
-  先改本表）；LongMemEval-V2 其余文件（screenshots、small 档 haystack 等）——
-  全量 7.12 GB 中已取文本轴子集 ≈1.20 GB（上条），剩余部分仍挂账，再取需单项
-  预算审批（建议「全库评测语料 ≤8 GiB」帽下的最大单项）。
+  先改本表）；LongMemEval-V2 其余文件（screenshots 等；small 档 haystack 已随取
+  落盘但未钉定，见 §2 复盘更正，不再列「未取」）——全量 7.12 GB 中已取文本轴
+  子集 ≈1.20 GB（上条），剩余部分仍挂账，再取需单项预算审批（建议「全库评测
+  语料 ≤8 GiB」帽下的最大单项）。
 
 ## 6. license 红线
 
@@ -139,10 +145,20 @@ license 约束），落 `evals/task-continuation`（后续批次按 `evals/freez
 - **复验命令**（--check 离线不联网；缺失 exit 2、损坏 exit 1、全一致 exit 0）：
 
 ```
-python evals/datasets/fetch_longmemeval.py --check   # exit 0：2/2 sha256 一致 + 审计表↔PINNED 逐行断言过（2026-11-12 实测；2026-11-13 复验）
-python evals/datasets/fetch_halumem.py --check       # exit 0：2/2 sha256 一致 + 审计表↔PINNED 逐行断言过（2026-11-12 实测；2026-11-13 复验）
-python -m evals.longmemeval_v2 --check               # exit 0：3/3 sha256 一致 + §2↔PINS 双向断言过（2026-11-14 实测；脚本直跑亦可，模块已补 REPO 入 sys.path）
+python evals/datasets/fetch_longmemeval.py --check   # exit 0：2/2 sha256 一致 + 审计表↔PINNED 逐行断言过（2026-11-12 实测；2026-11-13/2026-11-15 复验）
+python evals/datasets/fetch_halumem.py --check       # exit 0：2/2 sha256 一致 + 审计表↔PINNED 逐行断言过（2026-11-12 实测；2026-11-13/2026-11-15 复验）
+python -m evals.longmemeval_v2 --check               # exit 0：3/3 sha256 一致 + §2↔PINS 双向断言过（2026-11-14 实测；2026-11-15 复验；脚本直跑亦可，模块已补 REPO 入 sys.path）
 ```
+
+- **2026-11-15 复验**（本会话，盘面侧）：上三条 --check 重跑全 exit 0；`git
+  status` 对 evals/datasets/ 干净（审计表已入库）——此断言**以收口 commit 为
+  准**：复验当下审计表本身还是未提交改动（` M evals/datasets/audit_batch1.md`），
+  收口 commit 落库后该断言才重新为真；收口前的读者按字面核对会得到与记录矛盾
+  的盘面，以 commit 后的盘面为准；`/data/` ignore 实测在
+  .gitignore:17。盘面盘点发现 V2 目录含未钉定 `haystacks_lme_v2_small.json`
+  （822,632 B，sha256 实算与随包 checksums.sha256 逐字相符）——§2/§5 已按盘面
+  如实更正，钉定面不变；`writeback_queue.jsonl` 现存仍唯一条目 `locomo-v2`
+  （二批），本批无新增，与上条判定一致。
 
 - **2026-11-13 源侧复验**（hf-mirror API 独立重证，非缓存）：四个 pinned 文件的
   size/sha256 与镜像侧 LFS oid 逐一相符；license 双侧再证（longmemeval-cleaned
