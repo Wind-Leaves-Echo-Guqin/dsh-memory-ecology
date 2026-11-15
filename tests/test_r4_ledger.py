@@ -9,7 +9,8 @@
   3. **未知动作 CHECK 拒绝**：未知 (gate, action) 组合落账即拒
      （sqlite3.IntegrityError）——直接写统一表与走兼容视图插旧表名同一约束；
   4. **兼容读方不破**：裸 SQL 读旧表名（gates reconcile / cli health / 旧测试
-     种子的口径）经视图照常工作；插旧表名同样进统一表。
+     种子的口径）经视图照常工作；插旧表名同样进统一表；视图在而配套触发器缺
+     的降级态重开自愈（open_rw 补回 <name>_ins）。
   5. **⑩ 溯源地基**：ledger_events 是普通 rowid 表——行号级溯源可用。
 
 运行：python tests/test_r4_ledger.py
@@ -224,6 +225,35 @@ class TestLegacyViewCompat(Base):
             self.conn.execute(
                 "INSERT INTO review_log(ts, action, slug, reason) "
                 "VALUES (?, 'NOT_AN_ACTION', 's', '')", (paths.now(),))
+
+    def test_missing_trigger_self_heals_on_reopen(self):
+        """幂等的另一半（评审必改）：视图在、配套 INSTEAD OF INSERT 触发器缺的
+        降级态，重开（open_rw）必须补齐——旧表名裸 SQL 写面的承诺靠 <name>_ins
+        兑现，缺触发器若被幂等跳过就每次重开报 OperationalError 且永不自愈。
+        正常路径造不出该态（DDL 同事务提交、崩溃即回滚），故从外部 DROP 造出。"""
+        self.conn.execute("DROP TRIGGER gate_log_ins")
+        self.conn.commit()
+        self.conn.close()
+        conn = ledger.open_rw(self.tmp / "eco.db")     # 重开：自愈点
+        try:
+            trig = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='trigger' "
+                "AND name='gate_log_ins'").fetchone()
+            self.assertIsNotNone(trig, "重开后触发器必须被补回")
+            # 视图本体没被动过（不重建视图、不动其它账的触发器——最小修复面）
+            self.assertEqual(conn.execute(
+                "SELECT type FROM sqlite_master WHERE name='gate_log'").fetchone()[0],
+                "view")
+            # 自愈后写面恢复：直插旧表名照常路由进统一表
+            conn.execute(
+                "INSERT INTO gate_log(ts, fingerprint, action, target, note) "
+                "VALUES (?, 'fp-heal', 'idle', 'idle', '心跳')", (paths.now(),))
+            conn.commit()
+            self.assertEqual(conn.execute(
+                "SELECT count(*) FROM ledger_events WHERE gate='gate1' "
+                "AND subject_id='idle'").fetchone()[0], 1)
+        finally:
+            conn.close()
 
 
 if __name__ == "__main__":

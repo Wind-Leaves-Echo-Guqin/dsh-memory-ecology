@@ -11,7 +11,9 @@
      链按 (gate, subject_id) 分账、(ts, rowid) 定序；
   4. **fail-closed**：枚举外又无映射的旧动作、半迁移态、进程锁——一律报错
      回滚/拒绝，绝不带病提交；`--dry-run` 零写入、错误分类学与实跑同口径
-     （legacy-action-unmapped 两路同码）；
+     （legacy-action-unmapped 与 mixed-form 都是 dry-run 预判/实跑同码——
+     半迁移态 dry-run 报 ok:true 会把按 ok/already 分流的自动化引去跑注定
+     失败的迁移，评审必改）；
   5. **迁移窗口标记**：旧形态库 gate_status/health 带 needs_migrate:true
      （含 note 指引），迁移后键消失——条件键是 sa 契约 golden 逐字节不破
      的前提，防回归只能靠这里（评审 R4 必改）。
@@ -607,6 +609,36 @@ class TestDryRun(Base):
             conn.execute("SELECT count(*) FROM ledger_events").fetchone()[0], 0,
             "fail-closed：零账行写入（表可由 connect 幂等建出，但必须为空）")
         conn.close()
+
+    def test_dry_run_mixed_form_predicted_before_row_scan(self):
+        """错误分类学与实跑同口径（评审必改）：半迁移态 dry-run 必须在行级扫描
+        **之前**预判 mixed-form——实跑在混合形态下根本进不了行扫描，dry-run 若
+        只做行级检查，legacy-action-unmapped 与 mixed-form 谁先命中就会与实跑
+        分叉；漏掉检查则报 ok:true/already:false，依赖 ok/already 分流的自动化
+        会把注定失败的迁移预判成可执行。dry-run/实跑同 error 同 exit 码。"""
+        self.make_old_root().close()
+        db = self.root / "eco.db"
+        conn = sqlite3.connect(str(db))
+        # 人造半迁移态：gate_log 已是视图，其余还是实体表（与实跑拒绝用例同款）
+        conn.execute("DROP TABLE gate_log")
+        conn.execute("CREATE VIEW gate_log AS SELECT ts, subject_id AS fingerprint, "
+                     "action, target, note FROM ledger_events WHERE gate='gate1'")
+        conn.commit()
+        conn.close()
+        dry = self.cli("migrate-ledger", "--dry-run")
+        self.assertFalse(dry["ok"])
+        self.assertEqual(dry["error"], "mixed-form")
+        self.assertEqual(dry["_code"], 4)
+        self.assertTrue(dry["dry_run"])
+        self.assertEqual(dry["form"].get("gate_log"), "view")
+        self.assertEqual(dry["form"].get("quota_log"), "table")
+        real = self.cli("migrate-ledger")
+        self.assertFalse(real["ok"])
+        self.assertEqual(real["error"], "mixed-form")
+        self.assertEqual(real["_code"], 4)
+        # 两路同款载荷：同一 error、同一详文、同一 form（口径漂移即测试红）
+        self.assertEqual(dry["detail"], real["detail"])
+        self.assertEqual(dry["form"], real["form"])
 
 
 if __name__ == "__main__":

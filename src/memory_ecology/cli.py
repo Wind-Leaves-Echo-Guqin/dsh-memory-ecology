@@ -956,9 +956,13 @@ def cmd_prune(root, args) -> dict:
 # （commit 前逐表对账）→ 旧五表摘除、立成兼容视图（账形统一收口）。
 # 单事务：任何一步失败整体回滚，旧形态原样保留、重跑即完整重来，绝不带病提交。
 
-# 旧五表 → (gate, 源行→(action, target, subject_id, note, evidence))。SELECT 列序
-# 与旧实体表同列序（老库 DDL 就是这份），映射与 ledger._LEGACY_VIEWS 的投影逐列
-# 对齐——搬运后经视图读回应与旧表等价（test_r4_migrate 钉住）。旧
+# 旧五表 → (gate, 源行→(action, target, subject_id, note, evidence))。具名列 SELECT
+# 的列序与旧实体表 DDL 同列序（老库 DDL 就是 v3.4.x 的 ledger._SCHEMA）——**唯
+# gate_log 例外**：老 DDL 是 (ts, fingerprint, action, target, note)，SELECT 把
+# fingerprint 挪到末列（本就不搬，见下注），mapper 按位取 r[1..3]（action/target/
+# note）自洽。五表里就这一处列序错位，动 SELECT 列序前先逐表对一遍 DDL。映射
+# 与 ledger._LEGACY_VIEWS 的投影逐列对齐——搬运后经视图读回应与旧表等价
+# （test_r4_migrate 钉住）。旧
 # gate_log.fingerprint 不搬：M1-G1-1 已实证 (action,target) 可重算、全仓无读方，
 # 统一形态由 subject_id 承担机器可查身份（视图把 subject_id 投回 fingerprint 列）。
 # 表名全是本模块字面量（ledger._TABLE_NAME_RE 同款白名单纪律），SELECT 不拼外部
@@ -1066,6 +1070,17 @@ def _ledger_chain_rebuild(conn) -> int:
     return linked
 
 
+def _mixed_form_payload(form: dict[str, str], dry_run: bool) -> dict:
+    """半迁移态拒绝载荷：dry-run 预判与实跑回同一 error/详文（错误分类学两路
+    逐字段一致，test_r4_migrate 钉住）——字符串只此一份，防两路口径漂移。"""
+    out = {"ok": False, "error": "mixed-form",
+           "detail": "旧五表形态不一致（%s）——半迁移态不自动收拾，"
+                     "先人工核对" % form, "form": form}
+    if dry_run:
+        out["dry_run"] = True
+    return out
+
+
 def cmd_migrate_ledger(root, args) -> dict:
     """`eco migrate-ledger` —— R4 五账一形的一次性迁移（蓝图 §5 M2a）。
 
@@ -1073,7 +1088,9 @@ def cmd_migrate_ledger(root, args) -> dict:
     ledger_events，chain 重建；**守恒断言**（每表实插行数 == 快照行数 == 源表
     现数，搬运途中有人插行即 raced 回滚）全过才摘旧表立视图、提交。持 gate
     进程锁与四门互斥；插件命令不被锁，撞上即回滚重跑。`--dry-run` 只读：报
-    各表行数与库形态，不写任何东西。已迁移的库重跑只报现状（一次性，不重搬）。
+    各表行数与库形态，不写任何东西，错误分类学与实跑同口径（半迁移态在行级
+    扫描前即报 mixed-form，不把注定失败的迁移预判成可执行）。已迁移的库重跑
+    只报现状（一次性，不重搬）。
     库文件缺失或五账名全缺的形态输出带 `no_db: true`——「库没了」不与「已迁移」
     混同（already 的空洞真值仍在，运维按 no_db 分流；robustness 探针 C）。
     """
@@ -1084,6 +1101,14 @@ def cmd_migrate_ledger(root, args) -> dict:
         conn = root.connect_ro()
         try:
             form = _migrate_form(conn) if conn is not None else {}
+            # 与实跑同款的半迁移态检查（实跑：_ledger_migrate_run 之前拒
+            # mixed-form），且必须放在行级扫描**之前**——实跑在混合形态下根本
+            # 进不了 _migrate_source_rows，dry-run 若先做行扫描，legacy-action
+            # -unmapped 与 mixed-form 谁先命中就会与实跑分叉；漏掉这一步则按
+            # ok/already 分流的自动化会把注定失败的迁移预判成可执行。
+            pending = [t for t, f in form.items() if f == "table"]
+            if 0 < len(pending) < len(_MIGRATE_SOURCES):
+                return _mixed_form_payload(form, dry_run=True)
             try:
                 _rows, before = _migrate_source_rows(conn, form) if conn is not None \
                     else ([], {t: 0 for t, *_ in _MIGRATE_SOURCES})
@@ -1132,9 +1157,7 @@ def cmd_migrate_ledger(root, args) -> dict:
                         "total": sum(tables.values()),
                         **({"no_db": True} if no_db else {})}
             if len(pending) != len(_MIGRATE_SOURCES):
-                return {"ok": False, "error": "mixed-form",
-                        "detail": "旧五表形态不一致（%s）——半迁移态不自动收拾，"
-                                  "先人工核对" % form, "form": form}
+                return _mixed_form_payload(form, dry_run=False)
             return _ledger_migrate_run(conn, form)
         finally:
             conn.close()
@@ -1160,37 +1183,40 @@ def _ledger_migrate_run(conn, form: dict[str, str]) -> dict:
                          "subject_id, note, evidence, chain) "
                          "VALUES (?,?,?,?,?,?,?,?)",
                          (ts, gate, action, target, subject_id, note, evidence, ""))
+        # ---- 守恒断言（摘表之前、commit 之前；任何一条不过 → 整体回滚）----
+        for table, gate, _sql, _mapper in _MIGRATE_SOURCES:
+            fresh = int(conn.execute("SELECT count(*) FROM %s" % table).fetchone()[0] or 0)
+            if fresh != before[table]:
+                conn.rollback()
+                return {"ok": False, "error": "conservation-failed",
+                        "detail": "源表 %s 在搬运途中从 %d 行变 %d 行（raced，拒绝带病提交）"
+                                  % (table, before[table], fresh)}
+            got = int(conn.execute(
+                "SELECT count(*) FROM ledger_events WHERE gate=? AND rowid > ?",
+                (gate, pre_max)).fetchone()[0] or 0)
+            if got != before[table]:
+                conn.rollback()
+                return {"ok": False, "error": "conservation-failed",
+                        "detail": "守恒失败：%s 快照 %d 行 ↔ ledger_events 实插 %d 行"
+                                  % (table, before[table], got)}
+        linked = _ledger_chain_rebuild(conn)
+        # 形态收口：摘掉已搬运的旧实体表，立起 M1-G1-1 的同列兼容视图（裸 SQL
+        # 读方/旧种子从此经视图走统一表）。DROP 与建视图同事务，回滚即复原。
+        for table, _gate, _sql, _mapper in _MIGRATE_SOURCES:
+            conn.execute("DROP TABLE %s" % table)
+        ledger._ensure_unified_views(conn)
+        conn.commit()
     except sqlite3.Error:
         # 显式整体回滚——docstring「任何一步失败整体回滚」在结构上兑现，不依赖
-        # 上层 close() 的隐式回滚语义（磁盘满/锁超时这类真库中途失败兜在这里，
-        # robustness 注入探针口径）。动作枚举拒绝到不了这段：_migrate_source_rows
-        # 已在 INSERT 前对每行做枚举归一/拒绝（legacy-action-unmapped），re-raise
-        # 交 main 转 internal（exit 4，明确失败不静默）。
+        # 上层 close() 的隐式回滚语义：INSERT 循环、chain 重建、摘表立视图、commit
+        # 各段失败都兜在同一段 try 里（磁盘满/锁超时这类真库中途失败，robustness
+        # 注入探针口径）。守恒断言不过不经这里：那是显式 rollback + 返回
+        # conservation-failed 的非异常路径。动作枚举拒绝到不了这段：
+        # _migrate_source_rows 已在 INSERT 前对每行做枚举归一/拒绝
+        # （legacy-action-unmapped），re-raise 交 main 转 internal（exit 4，
+        # 明确失败不静默）。
         conn.rollback()
         raise
-    # ---- 守恒断言（摘表之前、commit 之前；任何一条不过 → 整体回滚）----
-    for table, gate, _sql, _mapper in _MIGRATE_SOURCES:
-        fresh = int(conn.execute("SELECT count(*) FROM %s" % table).fetchone()[0] or 0)
-        if fresh != before[table]:
-            conn.rollback()
-            return {"ok": False, "error": "conservation-failed",
-                    "detail": "源表 %s 在搬运途中从 %d 行变 %d 行（raced，拒绝带病提交）"
-                              % (table, before[table], fresh)}
-        got = int(conn.execute(
-            "SELECT count(*) FROM ledger_events WHERE gate=? AND rowid > ?",
-            (gate, pre_max)).fetchone()[0] or 0)
-        if got != before[table]:
-            conn.rollback()
-            return {"ok": False, "error": "conservation-failed",
-                    "detail": "守恒失败：%s 快照 %d 行 ↔ ledger_events 实插 %d 行"
-                              % (table, before[table], got)}
-    linked = _ledger_chain_rebuild(conn)
-    # 形态收口：摘掉已搬运的旧实体表，立起 M1-G1-1 的同列兼容视图（裸 SQL
-    # 读方/旧种子从此经视图走统一表）。DROP 与建视图同事务，回滚即复原。
-    for table, _gate, _sql, _mapper in _MIGRATE_SOURCES:
-        conn.execute("DROP TABLE %s" % table)
-    ledger._ensure_unified_views(conn)
-    conn.commit()
     return {"ok": True, "already": False, "conserved": True, "chain_linked": linked,
             "tables": before, "total": sum(before.values())}
 

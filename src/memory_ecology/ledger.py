@@ -249,15 +249,23 @@ def _ensure_unified_views(conn) -> None:
     """把旧五表名立成兼容视图 + INSTEAD OF INSERT 触发器（幂等；见 _LEGACY_VIEWS）。
 
     名字已被实体表占用（老库）→ 整组跳过：视图建不出来、INSTEAD OF 触发器也
-    不能建在表上，该库保持旧形态等显式迁移，绝不隐式改结构。
+    不能建在表上，该库保持旧形态等显式迁移，绝不隐式改结构。视图在而配套触发器
+    缺 → 只补触发器：正常路径造不出这个降级态（DDL 与建视图同事务提交、崩溃即
+    回滚），外部手工 DROP 等意外能造出——裸 SQL 直插旧表名的写面（_LEGACY_VIEWS
+    注的承诺）全靠 <name>_ins 路由，缺触发器即每次重开报 OperationalError 且永不
+    自愈，幂等必须把触发器这半边也管住。
     """
     for name, (_gate, select, ins) in _LEGACY_VIEWS.items():
         row = conn.execute("SELECT type FROM sqlite_master WHERE name=?", (name,)).fetchone()
-        if row is not None:
-            continue  # 已是视图（幂等跳过）或还是实体表（老库：迁移前保持旧形态）
-        conn.execute("CREATE VIEW %s AS %s" % (name, select))
-        conn.execute("CREATE TRIGGER %s_ins INSTEAD OF INSERT ON %s BEGIN %s; END"
-                     % (name, name, ins))
+        if row is None:
+            conn.execute("CREATE VIEW %s AS %s" % (name, select))
+            conn.execute("CREATE TRIGGER %s_ins INSTEAD OF INSERT ON %s BEGIN %s; END"
+                         % (name, name, ins))
+        elif row[0] == "view":
+            # 幂等的另一半：视图名的存在不代表配套触发器也在——缺即重建。
+            conn.execute("CREATE TRIGGER IF NOT EXISTS %s_ins INSTEAD OF INSERT ON %s "
+                         "BEGIN %s; END" % (name, name, ins))
+        # else：还是实体表（老库）——迁移前保持旧形态，不隐式改结构
 
 
 def open_rw(db: Path) -> sqlite3.Connection:
