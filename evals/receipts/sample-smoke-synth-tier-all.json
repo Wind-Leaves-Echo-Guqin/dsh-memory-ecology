@@ -4,20 +4,20 @@
   "dataset": "smoke-synth",
   "dataset_version": "smoke-synth/1",
   "dataset_sha256": "873f3016962087cae294301d0b53e9658660dd48210036a58018e33c7f1d19dc",
-  "commit": "0da869ec1c8446774d1e93e9d5cb3922b2dff1bc",
+  "commit": "d52630a541848fd71abe6b692aa8537d63348f91",
   "hardware": "Windows-11 AMD64 cpu=32",
-  "mode": "fts",
+  "mode": "scan",
   "answering_model": "builtin-retrieval-baseline/1",
-  "created_utc": "2026-11-12T12:24:36Z",
+  "created_utc": "2026-11-15T01:12:27Z",
   "metrics": {
     "cold_hit@1": 1.0,
     "cold_hit@3": 1.0,
     "warm_hit@1": 1.0,
     "warm_hit@3": 1.0,
-    "cold_ms_median": 0.037,
-    "warm_ms_median": 0.033
+    "cold_ms_median": 0.828,
+    "warm_ms_median": 0.796
   },
-  "caliber_notes": "M0 合成替身口径：冻结合成数据集（dataset_placeholder=true）+ 脚本判定的检索基线（非 LLM，answering_model_placeholder=True）；词面检索 fts 档；tier=all（10 题）；消融阶梯与真模型接入待 M0 后续批次",
+  "caliber_notes": "M0 合成替身口径：冻结合成数据集（dataset_placeholder=true）+ 脚本判定的检索基线（非 LLM，answering_model_placeholder=True）；检索 backend=scan（实跑自证）；tier=all（10 题）；消融阶梯与真模型接入待 M0 后续批次",
   "prompt_version": "prompt/1",
   "parser_version": "parser/1",
   "dataset_placeholder": true,
@@ -37,13 +37,13 @@
       "queries": 10,
       "hit@1": 1.0,
       "hit@3": 1.0,
-      "ms_median": 0.037
+      "ms_median": 0.828
     },
     "warm": {
       "queries": 10,
       "hit@1": 1.0,
       "hit@3": 1.0,
-      "ms_median": 0.033
+      "ms_median": 0.796
     }
   },
   "tasks": {
@@ -55,7 +55,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 1.147
+        "ms": 2.887,
+        "backend": "scan"
       },
       {
         "task": "q-002",
@@ -64,7 +65,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.062
+        "ms": 0.916,
+        "backend": "scan"
       },
       {
         "task": "q-003",
@@ -73,7 +75,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.045
+        "ms": 0.838,
+        "backend": "scan"
       },
       {
         "task": "q-004",
@@ -82,7 +85,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.031
+        "ms": 0.813,
+        "backend": "scan"
       },
       {
         "task": "q-005",
@@ -91,7 +95,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.033
+        "ms": 0.818,
+        "backend": "scan"
       },
       {
         "task": "q-006",
@@ -100,7 +105,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.027
+        "ms": 0.857,
+        "backend": "scan"
       },
       {
         "task": "q-007",
@@ -109,7 +115,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.036
+        "ms": 0.838,
+        "backend": "scan"
       },
       {
         "task": "q-008",
@@ -118,7 +125,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.043
+        "ms": 0.806,
+        "backend": "scan"
       },
       {
         "task": "q-009",
@@ -127,7 +135,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.033
+        "ms": 0.801,
+        "backend": "scan"
       },
       {
         "task": "q-010",
@@ -136,7 +145,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.039
+        "ms": 0.798,
+        "backend": "scan"
       }
     ],
     "warm": [
@@ -147,7 +157,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.032
+        "ms": 0.792,
+        "backend": "scan"
       },
       {
         "task": "q-002",
@@ -156,7 +167,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.045
+        "ms": 0.832,
+        "backend": "scan"
       },
       {
         "task": "q-003",
@@ -165,7 +177,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.037
+        "ms": 0.797,
+        "backend": "scan"
       },
       {
         "task": "q-004",
@@ -174,7 +187,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.026
+        "ms": 0.865,
+        "backend": "scan"
       },
       {
         "task": "q-005",
@@ -183,7 +197,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.029
+        "ms": 0.789,
+        "backend": "scan"
       },
       {
         "task": "q-006",
@@ -192,7 +207,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.024
+        "ms": 0.783,
+        "backend": "scan"
       },
       {
         "task": "q-007",
@@ -201,7 +217,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.033
+        "ms": 0.784,
+        "backend": "scan"
       },
       {
         "task": "q-008",
@@ -210,7 +227,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.039
+        "ms": 0.794,
+        "backend": "scan"
       },
       {
         "task": "q-009",
@@ -219,7 +237,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.03
+        "ms": 0.804,
+        "backend": "scan"
       },
       {
         "task": "q-010",
@@ -228,7 +247,8 @@
         "hit1": true,
         "hitk": true,
         "rank": 1,
-        "ms": 0.033
+        "ms": 0.812,
+        "backend": "scan"
       }
     ]
   },

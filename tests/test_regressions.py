@@ -33,8 +33,8 @@ REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / "src"
 sys.path.insert(0, str(SRC))
 
-from memory_ecology import (config, gates, ledger, packs, paths, proclock,  # noqa: E402
-                            retrieve, root as rootmod, store)
+from memory_ecology import (config, gates, inject, ledger, packs, paths,  # noqa: E402
+                            proclock, retrieve, root as rootmod, store)
 from memory_ecology.cli import main as cli_main  # noqa: E402
 
 
@@ -1243,17 +1243,60 @@ class TestCircleMechanics(Base):
 
     def test_charter_strips_control_chars(self):
         """漏洞扫描【低】：charter_rules 里的 ESC/换行会进 systemPrompt 前缀，
-        破坏"一法则一行"与终端渲染——拼装时必须折叠。"""
+        破坏"一法则一行"与终端渲染——拼装时必须折叠。C1 段（U+0080–U+009F）
+        同批收录：\u009b/\u009d 是单字符 CSI/OSC、不需要 ESC 引导即可混淆
+        wire 面（评审 security 视角必改，与 paths._CTRL_RE 同款扩段）。"""
         self.init()
         cfgdir = self.root_path / "configs"
         cfgdir.mkdir(parents=True, exist_ok=True)
         (cfgdir / "eco.toml").write_text(
-            '[charter]\ncharter_rules = ["法则一\\u001b带ESC", "法则二\\n内嵌换行"]\n',
+            '[charter]\ncharter_rules = ["法则一\\u001b带ESC", "法则二\\n内嵌换行",'
+            ' "法则三\\u009b带CSI\\u0085NEL"]\n',
             encoding="utf-8")
         out = self.cli("charter")
         self.assertNotIn("\x1b", out["text"], "ESC 字符漏进 charter")
         self.assertNotIn("\n内嵌", out["text"], "法则内嵌换行没被折叠")
+        self.assertNotIn("\x9b", out["text"], "单字符 CSI（C1 段）漏进 charter")
+        self.assertNotIn("\x85", out["text"], "NEL（C1 段）漏进 charter")
         self.assertIn("法则一 带ESC", out["text"])
+        self.assertIn("法则三 带CSI NEL", out["text"])
+
+    def test_body_chain_strips_control_chars(self):
+        r"""M1-G3 评审必改：charter 面修了控制字符清洗（上条），正文链路
+        （deposit → detail → load/catalog/inject 载荷）却全程不洗——\x02/\x1b
+        原样透传注入 wire 文本（load body、catalog 行、inject 前缀/尾段），
+        不可见字符/ANSI 可在会话正文夹带或混淆 prompt injection payload，而
+        deposit 来源（模型输出/外部投喂）正是现实污染源。修口在读取/组装面
+        （load_detail / cmd_load / derive_tier 各档套 charter 同款清洗）：
+        pending/detail 文件是候选暂存与磁盘副本、不是 wire 面，落盘原样不算漏；
+        换行/制表是合法正文结构，清洗保留它们（与 charter 单行法则的口径差异，
+        见 paths.strip_ctrl）。C1 段 \x9b/\x9d（单字符 CSI/OSC，不需要 ESC 引导）
+        同批钉死——\x9b/\x9d 不是 \s 空白，deposit 侧 norm_text 折不掉，只有
+        读取面 strip_ctrl 的 C1 扩段能拦（评审 security 视角必改）。"""
+        self.init()
+        self.dep("可证伪锚点 alpha\x02beta \x1b[31mRED\x1b[0m\x9bCSI\x9dOSC")
+        self.cli("gate", "1")
+        ident = self.cli("catalog")["items"][0]["id"]
+        loaded = self.cli("load", ident)
+        self.assertNotIn("\x02", loaded["body"], "load 输出透传 \\x02")
+        self.assertNotIn("\x1b", loaded["body"], "load 输出透传 ESC ANSI")
+        self.assertNotIn("\x9b", loaded["body"], "load 输出透传单字符 CSI（C1 段）")
+        self.assertNotIn("\x9d", loaded["body"], "load 输出透传单字符 OSC（C1 段）")
+        for row in self.cli("catalog")["items"]:
+            self.assertNotIn("\x02", row["line"], "catalog 行透传 \\x02")
+            self.assertNotIn("\x1b", row["line"], "catalog 行透传 ESC ANSI")
+            self.assertNotIn("\x9b", row["line"], "catalog 行透传单字符 CSI（C1 段）")
+            self.assertNotIn("\x9d", row["line"], "catalog 行透传单字符 OSC（C1 段）")
+        root = rootmod.Root(self.root_path).open()
+        p = inject.assemble(root, query="可证伪锚点")
+        self.assertNotIn("\x02", p["prefix"]["text"], "inject 前缀透传 \\x02")
+        self.assertNotIn("\x1b", p["prefix"]["text"], "inject 前缀透传 ESC ANSI")
+        self.assertNotIn("\x9b", p["prefix"]["text"], "inject 前缀透传单字符 CSI（C1 段）")
+        self.assertNotIn("\x9d", p["prefix"]["text"], "inject 前缀透传单字符 OSC（C1 段）")
+        self.assertNotIn("\x02", p["tail"]["text"], "inject 尾段透传 \\x02")
+        self.assertNotIn("\x1b", p["tail"]["text"], "inject 尾段透传 ESC ANSI")
+        self.assertNotIn("\x9b", p["tail"]["text"], "inject 尾段透传单字符 CSI（C1 段）")
+        self.assertNotIn("\x9d", p["tail"]["text"], "inject 尾段透传单字符 OSC（C1 段）")
 
     def test_circles_stats_limit_semantics(self):
         """漏洞扫描【低】：count 不随 --limit 截断、负 limit 走负切片。"""

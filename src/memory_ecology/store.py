@@ -331,7 +331,7 @@ def serialize_l1(entries, nl: str = "\n") -> str:
 # ── L2 detail ────────────────────────────────────────────────────────
 
 def load_detail(detail_dir: Path, damaged: list[dict] | None = None) -> list[dict]:
-    """读 detail 目录 → [{path, name, fm, body}]。空正文跳过（不是错误）。
+    r"""读 detail 目录 → [{path, name, fm, body}]。空正文跳过（不是错误）。
 
     **损坏的文件不进返回值**（H2）：解析失败时宽松版会给出 `fm={}`，
     而下游把缺失的 `scope` 归一成 `"global"`——损坏于是把"隔离"单向放宽成
@@ -344,6 +344,14 @@ def load_detail(detail_dir: Path, damaged: list[dict] | None = None) -> list[dic
     判定顺序先损坏后正文：损坏不进 items 的口径不变，空正文且损坏的文件
     则按 scan_damaged 的口径如实进清单（原来 items 侧静默跳过）。
     读不了（OSError）的文件同口径进 damaged（why="读不了：…"），不中断整遍。
+
+    **正文过 paths.strip_ctrl**（M1-G3 评审必改）：本函数是目录/检索/注入宇宙的
+    内存源，catalog 行、检索摘要、披露载荷全都从这里取数——deposit 的
+    norm_text 不杀 \x02/\x1b 这类不可见字符（不是空白），不在这里折掉，它们
+    就一路漏进注入 wire 文本（charter 面已修的同一漏洞类）。换行与制表保留
+    （正文合法多行）。fp 口径：门① 落库条目 frontmatter 自带 fp（存的是候选
+    时刻指纹），不受清洗影响；无 fp 老条目的 fallback 指纹从清洗后正文算，
+    只在正文真含控制字符且原样重投时错位一次——重投会落新 fp，之后照常判重。
     """
     items = []
     d = Path(detail_dir)
@@ -368,6 +376,7 @@ def load_detail(detail_dir: Path, damaged: list[dict] | None = None) -> list[dic
         fm, body = parse_frontmatter(text)
         if not body:
             continue
+        body = paths.strip_ctrl(body)
         items.append({
             "path": f, "name": f.stem, "fm": fm, "body": body,
             "type": norm_type(fm.get("type", "")),

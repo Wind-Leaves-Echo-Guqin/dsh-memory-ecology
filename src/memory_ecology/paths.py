@@ -157,6 +157,29 @@ def fingerprint(*parts: str) -> str:
 # 在 paths 之前已在 sys.modules——只有"单独 import paths"这一种路径才付一次。
 _WS_RE = re.compile(r"\s+")
 _KEY_RE = re.compile(r"[\s\W_]+")
+# 控制字符（含 ESC ANSI 转义、\x02 等不可见字符、C1 段 U+0080–U+009F）：
+# **保留 \t 与 \n**（\r 在 \x0b-\x1f 段内、不保留同折，见 strip_ctrl 注）——正文是
+# 合法多行文本，把换行折掉会把多段记忆拍成一行。这是与 inject.charter_text
+# （法则单行契约，连 \n 一起折，漏洞扫描低#8 先修）同漏洞类、不同档位的清洗；
+# \s 折不掉它们（\x00-\x08/\x1b/\x7f 不是空白；\x85 虽是 \s 空白但与 C1 同批
+# 收录、口径统一），norm_text 挡不住，必须单列。C1 段是 8-bit 形态的同类威胁：
+# \x9b/\x9d 是单字符 CSI/OSC（不需要 ESC 引导即可混淆 wire 面）、\x85 是 NEL，
+# deposit 来源（模型输出/外部投喂）经 8-bit 形态同样能夹带转义序列（评审
+# security 视角必改）。U+202E(bidi)/U+200B(零宽) 等**格式字符不在列**——
+# 不属控制字符段，本批口径只收 C1，要清另立口径（如实写明边界）。
+_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\x80-\x9f]+")
+
+
+def strip_ctrl(text: str) -> str:
+    r"""控制字符/ANSI 转义清洗：\x00-\x08/\x0b-\x1f/\x7f/C1 段 \x80-\x9f
+    （U+0080–U+009F，含单字符 CSI/OSC 与 NEL）逐段折叠为单个空格，
+    保留 \t 与 \n（见 _CTRL_RE 注）；\r（\x0d，落在 \x0b-\x1f 段）**同折**——
+    Windows 编辑过的 CRLF detail 正文经 read_text（newline="" 原样带 \r）清洗后
+    行尾多出一个空格、chars 每行 +1（语义无害、fp 口径不受影响；仓库自写
+    LF-only，现行链路不触发）。正文链路（load_detail / cmd_load /
+    inject.derive_tier）的统一清洗口径——deposit 侧 norm_text 不杀这些字符，
+    不在读取/组装面折掉，它们就一路漏进注入 wire 文本（M1-G3 评审必改）。"""
+    return _CTRL_RE.sub(" ", (text or ""))
 
 
 def norm_text(text: str) -> str:

@@ -9,6 +9,91 @@
 
 > 本节登记工作区已落库、随下一版发布的**输出语义变化**——受影响调用方逐条对号。
 
+- **新命令 `eco inject`：注入两通道组装（M1-G3-2，蓝图 §3/§4㉚/上限表㉔）**
+  （src/memory_ecology/inject.py `assemble`/`seal`/`route` + cli.py
+  `cmd_inject`）：稳定前缀（charter + 目录段，逐段内容寻址 hash 封存）+
+  append-only 尾段（标注行 → 升档披露 → 前缀降段）+ 预算路由器（默认
+  DEFAULT_BUDGET_TOKENS=500；≤0=显式关闭=全员升满档）+ 四档披露
+  （catalog→abstract→overview→full）。输出 schema=1；accounting 分列
+  resident/on_demand/tier/overhead（总注入账对表 ㉔）。`--prefix-manifest`
+  给出上轮 `inject.seal()` 封存账时逐段核对：内容变了或未封存的段降尾段并
+  显式标注，前缀保持封存时的字节（V4 回路；CLI 收 JSON 串，serve 的 params
+  原生收 dict，一条校验两通道覆盖）。`--query` 给出时宇宙排序走与
+  `eco search` 同一条混合检索路（degraded/reason 透账）；`--no-log` 只读
+  探测。**受影响：宿主注入面**——注入组装的唯一入口，spawn 税主收款方；
+  **写面只有 inject_event 一行**（readonly 根不落账照常出载荷）。
+- **新常驻面 `python -m memory_ecology.serve`：JSON-RPC 薄壳（M1-G3-1）**
+  （src/memory_ecology/serve.py）：stdio（stdin 每行一请求/每行一响应，EOF
+  退出）与 HTTP（`--http --port N`，**只绑 127.0.0.1**、Host 精确校验防 DNS
+  rebinding、1MiB 限长 + slowloris 读超时）双传输。方法白名单 = 注入热面
+  只读命令（version/health/stats/circles/circles-stats/route/catalog/load/
+  search/l1/charter/inject）；**写面命令（deposit/gate/migrate/circles-write/
+  pack）不进白名单**——门/迁移有进程锁与账语义，网络面每少一个写方法少一寸
+  攻击面。result 与 CLI stdout 是**同一 dict**（调 cli.cmd_* 同一函数、默认值
+  从 build_parser 反射单源），协议错误走 -32700/-32600/-32601/-32602/-32603，
+  params 未声明键报 unknown params、显式 null 回落 CLI 默认值（与「CLI 不带
+  该参数」同义）。**受影响：宿主高频读面**（目录/l1/检索/inject）——可挪到
+  常驻进程摊平 spawn 税（验收口径：单查询附加开销 <1ms，tests/test_serve.py
+  钉住）；一次性 `eco <cmd>` 零改动，无强制迁移。
+- **正文链路控制字符/ANSI 转义清洗（M1-G3 评审必改）**（**修改面**——本批
+  diff 实改四处：src/memory_ecology/paths.py 新增 `strip_ctrl`、store.py
+  `load_detail` 读取时清洗、cli.py `cmd_load` 直读清洗、inject.py
+  `charter_text` 正则扩 C1 段；**继承面**——本批零改动，随 load_detail 的
+  清洗自动生效：inject.py `derive_tier` 经 root.items()→store.load_detail
+  的行继承（inject.py:230），catalog/search/l1 等吃 items 的读面同款）：
+  charter 面已修的同一漏洞类（漏洞扫描低#8）此前
+  只修了 charter 一段——deposit 到注入载荷的正文链路全程不洗，\x02/\x1b
+  （ESC ANSI）原样透传 load body、catalog 行、inject 前缀/尾段（三条证据与
+  修后口径钉在 tests/test_regressions.py `test_body_chain_strips_control_
+  chars`）。清洗口径：\x00-\x08/\x0b-\x1f/\x7f/C1 段 \x80-\x9f 逐段折成单个
+  空格，**保留 \t 与 \n**（正文合法多行——与 charter「法则单行」连 \n 一起
+  折的口径差异写在 paths.strip_ctrl docstring）；pending/detail 文件是候选
+  暂存与磁盘副本、不是 wire 面，落盘原样不改。C1 段（U+0080–U+009F）为收口
+  评审 security 视角扩段：\x9b/\x9d 是单字符 CSI/OSC、\x85 是 NEL，8-bit 形态
+  不需要 ESC 引导即可混淆 wire 面，deposit 来源（模型输出/外部投喂）经此同样
+  能夹带转义序列；inject.py `charter_text`（法则单行契约，连 \t\n 一起折）
+  同批扩段。C1 用例钉在 tests/test_regressions.py `test_charter_strips_
+  control_chars` 与 `test_body_chain_strips_control_chars`（后者扩 \x9b/\x9d
+  过 load/catalog/inject 四面）。**受影响：消费 load/catalog/search/inject
+  载荷的调用方**——正文真含控制字符（含 C1 段）的条目，以上各面文本字节会变
+  （清洗后）；
+  判重口径：detail frontmatter 自带 fp 的条目（门① 落库即写）不受影响，无
+  fp 老条目的 fallback 指纹改从清洗后正文算，只在正文真含控制字符（含 C1 段）
+  且原样重投时错位一次（重投落新 fp 后照常判重，自愈）。
+- **扩展通道调用挂起护栏（M1-G3 评审必改，真实通道接线前硬门槛）**（src/
+  memory_ecology/retrieve.py `_call_channel` + 常量 `CHANNEL_TIMEOUT_S=10.0`、
+  `CHANNEL_BREAKER_K=3`）：通道契约此前只兜异常与返回形违约，兜不住挂死——
+  挂死通道会把 search 无限阻塞（serve 的 ThreadingHTTPServer 线程无上界，一个
+  挂死通道钉死一个 worker、请求永不返回且无账可查）。现在扩展通道调用跑在
+  daemon 线程、join(CHANNEL_TIMEOUT_S) 收口：超时通道本轮缺席并落
+  `channel_errors`（"timeout: …"，与调用异常同出口可归因），检索照常出结果；
+  被弃线程残留到进程退出、**弃置不撤销 items 交付**（被弃线程稍后完成仍可能
+  外送进程外——数据出境窗口，scope 自滤责任不因弃置消失）等边界如实写在
+  _call_channel docstring。契约文档同步注明**显式 scan 降级档不咨询扩展通道**（降级档上
+  已注册未跑在 channels/channel_errors 两处皆无，与未注册不可分）。
+  **受影响：register_channel 通道作者**——正道是通道内部自带超时快进快出；
+  且单次检索的通道延迟随注册通道数**线性叠加**（逐通道串行咨询，最坏
+  N×护栏秒，_search_hybrid docstring 注——接线远程通道前按这个界定预算）；
+  **消费 channel_errors 的调用方**——新增四形态（默认零通道注册，现行行为
+  零变化）：`timeout: …`；BaseException 击穿真类名（如 `SystemExit: 2`；
+  Exception 兜不住的异常旧实现落 (None, None) 被当「成功零命中」假披露进
+  channels——补洞收口，缺席不假装）；`熔断: …`（连续超时 CHANNEL_BREAKER_K=3
+  次后该通道不再被咨询——弃置线程无界增长封顶在 K 个，re-register 复位恢复，
+  跳过也落账，缺席不假装）；`TypeError: 返回形违约——期望 list/tuple id 排名`
+  （isinstance 显式判形收口：None/0/"" 等假值旧实现经真值判别被当「成功零
+  命中」**假披露进 channels**，现改判违约账；合法空列表照常披露——
+  「没注册/零命中/失败」三态可分）。
+- **`eval.py` 回执 `mode` 改实跑自证**（tools/eval.py `_run_pass` /
+  `build_receipts`，评审必改收口）：旧版回执硬钉 `mode="fts"`（caliber_notes
+  同款「词面检索 fts 档」），而 eval 全文不建 FTS、不传 conn——M1-G2 后默认
+  hybrid、沙盒无 FTS 索引时实跑落降级 scan 档，回执谎报档位（env 侧摘宿主
+  旗标只堵了半边，字段侧在此收口）。现在 `_run_pass` 逐题收 `retrieve.search`
+  的 `meta["backend"]`，`mode` 从逐题账推导：单档如实记、混档显式
+  `mixed:<档位>` 并置不挑一个谎报、推导不出（meta 契约出口失守）→ 空值由
+  `validate_receipts` 按缺必填拦下，绝不静默发布坏回执。**受影响：消费主管线
+  回执 `mode`/`tasks` 字段的调用方**——mode 取值变为实跑档位（现行沙盒
+  =scan；种子/建库面接 FTS 后自动翻 hybrid），逐题记录新增 `backend` 键
+  （扩展字段，契约只校验必填不封顶）。
 - **`eval.py --suite` 新增外部套件分发**（tools/eval.py `_external_suites` /
   `_run_external`，M1-G4-2 授权改动；evals/__init__.py 未动）：`--suite`
   的名字全部命中**显式分发面** `_EXTERNAL_SUITE_MODULES` 时逐套件独立临时
@@ -32,6 +117,11 @@
   `mode="fts"` 却真跑 scan 降级档、ablation 阶梯整条滑进 scan（归因表全错
   还不出错）。**受影响：依赖宿主 `MEMORY_ECOLOGY_SEARCH_BACKEND` 指挥评测
   进程的调用方**——旗标现在启动即摘，评测/消融档位只由代码内参数面决定。
+  收口批补两键：`MEMORY_ECOLOGY_TOKENIZER` / `MEMORY_ECOLOGY_MODELS`（读取面
+  已存在于 tokenize.backend()/similarity 模型根、消费方未接线——接线落地当天
+  会复刻同款「宿主 env 改行为、账无标注」失败类，预摘净）；摘除名单五 runner
+  同步（bench/eval/ablation 的 `_ENV_ROOT_KEYS` + run_tests/test_sa_contract
+  的 `child_env`）。
 - **`harness_judge` abstention 判据变更 judge/1 → judge/2**（evals/
   harness_judge.py `abstained`，三套件回执输出语义变化）：judge/1 的
   「top-1 名次深于阈值」判据在单通道 RRF 下数学不可实现（top-1 融合分恒
@@ -69,6 +159,16 @@
   留痕）与样张 `sample-smoke-synth-tier-all.json`（sandbox_root 已剥离占位串，
   TestCommittedSamples 守门）随本批 commit 入库，兑现 .gitignore 自订规则
   （「追加的条目须随收口 commit 入库」）。
+- **sa 契约 GOLDEN 补 load/search 两面**（tests/test_sa_contract.py
+  golden[7] search / golden[8] load，normalize 加 ms 占位符第 5 条）：评审
+  必改——本批清洗的正是 load wire 面，GOLDEN 却不含 load/search，「契约过」
+  的声明覆盖不到自己的改动面。search 的输出带 backend/channels/degraded/
+  reason/ms 五键账（镜像仓 core 3.4.1 还没有）→ 与 gate all 同段、仅 D 仓
+  重放，ms 值占位符化（perf_counter 实测耗时不是契约值，键在场性才是）；
+  load 输出键集与镜像仓同形（种子正文干净，清洗口径差异不可见）→ 共享段
+  两仓都重放，且必须排在 gate all 之后（load 落 hit/inject_event 行会改后跑
+  命令的 occ/hits 账面，排前会迫使重抓基线）；镜像仓 child_env 漂移随
+  tools/sync_sa_contract.py --sync 收口（--check 复绿、镜像仓自验绿）。
  - **`gate all` 新增自动 prune 调度**（src/memory_ecology/gates.py `_auto_prune`）：
   四门顺跑收尾**每天至多一次**归档 `hit` / `circle_hit` 账本与备份（水位文件
   `.eco/prune.watermark`，ARCHITECTURE §12 已知边界 4 收口）。**受影响：`gate all`
@@ -166,6 +266,87 @@
   （上条 `_external_suites`）调 `evals.ablation.run(root=…, out_dir=…, limit=)`
   出数（exit 0 实跑过闸，receipts 落 evals/receipts/）；`python evals/ablation.py`
   直跑同一实现。**受影响：无**（纯新增文件，不改任何既有输出语义）。
+- **新命令 `eco migrate-ledger`（R4 五账一形一次性迁移，蓝图 §5 M2a）**
+  （src/memory_ecology/cli.py `cmd_migrate_ledger`/`_ledger_migrate_run`）：旧五表
+  （gate_log/quota_log/distill_log/review_log/event）账行逐行搬进统一账表
+  ledger_events 并重建 chain 指针，事件数守恒断言（每表实插行数 == 快照行数 ==
+  源表现数，搬运途中有人插行即 raced 回滚）全过才摘旧表、立同列兼容视图并
+  提交——单事务，任何一步失败整体回滚（显式 rollback，不依赖 close 语义），
+  旧形态原样保留、重跑即完整重来。持 gate 进程锁与四门互斥；`--dry-run` 只读
+  报各表行数与库形态，零写入；已迁移库重跑只报现状（一次性，不重搬）。错误
+  分类学：只读根 exit 3；`legacy-action-unmapped`（旧库词汇枚举装不下又无归一
+  映射，fail-closed 一个字节不落，dry-run 与实跑同码）/ `mixed-form`（半迁移态
+  不自动收拾）/ `conservation-failed` / `internal`（搬运途中 sqlite 故障，回滚后
+  re-raise）exit 4；进程锁冲突 exit 5。真库 legacy 动作归一（NOOP/
+  SELFCHECK_FAIL→idle、mark_dormant→demote、refresh_lv→verify、旧 review
+  idle→bring_back），原动作字节保留在 note 前缀 `[legacy:*]`。另：**root.json 在
+  而 eco.db 被删（或库在而五账名全缺）时，dry-run/实跑输出条件新增
+  `no_db: true`**——`already` 的「没旧表可搬」空洞真值不变，但「库没了」不再与
+  「已迁移」混同，丢库事故可被运维分流（实跑仍会凭空建出空库，零数据损失）。
+  **受影响：运维与自动化调用方**——迁移窗口里四门读侧全零（下条标记带指引），
+  必须显式跑一次本命令。
+- **health / gate_status 旧形态库条件新增 `needs_migrate` 键 + note**
+  （src/memory_ecology/ledger.py `needs_migrate`/`gate_status`、cli.py
+  `cmd_health`）：旧五账名仍以实体表存在的库上，gate_status 顶层与 health 输出
+  带 `needs_migrate: true`，health 另落「跑 `eco migrate-ledger` 完成一次性迁移」
+  note；统一形态库**不带键**——health 被 sa 契约 golden 逐字节钉住
+  （tests/test_sa_contract.py golden[4]），条件键是 golden 不破的前提
+  （tests/test_r4_migrate.py 钉住两半边）。**受影响：消费 health/gate_status
+  输出的调用方**——未知字段忽略即可；旧形态库的读侧全零应解读为「待迁移」，
+  不是「门真死」。
+- **账本写入动作纪律收紧（R4 runner 零正则）**：统一账表 ledger_events 的
+  (gate, action) 组合由 CHECK 枚举钉死（src/memory_ecology/ledger.py
+  `_LEDGER_EVENTS_CHECK`，同名兼容视图的 INSTEAD OF 触发器最终落同一约束）——
+  未知组合此前在旧五表「照记」，现在 INSERT 即拒 `sqlite3.IntegrityError`；
+  候选终态改名 `_mark_candidate`（src/memory_ecology/gates.py）对枚举外动作
+  从静默改名变就地 `ValueError`。**受影响：直接写账本（裸 SQL / 兼容视图）与
+  调用 `_mark_candidate` 的代码**——动作串必须落 `ledger.ACTIONS` /
+  `_CAND_TERMINAL` 枚举，「先写进去再说」的路径现在写入时炸，不再静默落账。
+- **`retrieve.search` 默认路径改混合检索核（M1-G2）**（src/memory_ecology/
+  retrieve.py，fts_index.py 新增 FTS5 词面索引层）：`MEMORY_ECOLOGY_SEARCH_
+  BACKEND` 缺省不再是无名线性扫描，而是**混合档**——FTS5 词面通道 + 小库 scan
+  兜底（条目数 ≤ SCAN_JOIN_MAX=2000 才进融合）+ 扩展通道（`retrieve.
+  register_channel(name, fn)`，`fn(items, query, limit, scope) -> list[str]`，
+  向量/图由 M1-G2-4/M2-G1 接入；同名重注册=新配方生效）→ RRF 融合 × 显著性
+  加权；混合档命中集与降级档一致——**该一致是固定语料钉住的回归不变式
+  （tests/test_core.py 混合档用例），不是普适契约**：FTS 通道按 terms() 整词
+  /2-gram token 化、scan 降级档按子串计数（'fold' ⊂ 'unfolding' 时 scan
+  召回、FTS 不召回），召回面只在当前测试语料上恰好重合；排序按 RRF，可不同。
+  scan 退役为**显式
+  降级档**（env=scan 或 FTS 通道不可用时运行，行为与 3.4.x 线性扫描逐位一致，
+  回归锚）。**降级/通道账契约（meta 形参为主出口；模块级 `LAST_SEARCH` 为还没
+  改传 meta 的调用方预留的读口，同一份账——并发下 clear/update 非原子，要账
+  传 meta，别把 LAST_SEARCH 当真相源读）**：`backend`/`channels`/`degraded`/
+  `reason`/`ms` 恒在；`channel_errors`（通道名 → "异常类: 消息"）仅扩展通道
+  失败（调用异常**或返回形违约**，如误返回计数 int）时出现的条件键。通道披露
+  口径统一（本轮评审必改，此前三分裂）：**调用成功且返回形合法即在 `channels`
+  （零命中 ≠ 缺席）、失败则缺席但落 `channel_errors`、没注册则两处皆无**——
+  三态可分，后继通道接线后归因不再把零命中错记成缺席。`degraded=True` 两形态：
+  FTS 通道不可用穿透明式 scan 档（reason 带真因）/ 大库（>2000 条）零命中且
+  scan 兜底未加入（索引落后于 detail 事实源，先全量 rebuild 再查）。**受影响：
+  消费 search 输出与解释账的调用方**——`eco search` 载荷新增
+  `backend`/`channels`/`degraded`/`reason`/`ms` 恒在键与 `channel_errors`
+  条件键（cmd_search 直传 meta 取账透出，此前不存在；未知字段忽略即可）；
+  recipe.run 解释账与 evals/ablation 阶梯行透传 `channel_errors` 条件键
+  （「异常/违约 vs 没注册」在归因链上可分）；inject `--query` 的
+  degraded/reason 透传不变；依赖「缺省=词面线性扫描」的实现方改读 `backend`
+  字段；FTS 通道可用性以条目根 eco.db 的 fts 虚表在场且非空为前提，写入侧
+  增量填充（M1-G2-5）接线前新条目要全量 rebuild 才进索引。
+- **写入管线缓冲化：`store.WritePipeline` / `store.replay_pending`（蓝图 ㉑ ·
+  V1 r3，M1-G2）**（src/memory_ecology/store.py `WritePipeline`/`replay_pending`/
+  `_ensure_candidate_stage`）：批次写入口新机制——candidate_stage 暂存表先行
+  落账（含全文，随批次 commit；candidate_fp 主键 OR IGNORE 跨批幂等），md 行
+  批缓冲，flush 按 WAL commit → md 批写 → 排空收口；「账本已提交而 md 未落盘」
+  崩溃窗口由 `replay_pending` 从账本补 md（账本是事实源，真进程 os._exit 注入
+  实测零丢失，已消费候选不复活）；durable / buffered 两口径分列（bench target
+  由 M1-G4-3 落地）。**受影响：批次写入口的调用方**——走管线且批次终点必须
+  flush/close；`cli.cmd_deposit` 旧单发路径**未接线**（行为不变），
+  reconcile 前先 replay_pending 对账的接线随门① 缓冲化项收口。
+- **纯新增机制层（不改既有输出语义）**：`tokenize.py`（分词可插拔：spans/
+  terms/backend 三档 + 跨语术语桥挂点，接线 retrieve.terms 属后继批次）、
+  `similarity.py` 向量档（eco[vec] sqlite-vec：vec_probe/vec_backfill/vec_query，
+  M1-G2-4 经 register_channel 接线）。**受影响：无**（既有 `retrieve.terms` 与
+  similarity 既有函数零改动，未接线任何既有路径）。
 
 ## v3.4.2（2026-11-12）—— 运行时性能收口：12 热点基线→复测 + `tools/bench.py` 交付
 

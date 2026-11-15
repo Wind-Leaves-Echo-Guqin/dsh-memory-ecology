@@ -71,8 +71,9 @@ def search(items: list[dict], query: str, limit: int = SEARCH_DEFAULT,
     - `conn`：FTS 通道用的 sqlite 连接（只读即可）。缺省时从 items 自证根路径
       （`_items_root`）尽力只读打开——错不了根，因为候选还要过 items 宇宙过滤。
     - `meta`：传入 dict 时回填通道账（backend/channels/degraded/reason/ms）——
-      **降级旗标的契约出口**；扩展通道失败（调用异常或返回形违约）另落
-      `channel_errors`（通道名 → "异常类: 消息"，仅失败时出现的条件键）。
+      **降级旗标的契约出口**；扩展通道失败（调用异常、返回形违约或挂起超时，
+      见 register_channel 契约）另落 `channel_errors`（通道名 → "异常类: 消息"
+      /"timeout: …"，仅失败时出现的条件键）。
       cmd_search 直传 meta 并把账透进自己的输出面；模块级 `LAST_SEARCH` 是给
       **还没改传 meta 的调用方**预留的读口（同一份账）——并发下别把它当真相
       源读（clear/update 非原子，要账就传 meta）。
@@ -139,6 +140,17 @@ SCAN_JOIN_MAX = 2000  # 条目数 ≤ 此值时 scan 通道加入融合，兜住
 _POOL_MIN = 32        # 通道池深下限（与 cmd_search 的 pool 口径一致）
 
 _CHANNELS: dict = {}  # 扩展通道注册表（向量/图由后继项接入；core 档默认为空）
+CHANNEL_TIMEOUT_S = 10.0   # 扩展通道单次调用挂起护栏（秒）：超时缺席 + 落
+                           # channel_errors，检索照常出结果——挂死通道（M1-G2-4
+                           # 真实向量/远程嵌入接线后的现实威胁）不许钉死 worker
+                           # （_call_channel 注）
+CHANNEL_BREAKER_K = 3      # 逐通道熔断阈值：连续超时 K 次后该通道不再被咨询
+                           # （_call_channel 注）——系统性挂死通道+持续请求的
+                           # 无界线程增长在 K 个弃置线程处封顶
+_CHANNEL_BREAKER: dict = {}  # 通道名 → 连续超时计数（熔断器状态）。模块级可变
+                             # 与 LAST_SEARCH 同一诚实口径：GIL 下单键读写近似
+                             # 原子、并发丢计最多晚一次熔断（良性漂移），不做锁；
+                             # re-register 复位（register_channel），进程重启清零
 
 
 def register_channel(name: str, fn) -> None:
@@ -147,14 +159,32 @@ def register_channel(name: str, fn) -> None:
     （M2-G1 局部 hop）通道从这里接入；同名覆盖（重注册 = 新配方生效）。
 
     通道契约（护栏钉在 tests/test_core.py 的通道护栏与安全契约用例）：
-    - 调用成功**且返回可迭代 id 列表**才在 `channels` 披露（零命中 ≠ 缺席）；
-      调用异常或返回形违约（真值不可迭代等）= 本轮缺席（融合少一路，绝不阻塞
-      检索），但缺席原因落 `channel_errors`（meta/LAST_SEARCH 双出口可见）——
-      缺席不假装，失败也不许装没跑。
+    - 调用成功**且返回 list/tuple 形的 id 排名**才在 `channels` 披露（零命中
+      ≠ 缺席，空列表就是合法零命中）。判形是显式 isinstance（_call_channel
+      收口，评审三视角共同命中）：真值判别会把 None/0/"" 这类假值违约当
+      「成功零命中」假披露进 channels，与异常/违约两种落账口径三态不可分；
+      调用异常、返回形违约或 BaseException 击穿（含通道内 sys.exit 笔误，
+      _run 记真异常类名落账）= 本轮缺席（融合少一路，绝不阻塞检索），但缺席
+      原因落 `channel_errors`（meta/LAST_SEARCH 双出口可见）——缺席不假装，
+      失败也不许装没跑。
+    - **挂起护栏**：调用跑在 daemon 线程里、join(CHANNEL_TIMEOUT_S) 收口——
+      超时通道本轮缺席并落 `channel_errors`（"timeout: …"），检索照常出结果
+      （_call_channel 注；被弃线程残留到进程退出的边界、以及**弃置不撤销
+      items 交付**的数据出境窗口都写在那里）。通道作者的正道是通道内部自带
+      超时、快进快出，护栏只是检索侧的最后防线。**逐通道熔断**：连续超时
+      CHANNEL_BREAKER_K 次后不再被咨询（re-register 复位），系统性挂死通道
+      的线程增长有界；**延迟随通道数线性叠加**（串行咨询，单次检索最坏
+      N×护栏秒，_search_hybrid 注）——接线真实远程通道前按这个界定预算。
+    - **只在混合档被咨询**：显式 scan 降级档（env=scan / FTS 通道不可用穿透，
+      search 的降级根）**不咨询扩展通道**——降级档上已注册未跑的通道在
+      channels 与 channel_errors 两处皆无，与未注册不可分（账面不假装跑过）。
+      向量/图接线后做通道级归因时记住这个盲区。
     - **items 不出进程**：通道拿到的是全宇宙进程内列表（含其他圈正文，圈隔离
       只在融合输出侧强制）；必须出进程（远程 embedding 等）时**先自滤
       scope+global**，圈内容不许越过结果级过滤外送。"""
     _CHANNELS[name] = fn
+    _CHANNEL_BREAKER.pop(name, None)   # 同名覆盖 = 新配方生效，熔断计数一并复位
+                                       # （挂死通道修好后 re-register 即恢复咨询）
 
 
 def backend() -> str:
@@ -246,6 +276,91 @@ def _fts_channel(conn, query: str, pool: int, scope: str | None) -> tuple:
         return False, []
 
 
+def _call_channel(name: str, items: list, query: str, limit: int,
+                  scope: str | None) -> tuple:
+    """扩展通道的受护栏调用 → (list/tuple 排名 | None, 错误 | None)。
+    错误为 None 时排名必是 list/tuple——返回形违约（None/0/""/42 等非
+    list/tuple，含假值）在本护栏内判死落账，真值判别的「成功零命中」披露
+    只留给合法空列表（评审三视角共同命中的假披露收口）。
+
+    挂起护栏（M1-G3 评审必改，真实通道接线前的硬门槛）：通道契约只兜得住异常
+    与返回形违约，兜不住**挂死**——一个挂死通道会把 search 无限阻塞，serve 的
+    ThreadingHTTPServer 线程无上界，一个挂死通道钉死一个 worker、请求永不返回
+    且无账可查。调用挪进 daemon 线程 + join(CHANNEL_TIMEOUT_S)：超时未返回的
+    通道本轮缺席、记 channel_errors（"timeout: …"，与调用异常同出口可归因），
+    检索照常出结果。BaseException 击穿（通道内 sys.exit 等笔误）由 _run 记**真
+    异常类名**（"SystemExit: 2" 等）转错误形态落账——threading excepthook 的
+    回溯只进 stderr（SystemExit 还连 stderr 都静默），真类名只能在这里带出；
+    线程死了不等于通道成功零命中，绝不假披露在场。
+
+    逐通道熔断（接线前评审必改）：超时弃置线程无界——系统性挂死通道 + 持续
+    请求 = 每轮新增一个弃置线程，线程/内存无界增长（泄漏本体已文档化为接受
+    风险，这里止的是「无界」）。连续超时达 CHANNEL_BREAKER_K 次即不再咨询该
+    通道（channel_errors 记 "熔断: …"，缺席照旧有账）；任何一次收场（异常/
+    违约/成功）都复位计数——熔断只认**连续**超时；不做自动半开探测（每轮
+    探一把就把无界线程问题请回来），恢复通道的正道是修好后 re-register。
+
+    边界（如实写明）：被弃线程若真挂死会残留到进程退出（daemon 不拦解释器
+    退出，但 serve 常驻下每次超时泄漏一个线程；熔断后增长封顶在 K 个）；
+    持有 GIL 不放的 native 挂死连 join 都到不了，那需要进程隔离（subprocess），
+    不在本护栏承诺内。**数据出境窗口**：超时弃置不撤销 items 已交付的事实——
+    被弃线程若稍后才完成，仍持有完整宇宙列表并可能把内容外送进程外，通道契约
+    的 scope 自滤责任不因弃置消失（register_channel 契约末条）；护栏保的是
+    「检索与 worker 不被钉死、失败有账、线程有界」，不是替通道兜底无限挂起、
+    更不是数据出境的裁断——通道作者的正道仍是通道内部自带超时、快进快出。
+    """
+    # threading 惰性 import（v3.4.2 热点 cli_startup_import_chain 的 ledger/
+    # fts_index 先例）：只有注册了扩展通道的检索才走到这里，core 快路径不背。
+    import threading
+    # 熔断闸门在**线程起跑之前**：已熔断的通道连线程都不起，弃置线程的无界
+    # 增长在此封顶（K 次超时 = 至多 K 个残留线程）。
+    streak = _CHANNEL_BREAKER.get(name, 0)
+    if streak >= CHANNEL_BREAKER_K:
+        return None, ("熔断: 连续 %d 次超时，跳过不咨询（恢复 = re-register "
+                      "复位或进程重启）" % streak)
+    out: dict = {}
+
+    def _run() -> None:
+        try:
+            out["ranking"] = _CHANNELS[name](items, query, limit, scope)
+        except BaseException as exc:  # noqa: BLE001 — 失败不阻塞检索；BaseException
+                                      # （通道内 sys.exit 等击穿）也记**真异常类名**
+                                      # 再转错误形态（"SystemExit: 2"）——threading
+                                      # excepthook 的回溯只进 stderr（SystemExit 还
+                                      # 连 stderr 都静默），真类名只能在这里带出，
+                                      # KeyboardInterrupt 与 SystemExit 不许在账里
+                                      # 同文不可分
+            out["error"] = "%s: %s" % (type(exc).__name__, exc)
+
+    th = threading.Thread(target=_run, name="eco-channel-" + name, daemon=True)
+    th.start()
+    th.join(CHANNEL_TIMEOUT_S)
+    if th.is_alive():
+        _CHANNEL_BREAKER[name] = streak + 1   # 连续超时计数 +1（达 K 触发熔断）
+        return None, ("timeout: 通道超过 %.1fs 未返回（挂起护栏触发，线程被弃置）"
+                      % CHANNEL_TIMEOUT_S)
+    _CHANNEL_BREAKER[name] = 0   # 收场即复位：熔断只认**连续**超时——异常/违约
+                                 # 也算「线程返回了」，不是挂死形态，不欠计数
+    if "error" in out:
+        return None, out["error"]
+    if not out:   # 收场兜底（_run 已 catch BaseException，理论上到不了；真到 =
+                  # 线程在 try 之外被解释器收尾/外部劫走等极端情形）——缺席 +
+                  # 落账，绝不落 (None, None) 被上游当「成功零命中」披露
+                  # （缺席不假装，失败有账）。
+        return None, "BaseException: 通道线程未产出任何账即退出（收场兜底分支）"
+    ranking = out["ranking"]
+    if not isinstance(ranking, (list, tuple)):
+        # 返回形违约判死（评审三视角共同命中）：None/0/"" 这类假值经上游真值
+        # 判别会被当「成功零命中」假披露进 channels，与调用异常/违约两种落账
+        # 口径三态不可分。isinstance 显式判形后，假值与 42 这类计数同路落
+        # channel_errors（"TypeError:" 前缀 = 同一违约类，旧账口径连续可归因；
+        # 旧实现里这正是 [str(i) for i in ranking] 真炸出的 TypeError）。
+        # 空列表是真零命中（合法形），照常披露——判形不判值。
+        return None, ("TypeError: 返回形违约——期望 list/tuple id 排名，得到 %s"
+                      % type(ranking).__name__)
+    return ranking, None
+
+
 def _search_scan(items: list[dict], ts: list, limit: int, scope: str | None,
                  hit_stats: dict) -> list[dict]:
     """线性扫描降级档（原 3.4.x search 循环逐字保留 + tier 披露）。
@@ -288,6 +403,13 @@ def _search_hybrid(items: list[dict], query: str, ts: list, fts_rows: list,
 
     并列口径：最终按 (-score, id) 排序——id 内嵌时间戳且 detail 文件名序
     （load_detail 的 sorted(glob)）就是时间序，与降级档"并列取先入者"一致。
+
+    延迟界（接线真实远程通道前如实入账）：扩展通道在下方 for 里**逐个串行**
+    咨询——N 个注册通道最坏给单次检索叠加 N×CHANNEL_TIMEOUT_S 的串行延迟
+    （每通道 10s 护栏），serve worker 占用同比例增长。core 档零注册通道不受
+    影响；接线真实远程通道（M1-G2-4）时要么并行化咨询、要么按通道数收紧护栏/
+    预算——熔断（CHANNEL_BREAKER_K）只止「挂死通道反复陪跑」，不改线性叠加
+    的界本身。
     """
     if not fts_rows and len(items) > SCAN_JOIN_MAX and not _CHANNELS:
         # 大库 + FTS 空命中 + 无扩展通道：没有任何候选来源，不付全量映射的钱
@@ -311,18 +433,24 @@ def _search_hybrid(items: list[dict], query: str, ts: list, fts_rows: list,
     for name in sorted(_CHANNELS):
         try:
             # 传原始 query（不是 ts）：扩展通道有自己的向量化/扩展口径（vec 嵌入、
-            # 术语桥），分词单源只约束 fts/scan 两个内置通道。结果处理也在 try
-            # 内（评审必改）：调用成功但返回形违约（真值不可迭代等）在这里才炸
-            # ——通道返回 42 这类计数会让 TypeError 逃出 search，把 serve 上的
-            # 该请求/CLI 检索炸掉而不是缺席。
-            extra = _CHANNELS[name](items, query, max(1, limit, _POOL_MIN), scope)
-            if extra:
-                rankings.append([str(i) for i in extra])
+            # 术语桥），分词单源只约束 fts/scan 两个内置通道。超时/熔断/返回形
+            # 违约的判别全部在 _call_channel 内收口（评审三视角共同命中的接线
+            # 前置项）：err 非 None 时该通道本轮缺席——None/0/"" 假值不再经下面
+            # 的真值判别被当「成功零命中」假披露进 channels。
+            ranking, err = _call_channel(name, items, query,
+                                         max(1, limit, _POOL_MIN), scope)
+            if err is not None:
+                errors[name] = err   # 超时/熔断/返回形违约：缺席 + 落账，检索照常
+                continue
+            if ranking:   # _call_channel 保证 list/tuple：空列表=真零命中（披露），不进融合
+                rankings.append([str(i) for i in ranking])
         except Exception as exc:  # noqa: BLE001 — 扩展通道失败不阻塞检索
-            # 失败可见（评审必改，披露口径三分裂的收口）：调用异常**与违约返回
-            # 形**都不进 channels（缺席），只落 channel_errors——「没注册」「跑
-            # 了零命中（在 channels 里）」「注册了但失败（只在这里）」三态可分，
-            # M1-G2-4 向量通道接线后归因不再把零命中错记成缺席。
+            # 失败可见（评审必改，披露口径三分裂的收口）：调用异常不进 channels
+            # （缺席），只落 channel_errors——「没注册」「跑了零命中（在 channels
+            # 里）」「注册了但失败（只在这里）」三态可分，M1-G2-4 向量通道接线后
+            # 归因不再把零命中错记成缺席。返回形违约已在 _call_channel 判死，
+            # 这条兜的是判形收口之外的意外（纵深防御，不再背「42 炸穿 search」
+            # 的主责）。
             errors[name] = "%s: %s" % (type(exc).__name__, exc)
             continue
         channels.append(name)   # 成功且返回形合法才披露（与 fts/scan 同口径：零命中 ≠ 缺席）

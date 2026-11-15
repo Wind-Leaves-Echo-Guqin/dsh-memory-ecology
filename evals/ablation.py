@@ -78,9 +78,15 @@ from memory_ecology import fts_index, ledger, paths, recipe, retrieve, similarit
 
 _ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
-                  "MEMORY_ECOLOGY_SEARCH_BACKEND")   # 检索后端旗标（同 bench/eval.py——
+                  "MEMORY_ECOLOGY_SEARCH_BACKEND",
+                  "MEMORY_ECOLOGY_TOKENIZER",
+                  "MEMORY_ECOLOGY_MODELS")           # 检索面旗标（同 bench/eval.py——
                                                      # 宿主设 scan 时直跑阶梯整条滑进
-                                                     # 降级档，归因表谎报通道档位）
+                                                     # 降级档，归因表谎报通道档位；
+                                                     # TOKENIZER/MODELS 读取面已存在
+                                                     # 而消费方未接线，接线当天会复刻
+                                                     # 同款「宿主 env 改行为、账无标注」
+                                                     # 失败类，预摘净）
 RUN_BASE: Path | None = None
 
 # ── 阶梯定义（档位 × 配方 × 通道的单源账）─────────────────────────────
@@ -209,16 +215,29 @@ def _tier_channels(plan_row: dict):
     恰恰要求档位隔离（fts 档绝不能带着上一档的 vec 残留跑）。这里直接操作
     _CHANNELS 字典是阶梯的**分内事**（隔离是归因的前提），快照/还原走
     try/finally，异常路径不漏；并发无保护（runner 是单进程脚本，同
-    recipe.applied 的口径）。
+    recipe.applied 的口径）。熔断计数（retrieve._CHANNEL_BREAKER）随表同进
+    同退：阶梯不经 register_channel 换通道（没有复位路径），某档的连续超时
+    连击会把毒化带进后继档——同一 vec 闭包跨 +vec/+graph/full 三档复用，
+    上一档的超时会让本档健康通道在闸门处直接记「熔断」缺席（通道函数根本
+    不跑、账面引用的超时次数属上一档，delta 在静默缺席下计算）。所以档位
+    进入时清掉本档通道名的连击（保证 with 块内该档从零计数起跑），退出还原
+    全量快照（档内连击不许泄漏给进程/后继档）——与 tests/test_core.py 的
+    _channels 隔离助手同款纪律。
     """
+    table = {k: v for k, v in plan_row.items() if v is not None}
     saved = dict(retrieve._CHANNELS)
+    saved_breaker = dict(retrieve._CHANNEL_BREAKER)
     retrieve._CHANNELS.clear()
-    retrieve._CHANNELS.update({k: v for k, v in plan_row.items() if v is not None})
+    retrieve._CHANNELS.update(table)
+    for k in table:                       # 本档通道名从零计数起跑（档位隔离）
+        retrieve._CHANNEL_BREAKER.pop(k, None)
     try:
         yield
     finally:
         retrieve._CHANNELS.clear()
         retrieve._CHANNELS.update(saved)
+        retrieve._CHANNEL_BREAKER.clear()
+        retrieve._CHANNEL_BREAKER.update(saved_breaker)
 
 
 def _tier_recipe_text(tier: str, limit: int | None) -> str:
@@ -248,6 +267,9 @@ def run_ladder(tasks: list[dict], items: list[dict], conn,
             r = recipe.Recipe.parse(_tier_recipe_text(tier, limit),
                                     source="ablation[%s]" % tier)
             per_task, mss, degraded, channels = [], [], 0, set()
+            errors: dict = {}                      # 本档通道失败账（逐任务 explain
+                                                   # 的条件键跨任务 update 聚合，
+                                                   # 行级语义见下方行注释）
             for t in tasks:
                 t0 = time.perf_counter()
                 hits, explain = r.run(items, t["query"], hit_stats=hit_stats, conn=conn)
@@ -258,6 +280,7 @@ def run_ladder(tasks: list[dict], items: list[dict], conn,
                                  "hitk": rank is not None and rank <= evals.HIT_K})
                 degraded += 1 if explain["degraded"] else 0
                 channels.update(explain["channels"])
+                errors.update(explain.get("channel_errors") or {})
         n = len(per_task)
         hit1 = sum(1 for x in per_task if x["hit1"])
         hitk = sum(1 for x in per_task if x["hitk"])
@@ -274,7 +297,16 @@ def run_ladder(tasks: list[dict], items: list[dict], conn,
             "added_available": avail,
             "unavailable_reason": why,
             "channels_registered": sorted(plan[tier]),
-            "channels": sorted(channels),          # 实际跑出贡献的通道（引擎侧旗标）
+            "channels": sorted(channels),          # 本档逐任务 channels 的并集：
+                                                   # 曾成功 ≥1 次的通道（引擎侧旗标：
+                                                   # 成功即披露，零命中 ≠ 缺席）
+            # 通道失败账（条件键，行级聚合语义——单次检索内与 channels 互斥的三态
+            # 钉在 retrieve.register_channel，跨任务 update 聚合后**行级不再互
+            # 斥**）：曾失败 ≥1 次的通道在此，值为**最后一个**失败任务的消息
+            #（更早的被覆盖，无失败次数）；两处皆在 = 部分任务失败部分成功，
+            # 皆无 = 本档从未成功也从未失败（没注册，或注册了但整档未被咨询——
+            # scan 降级档不咨询扩展通道的盲区）。
+            **({"channel_errors": dict(errors)} if errors else {}),
             "degraded_runs": degraded,
             "queries": n,
             **measured,

@@ -6,9 +6,9 @@
   no-role 套件（现在就必须全绿）：
     重建临时 root（init → circles-write → deposit×2 → reconcile 固定种子），
     逐条重放 GOLDEN 里的基线命令——route --cwd / catalog / l1 / health /
-    circle-attach，及 golden[6]（gate all，仅其所在仓参与重放；两仓差异见
-    下方 SA-CONTRACT-DIVERGENCE 标记），输出与 2026-11-12 抓取的基线
-    **逐字节**一致（UTF-8 字节级比对）。
+    circle-attach / load，及 golden[6] gate all、golden[7] search（两条仅在
+    D 仓参与重放，两仓差异见下方 SA-CONTRACT-DIVERGENCE 标记），输出与
+    2026-11-12 抓取的基线 **逐字节**一致（UTF-8 字节级比对）。
 
   role 套件（enforcement：ROLE_PENDING=False，任何红都算失败）：
     route/catalog/l1 的 --role 契约 + 关键回归断言：**不带 --role** 调用
@@ -163,6 +163,13 @@ GOLDEN = [
     # 本条在 D 仓（3.4.2）抓取——镜像仓 core（3.4.1）尚无 auto_prune 字段，
     # 钉不了 gate all。两仓 core 同步 3.4.2 后：删掉两侧标记行（本条保留为
     # 普通内容），再跑 tools/sync_sa_contract.py --sync --full 整文件收口。
+    # golden[7]（search）：M0-G3-3 评审必改补钉——本批清洗的正是 load wire
+    # 面，GOLDEN 却不含 load/search，「契约过」的声明覆盖不到自己的改动面
+    # （上一轮失实的根因）。镜像仓（3.4.1）search 输出还没有 backend/
+    # channels/degraded/reason/ms 五键账，逐字节钉不了 → 与 gate all 同段、
+    # 仅 D 仓重放；ms 值归一化见上方第 5 条（耗时不是契约值，键在场性才是）。
+    # 2026-11-15 抓取（种子根无 FTS 索引，scan 降级档就是今天的真 wire 形；
+    # 冻结时钟不变，字节任何一天可复现）。
     (["gate", "all"], 0,
      '{"ok":true,"gate1":{"ok":true,"scanned":0,"new":0,"dups":0,"merged":0,"s'
      'uperseded_total":0,"consumed_files":0,"ids":[],"rescoped":[],"blocked":['
@@ -183,7 +190,25 @@ GOLDEN = [
      'e":{"skipped":"","hit_rows_deleted":0,"circle_hit_rows_deleted":0,"backu'
      'ps_archived":0}}',
      False),
+    (["search", "路由"], 0,
+     '{"ok":true,"query":"路由","count":1,"items":[{"id":"mem-20261112-7da9e181",'
+     '"kind":"semantic","scope":"projdemo","score":0.2236,"line":"契约基线测试条目：'
+     '路由最长前缀匹配验证用","chars":20,"tier":"L2"}],"terms":["路由"],'
+     '"backend":"scan","channels":[],"degraded":true,"reason":"FTS 通道不可用'
+     '（未传 conn 且 items 根上没有可用索引）","ms":2.11}',
+     False),
     # <<< SA-CONTRACT-DIVERGENCE
+    # golden[8]（load）：同上评审必改补钉。镜像仓（3.4.1）load 输出键集同形
+    # （ok/id/kind/scope/status/body/chars/truncated，含 LOAD_MAX 截断面），
+    # 清洗口径差异只在正文真含控制字符时可见——种子正文干净，两侧逐字节同形
+    # → 共享段（两仓都重放）。排段后是状态序约束：load 落 hit/inject_event
+    # 行会改后跑命令的 occ/hits 账面，排进前五条会迫使重抓 gate all 基线。
+    # 2026-11-15 抓取。
+    (["load", "mem-20261112-7da9e181"], 0,
+     '{"ok":true,"id":"mem-20261112-7da9e181","kind":"semantic",'
+     '"scope":"projdemo","status":"active","body":"契约基线测试条目：路由最长'
+     '前缀匹配验证用","chars":20,"truncated":false}',
+     False),
 ]
 
 # 嵌入自检：golden 必须是合法 JSON（防粘贴/转义手误让比对变成空转）
@@ -202,10 +227,14 @@ for _g in GOLDEN:
 # 4. version → <version>：生态版本号（init/health）随 bump 走，同样不是契约面
 #    （基线抓取时 3.4.1；`schema_version`:1 不受影响——该正则只匹配键恰为
 #    "version" 且值带引号的形态）。
+# 5. ms → <ms>：search 输出的耗时键（perf_counter 实测毫秒，抓两次都不一样）
+#    ——键在（账面键在场性是契约面，缺席不假装）、值不在（耗时不是契约值），
+#    占位符化；该正则只匹配键恰为 "ms" 的数值形态，别的键不吃。
 # 时间戳不在归一化之列：冻结时钟已让它们逐字节可复现。
 _ROOT_ID_RE = re.compile(r'"root_id":"[0-9a-f]{16}"')
 _PY_VER_RE = re.compile(r'"python":"[^"]*"')
 _VERSION_RE = re.compile(r'"version":"[^"]*"')
+_MS_RE = re.compile(r'"ms":[0-9]+(?:\.[0-9]+)?')
 
 
 def normalize(text: str, tmp_str: str, root_str: str) -> str:
@@ -217,6 +246,7 @@ def normalize(text: str, tmp_str: str, root_str: str) -> str:
     text = _ROOT_ID_RE.sub('"root_id":"<rootId>"', text)
     text = _PY_VER_RE.sub('"python":"<python>"', text)
     text = _VERSION_RE.sub('"version":"<version>"', text)
+    text = _MS_RE.sub('"ms":"<ms>"', text)
     return text
 
 
@@ -264,11 +294,14 @@ def child_env(freeze_dir: Path) -> dict:
     env = os.environ.copy()
     env.pop("MEMORY_ECOLOGY_ROOT", None)     # 与 run_tests.child_env 同口径
     env.pop("MEMORY_ECOLOGY_CONFIG", None)
-    # v3.5.0 检索后端旗标同红线（评审必改：bench/eval/ablation 三个 runner 已钉，
+    # v3.5.0 检索面旗标同红线（评审必改：bench/eval/ablation 三个 runner 已钉，
     # 本闸门运行器漏钉）——golden[6] gate all 逐字节重放不许吃宿主 export 的
-    # SIM/SEARCH_BACKEND，否则重放按宿主档位出字，契约假红/漂移。
+    # SIM/SEARCH_BACKEND，否则重放按宿主档位出字，契约假红/漂移。TOKENIZER/
+    # MODELS 读取面已存在而消费方未接线，接线当天会复刻同款失败类，预摘净。
     env.pop("MEMORY_ECOLOGY_SIM_BACKEND", None)
     env.pop("MEMORY_ECOLOGY_SEARCH_BACKEND", None)
+    env.pop("MEMORY_ECOLOGY_TOKENIZER", None)
+    env.pop("MEMORY_ECOLOGY_MODELS", None)
     env["ECO_SA_FREEZE"] = "1"
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"

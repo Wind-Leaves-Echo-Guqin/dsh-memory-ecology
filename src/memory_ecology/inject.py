@@ -199,8 +199,12 @@ def charter_text(root) -> dict:
     rules = config.get(root.path, "CHARTER_RULES", config.CHARTER_RULES)
     if not isinstance(rules, (list, tuple)):
         rules = [str(rules)]
-    # 控制字符/内嵌换行清洗（漏洞扫描低#8，cli.cmd_charter 同款）
-    clean = [re.sub(r"[\x00-\x1f\x7f]+", " ", str(r)).strip() for r in rules]
+    # 控制字符/内嵌换行清洗（漏洞扫描低#8，cli.cmd_charter 同款）。C1 段
+    # \x80-\x9f 与 paths._CTRL_RE 同批收录（评审 security 视角必改）：\x9b/\x9d
+    # 是单字符 CSI/OSC、不需要 ESC 引导，8-bit 形态同样混淆 charter wire 面；
+    # 两个正则是「同漏洞类、不同档位」（这里连 \t\n 一起折=法则单行契约，
+    # paths 那边保留换行=正文多行契约），不能共用一个对象，改口径必须同步改。
+    clean = [re.sub(r"[\x00-\x1f\x7f\x80-\x9f]+", " ", str(r)).strip() for r in rules]
     lines = [l for l in clean if l]
     text = "\n".join("· " + l for l in lines)
     try:

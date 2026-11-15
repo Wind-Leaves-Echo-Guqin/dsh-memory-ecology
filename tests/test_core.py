@@ -1799,8 +1799,11 @@ class TestHybridSearch(Base):
     def _channels(self, table: dict):
         """临时换通道表：register_channel 只有「加」没有「撤」，而单测要档位
         隔离（不许把测试通道漏进同进程的后继用例）——与 evals/ablation.py 的
-        _tier_channels 同款快照/还原，异常路径不漏。"""
+        _tier_channels 同款快照/还原，异常路径不漏。熔断计数
+        （_CHANNEL_BREAKER）随表同进同退：超时用例留下的连击不许泄漏给后继
+        用例（否则下一个用例的通道会被上一用例的熔断状态静默跳过）。"""
         saved = dict(retrieve._CHANNELS)
+        saved_breaker = dict(retrieve._CHANNEL_BREAKER)
         retrieve._CHANNELS.clear()
         retrieve._CHANNELS.update(table)
         try:
@@ -1808,6 +1811,8 @@ class TestHybridSearch(Base):
         finally:
             retrieve._CHANNELS.clear()
             retrieve._CHANNELS.update(saved)
+            retrieve._CHANNEL_BREAKER.clear()
+            retrieve._CHANNEL_BREAKER.update(saved_breaker)
 
     def test_extension_channel_joins_fusion_and_disclosure(self):
         """第三路（register_channel，M1-G2-4 向量 / M2-G1 图的接入点）真进融合：
@@ -1845,26 +1850,36 @@ class TestHybridSearch(Base):
         宇宙外 id 丢弃（错行自净）、通道失败=本轮缺席但**失败可见**（调用异常
         与违约返回形都落 channel_errors，meta 与 LAST_SEARCH 双出口——缺席不
         假装，失败也不许装没跑）、「成功零命中」在 channels 在场（与缺席可分，
-        归因不吃零命中）、同名重注册=新配方生效（旧排名被覆盖）。"""
+        归因不吃零命中）、同名重注册=新配方生效（旧排名被覆盖）。返回形判形
+        （评审三视角共同命中）：None/"" 这类**假值**违约与真值 42 同路落账，
+        不许经真值判别被当「成功零命中」假披露进 channels。"""
         root, items = self._seed_root()
         id0, id1 = self._ident(items[0]), self._ident(items[1])
         with self._channels({"bad": lambda *a: 1 / 0,
                              "shape": lambda *a: 42,   # 违约返回形：真值不可迭代
+                             "none": lambda *a: None,  # 违约返回形：假值（评审实证形态）
+                             "blank": lambda *a: "",   # 违约返回形：假值字符串
                              "ghost": lambda *a: ["no-such-id", id0],
                              "zero": lambda *a: []}):
             meta = {}
             hits = retrieve.search(items, "qwertyzxq", meta=meta)
         self.assertEqual(meta["channels"], ["fts", "scan", "ghost", "zero"],
-                         "披露口径乱了：失败的 bad/shape 必须缺席（缺席不假装），"
-                         "成功零命中的 zero 必须在场（跑了零命中 ≠ 缺席）")
-        self.assertEqual(sorted(meta["channel_errors"]), ["bad", "shape"],
+                         "披露口径乱了：失败的 bad/shape/none/blank 必须缺席"
+                         "（缺席不假装），成功零命中的 zero 必须在场（跑了零命中"
+                         " ≠ 缺席）")
+        self.assertEqual(sorted(meta["channel_errors"]),
+                         ["bad", "blank", "none", "shape"],
                          "失败通道没进 channel_errors（跑了却查无此人；违约返回形"
                          "必须与调用异常同路落账，不许炸穿检索）")
         self.assertIn("ZeroDivisionError", meta["channel_errors"]["bad"],
                       "channel_errors 只记通道名不记异常真因，没法分流")
         self.assertIn("TypeError", meta["channel_errors"]["shape"],
-                      "返回 42 的通道没被按违约形记 failures——TypeError 若逃出 "
-                      "search 会炸掉 serve 上该请求/CLI 检索")
+                      "返回 42 的通道没被按违约形记 failures（判形前置在 "
+                      "_call_channel：TypeError 不再可能逃出 search 炸掉 serve "
+                      "上该请求/CLI 检索）")
+        self.assertIn("NoneType", meta["channel_errors"]["none"],
+                      "返回 None 的假值通道没落违约账（真值判别会把它当成功零"
+                      "命中假披露进 channels，与异常/违约三态不可分）")
         self.assertEqual(retrieve.LAST_SEARCH["channel_errors"],
                          meta["channel_errors"],
                          "LAST_SEARCH 预留读口与 meta 两出口账目不一致")
@@ -1879,6 +1894,119 @@ class TestHybridSearch(Base):
         self.assertEqual([h["id"] for h in h1], [id0])
         self.assertEqual([h["id"] for h in h2], [id1],
                          "同名重注册没生效（新配方被旧排名压住）")
+
+    def test_extension_channel_hang_guard_times_out(self):
+        """挂起护栏（M1-G3 评审必改，真实通道接线前硬门槛）：通道契约兜得住异常
+        与返回形违约，兜不住**挂死**——挂死通道会把 search 无限阻塞，serve 的
+        ThreadingHTTPServer 线程无上界，一个挂死通道钉死一个 worker、请求永不
+        返回且无账可查。钉三件事：search 在护栏时限内照常返回（结果不空转）、
+        超时通道不进 channels（缺席不假装）、超时原因落 channel_errors 可归因。"""
+        root, items = self._seed_root()
+        id0 = self._ident(items[0])
+
+        def hang(*a):
+            import time as _t
+            _t.sleep(30)            # 远超护栏时限：真挂死形态
+            return [id0]            # 就算醒了也不该进融合（调用已被弃置）
+
+        with self._channels({"hang": hang}):
+            saved = retrieve.CHANNEL_TIMEOUT_S
+            retrieve.CHANNEL_TIMEOUT_S = 0.2
+            try:
+                import time as _t
+                t0 = _t.perf_counter()
+                meta = {}
+                hits = retrieve.search(items, "qwertyzxq", meta=meta)
+                elapsed = _t.perf_counter() - t0
+            finally:
+                retrieve.CHANNEL_TIMEOUT_S = saved
+        self.assertLess(elapsed, 5.0, "挂死通道把 search 阻塞了（护栏没生效）")
+        self.assertNotIn("hang", meta["channels"],
+                         "超时通道进了 channels（缺席不假装被破坏）")
+        self.assertIn("hang", meta.get("channel_errors", {}),
+                      "超时没落 channel_errors（失败无账可查）")
+        self.assertIn("timeout", meta["channel_errors"]["hang"],
+                      "超时原因不可归因（与调用异常混同）")
+        self.assertEqual(retrieve.LAST_SEARCH["channel_errors"],
+                         meta["channel_errors"],
+                         "LAST_SEARCH 预留读口与 meta 两出口账目不一致")
+
+    def test_extension_channel_breaker_caps_hang_thread_growth(self):
+        """逐通道熔断（评审接线前置项）：挂起护栏兜得住单次检索，兜不住系统性
+        挂死——挂死通道 + 持续请求 = 每轮新增一个弃置线程，线程/内存无界增长。
+        钉四件事：连续超时 CHANNEL_BREAKER_K 次后该通道不再被咨询（第 K+1 轮
+        不再起线程等护栏）、弃置线程增长封顶在 K 个、跳过也有账（channel_errors
+        记「熔断」，缺席不假装）、re-register（同名覆盖）复位计数恢复咨询——
+        不做自动半开探测，恢复的正道是修好通道重注册。"""
+        root, items = self._seed_root()
+        id0 = self._ident(items[0])
+
+        def hang(*a):
+            import time as _t
+            _t.sleep(30)            # 远超护栏时限：真挂死形态
+            return [id0]            # 就算醒了也不该进融合（调用已被弃置）
+
+        import threading as _th
+        hang_threads = lambda: [t for t in _th.enumerate()
+                                if t.name == "eco-channel-hang"]
+        before = len(hang_threads())
+        with self._channels({"hang": hang}):
+            saved = retrieve.CHANNEL_TIMEOUT_S
+            retrieve.CHANNEL_TIMEOUT_S = 0.2
+            try:
+                for _ in range(retrieve.CHANNEL_BREAKER_K):
+                    meta = {}
+                    retrieve.search(items, "qwertyzxq", meta=meta)
+                    self.assertIn("timeout", meta["channel_errors"]["hang"])
+                self.assertEqual(retrieve._CHANNEL_BREAKER["hang"],
+                                 retrieve.CHANNEL_BREAKER_K,
+                                 "连续超时没计满（熔断闸门等不到触发）")
+                # 第 K+1 轮：熔断生效——不再起线程、不等护栏，账面记「熔断」
+                # 而非「timeout」。
+                meta = {}
+                retrieve.search(items, "qwertyzxq", meta=meta)
+                self.assertNotIn("hang", meta["channels"],
+                                 "熔断通道进了 channels（缺席不假装被破坏）")
+                self.assertIn("熔断", meta["channel_errors"]["hang"],
+                              "熔断跳过没落账（缺席不假装，失败不许装没跑）")
+                self.assertNotIn("timeout", meta["channel_errors"]["hang"],
+                                 "熔断轮还在等护栏超时（通道没被真正跳过）")
+                # 重注册复位：修好通道重新注册即恢复咨询并真进融合（不做自动
+                # 半开探测）。仍在隔离作用域内注册——不许把测试通道漏给后继用例。
+                retrieve.register_channel("hang", lambda *a: [id0])
+                meta = {}
+                hits = retrieve.search(items, "qwertyzxq", meta=meta)
+                self.assertIn("hang", meta["channels"],
+                              "重注册后熔断没复位（挂死通道修好后没路可恢复）")
+                self.assertEqual([h["id"] for h in hits], [id0],
+                                 "复位后的通道没真进融合")
+            finally:
+                retrieve.CHANNEL_TIMEOUT_S = saved
+        self.assertLessEqual(len(hang_threads()), before + retrieve.CHANNEL_BREAKER_K,
+                             "弃置线程超出 K 个（熔断没封顶无界增长）")
+
+    def test_extension_channel_base_exception_escape_is_accounted(self):
+        """评审必改收口（挂起护栏的补洞）：BaseException（通道内 sys.exit 等笔误）
+        击穿通道——threading excepthook 悄悄收走、回溯只进 stderr（SystemExit 还
+        连 stderr 都静默）。旧实现落 (None, None) 被上游当「成功零命中」披露进
+        channels（从未成功返回的通道假记在场、channel_errors 零账）；现在 _run
+        记**真异常类名**（"SystemExit: 2"，KeyboardInterrupt 与 SystemExit 不许
+        在账里同文不可分）转错误形态落 channel_errors，通道不进 channels——
+        缺席不假装，失败可归因。"""
+        root, items = self._seed_root()
+        with self._channels({"boom": lambda *a: sys.exit(2)}):
+            meta = {}
+            retrieve.search(items, "qwertyzxq", meta=meta)
+        self.assertNotIn("boom", meta["channels"],
+                         "BaseException 击穿的通道进了 channels（假披露在场）")
+        self.assertIn("boom", meta.get("channel_errors", {}),
+                      "BaseException 击穿没落 channel_errors（失败无账可查）")
+        self.assertIn("SystemExit: 2", meta["channel_errors"]["boom"],
+                      "击穿没记真异常类名与码（KeyboardInterrupt/SystemExit 在"
+                      "账里同文不可分，无法分流）")
+        self.assertEqual(retrieve.LAST_SEARCH["channel_errors"],
+                         meta["channel_errors"],
+                         "LAST_SEARCH 预留读口与 meta 两出口账目不一致")
 
     def test_channel_contract_items_stay_in_process_or_self_filter(self):
         """安全契约（security#1，M1-G2-4 向量通道接线前钉死）：通道拿到的是

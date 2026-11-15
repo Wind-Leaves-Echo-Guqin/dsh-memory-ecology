@@ -5,7 +5,7 @@
   1. core         tests/test_core.py          核心：四门/圈/包/数据安全
   2. plugin       plugin/test_plugin.mjs      插件：目录稳定/fail-open/多圈/渲染一致
   3. compat       tests/test_compat.py        与旧 Hermes 线数据面的兼容/只读挂载
-  4. sa-contract  tests/test_sa_contract.py   sa 兼容契约：no-role 基线逐字节重放（必绿）
+  4. sa-contract  tests/test_sa_contract.py   sa 兼容契约：no-role 基线逐字节重放（必绿，M0-G3-3）
   5. regress      tests/test_regressions.py   回归（含多生态圈）
   6. equiv        tests/test_scanner_equivalence.py  版本扫描器 vs re/json 的等价 harness
   7. concurrency  tests/test_concurrency.py   多进程并发只追加（--fast 跳过）
@@ -72,13 +72,17 @@ def child_env() -> dict:
     v3.5.0 起同摘检索后端旗标（同 tools/bench.py:135 的 _ENV_ROOT_KEYS 名单）：
     宿主 export SIM/SEARCH_BACKEND 会流入全部子进程——read_latency 系靶静默测成
     降级档、sa golden 逐字节重放按宿主档位出字，契约假红/漂移（评审必改：三个
-    runner 已钉、两个闸门运行器漏钉，同一红线必须同步）。
+    runner 已钉、两个闸门运行器漏钉，同一红线必须同步）。TOKENIZER/MODELS 读取
+    面已存在而消费方未接线，接线当天会复刻同款失败类——随 SEARCH_BACKEND 一并
+    预摘净（五 runner 同批，见 bench/eval/ablation 的 _ENV_ROOT_KEYS）。
     """
     env = os.environ.copy()
     env.pop("MEMORY_ECOLOGY_ROOT", None)
     env.pop("MEMORY_ECOLOGY_CONFIG", None)
     env.pop("MEMORY_ECOLOGY_SIM_BACKEND", None)
     env.pop("MEMORY_ECOLOGY_SEARCH_BACKEND", None)
+    env.pop("MEMORY_ECOLOGY_TOKENIZER", None)
+    env.pop("MEMORY_ECOLOGY_MODELS", None)
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONPATH"] = str(REPO / "src")
@@ -92,7 +96,7 @@ GROUPS = [
     ("core", [PY, str(REPO / "tests" / "test_core.py")], REPO, 300),
     ("plugin", ["node", str(REPO / "plugin" / "test_plugin.mjs")], REPO / "plugin", 300),
     ("compat", [PY, str(REPO / "tests" / "test_compat.py")], REPO, 300),
-    # sa 兼容契约（与 C 仓 core/tests/test_sa_contract.py 同源）：no-role 基线
+    # sa 兼容契约（M0-G3-3，与 C 仓 core/tests/test_sa_contract.py 同源）：no-role 基线
     # 逐字节重放现在必须全绿 + role 套件按真契约 enforcement（ROLE_PENDING 已翻
     # False）——「逐字节向后兼容」的受控执行点，任何实现改动后都要过这一关。
     ("sa-contract", [PY, str(REPO / "tests" / "test_sa_contract.py")], REPO, 300),

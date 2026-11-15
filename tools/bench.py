@@ -134,7 +134,12 @@ ITERS_MICRO = 3          # 微基准批次数（批内再循环 N 次折算单�
 
 _ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
-                  "MEMORY_ECOLOGY_SEARCH_BACKEND")   # v3.5.0 检索后端旗标
+                  "MEMORY_ECOLOGY_SEARCH_BACKEND",
+                  "MEMORY_ECOLOGY_TOKENIZER",
+                  "MEMORY_ECOLOGY_MODELS")   # v3.5.0 检索面旗标（TOKENIZER/MODELS
+                                             # 读取面已存在而消费方未接线——接线
+                                             # 当天会复刻「宿主 env 改行为、账无
+                                             # 标注」失败类，预摘净；同 eval/ablation）
 
 RUN_BASE: Path | None = None
 _READ_SB: "Sandbox | None" = None
