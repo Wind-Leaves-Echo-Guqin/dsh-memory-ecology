@@ -64,9 +64,16 @@ from memory_ecology import retrieve  # noqa: E402
 
 _ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
-                  "MEMORY_ECOLOGY_SEARCH_BACKEND")   # v3.5.0 检索后端旗标（同 bench.py——
-                                                     # 评审必改：宿主设 scan 时回执硬钉
-                                                     # mode=fts 却真跑 scan，谎报档位）
+                  "MEMORY_ECOLOGY_SEARCH_BACKEND",
+                  "MEMORY_ECOLOGY_TOKENIZER",
+                  "MEMORY_ECOLOGY_MODELS")           # v3.5.0 检索面旗标（同 bench.py：
+                                                     # 宿主旗标指挥评测档位——曾致回执
+                                                     # 硬钉 mode=fts 却真跑 scan；旗标
+                                                     # 启动即摘 + mode 实跑自证双侧收口。
+                                                     # TOKENIZER/MODELS 读取面已存在
+                                                     # （tokenize.backend()/similarity
+                                                     # 模型根）而消费方未接线，接线当天
+                                                     # 会复刻同款失败类，预摘净）
 
 RUN_BASE: Path | None = None
 
@@ -127,13 +134,16 @@ def seed_entries(root: Path) -> None:
 def _run_pass(items: list[dict], tasks: list[dict]) -> list[dict]:
     """一遍任务：提问→检索（prompt/1 口径）→判定（parser/1 口径）。
 
-    返回逐任务记录：hit@1 / hit@K / 期望条目的名次（1-based，未进窗口为 null）+ 单题毫秒。
+    返回逐任务记录：hit@1 / hit@K / 期望条目的名次（1-based，未进窗口为 null）+
+    单题毫秒 + 实跑检索档（backend）。
     """
     out = []
     for t in tasks:
         t0 = time.perf_counter()
+        meta: dict = {}   # 通道账出口（retrieve.search 契约）：档位逐题自证
         results = retrieve.search(items, t["query"],
-                                  limit=max(evals.HIT_K, retrieve.SEARCH_DEFAULT))
+                                  limit=max(evals.HIT_K, retrieve.SEARCH_DEFAULT),
+                                  meta=meta)
         ms = (time.perf_counter() - t0) * 1000.0
         ids = [r["id"] for r in results]
         rank = ids.index(t["expect"]) + 1 if t["expect"] in ids else None
@@ -141,6 +151,8 @@ def _run_pass(items: list[dict], tasks: list[dict]) -> list[dict]:
             "task": t["id"], "query": t["query"], "expect": t["expect"],
             "hit1": rank == 1, "hitk": rank is not None and rank <= evals.HIT_K,
             "rank": rank, "ms": round(ms, 3),
+            "backend": meta.get("backend"),   # 评审必改收口：回执 mode 的自证源
+                                              # （旧版硬钉 "fts"，真跑 scan 时谎报）
         })
     return out
 
@@ -336,10 +348,23 @@ def build_receipts(suites: list[str], task_ids: list[str], tier: str,
                    model_id: str, model_placeholder: bool) -> dict:
     """装配一份 receipts record——字段契约单源是 ``evals/schema.json``（M0-G1-2 落的
     ``evals.receipts.validate_receipts`` 负责校验），这里只装配：必填 12 字段 +
-    本 runner 的扩展字段（platform / warm-cold 逐题记录 / prompt 解析器版本）。"""
+    本 runner 的扩展字段（platform / warm-cold 逐题记录 / prompt 解析器版本）。
+    mode 从逐题实跑账自证（_run_pass 收的 meta[backend]），不硬钉。"""
     commit = _commit()
     plat = _platform()
     cold_sum, warm_sum = _pass_summary(cold), _pass_summary(warm)
+    # mode 实跑自证（评审必改）：旧版硬钉 "fts"，而本 runner 全文不建 FTS、不传
+    # conn——M1-G2 后默认 hybrid、沙盒无 FTS 索引时实跑落降级 scan 档，回执谎报
+    # 档位。现在按逐题 meta[backend] 推导：单档如实记；混档（同跑内逐题不同档）
+    # 显式标 mixed 不挑一个谎报；全空（meta 契约出口失守）→ ""，由
+    # validate_receipts 按缺必填拦下，绝不静默发布坏回执。
+    backends = sorted({r["backend"] for r in cold + warm if r.get("backend")})
+    if len(backends) == 1:
+        mode = backends[0]
+    elif backends:
+        mode = "mixed:" + "+".join(backends)
+    else:
+        mode = ""
     return {
         # ── 契约必填 12 字段 ──
         "schema_version": receipts_contract.load_schema()["schema_version"],
@@ -350,7 +375,7 @@ def build_receipts(suites: list[str], task_ids: list[str], tier: str,
         "commit": commit["sha"],
         "hardware": "%s-%s %s cpu=%s" % (plat["system"], plat["release"],
                                          plat["machine"], plat["cpu_count"]),
-        "mode": "fts",
+        "mode": mode,
         "answering_model": model_id,
         "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "metrics": {
@@ -361,9 +386,9 @@ def build_receipts(suites: list[str], task_ids: list[str], tier: str,
         },
         "caliber_notes":
             "M0 合成替身口径：冻结合成数据集（dataset_placeholder=true）+ 脚本判定的"
-            "检索基线（非 LLM，answering_model_placeholder=%s）；词面检索 fts 档；"
-            "tier=%s（%d 题）；消融阶梯与真模型接入待 M0 后续批次"
-            % (model_placeholder, tier, len(task_ids)),
+            "检索基线（非 LLM，answering_model_placeholder=%s）；检索 backend=%s"
+            "（实跑自证）；tier=%s（%d 题）；消融阶梯与真模型接入待 M0 后续批次"
+            % (model_placeholder, mode, tier, len(task_ids)),
         # ── 扩展字段（契约只校验必填，不封顶）──
         "prompt_version": evals.PROMPT_VERSION,
         "parser_version": evals.PARSER_VERSION,
