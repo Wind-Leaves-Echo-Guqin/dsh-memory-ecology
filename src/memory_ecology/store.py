@@ -983,15 +983,22 @@ def replay_pending(conn, root, body_max: int = BODY_MAX) -> dict:
     只读**活 pending** 文件；语义与「已消费的候选不得复活/静默排空不重写」
     逐字节一致（裁决否决了 mtime 截窗——那会翻转同 fp 重投语义）。窄扫自身的
     归集表读取是 O(消费史)（表无剪枝，见下段边界登记）——有暂存行才付。
-    覆盖自愈与升级时序（三态，统一走**升级水位**——评审必改 S_eff=88：态②
-    从「M1-G4-3 接线前置条件」的纸面登记升格为本体机制）。窄扫的可信前提 =
-    ledger_events sys 账存在「replay.backfill-done」水位行（首跑覆盖账回填已
-    完成）：**缺行一律强制全扫**（含把读到的已消费指纹回填归集表，OR IGNORE
-    幂等并入非空表），验完（已消费文件无一读失败 ∧ 回填成功或无可回填）才
-    落水位——与回填行/排空 DELETE 同事务提交，「表已回填而水位未落」与
-    「水位已落而表未回填」两个半态都不存在。可检查（评分器/健康面据此断言
-    「窄扫已获资格」）：`SELECT 1 FROM ledger_events WHERE gate='sys' AND
-    action='replay.backfill-done'`。三态各自的表现：
+    覆盖自愈与升级时序（三态，统一走**升级水位**——评审必改 S_eff=88 本体 +
+    S_eff=83 宿主收口）。窄扫的可信前提 = `watermark` 表存在
+    「replay.backfill-done」行（首跑覆盖账回填已完成）：**缺行一律强制全扫**
+    （含把读到的已消费指纹回填归集表，OR IGNORE 幂等并入非空表），验完
+    （已消费文件无一读失败 ∧ 回填成功或无可回填）才落水位——与回填行/排空
+    DELETE 同事务提交，「表已回填而水位未落」与「水位已落而表未回填」两个
+    半态都不存在。可检查（评分器/健康面据此断言「窄扫已获资格」）：
+    `SELECT 1 FROM watermark WHERE name='replay.backfill-done'`。
+    宿主为何是专表而非 ledger_events sys 账：后者的 CHECK 由 ACTIONS 构造烘进
+    CREATE TABLE（SQLite 不改既有表约束、_migrate 只补列不重建），R4..2dd7ed5
+    代码创建的库 CHECK 冻结在 12 动作世代——13d7566 曾把水位落 sys 账，老库
+    端到端实测 INSERT 永久 IntegrityError 且被吞（全扫/回填照常、水位永不
+    落地，「此后窄扫/可检查/每库至多一行」三声明对老库群为假）——改落无
+    CHECK 的 watermark 专表（随 open_rw 在既有库补建），世代问题消除。
+    水位写失败仅剩连接已坏等瞬态，失败形态如实枚举：下轮仍全扫，宁滥勿缺。
+    三态各自的表现：
       ① 升级后首次 replay 先于任何带 conn 消费（表空 + 历史 .done/.rejected
         在场）→ 水位缺行强制全扫 + 回填（一次性成本，此后窄扫）；
       ② **带 conn 的消费先于首次 replay**（表已非空、升级前历史指纹从未回填）
@@ -1045,16 +1052,20 @@ def replay_pending(conn, root, body_max: int = BODY_MAX) -> dict:
                             conn.execute("SELECT fp FROM candidate_consumed")}
         except sqlite3.Error:
             consumed_fps = set()
-        # 升级水位（态②缓解本体，评审必改 S_eff=88：从「接线前置条件」的纸面
-        # 登记升格为机制）：ledger_events sys 账一行「replay.backfill-done」=
-        # 首跑覆盖账回填已完成——**缺行一律强制全扫**，窄扫在拿到水位前不许信
-        # （带 conn 消费先于首次 replay 的库上，升级前历史指纹从未回填，窄扫
-        # 对它们盲）。读失败当缺行（宁滥勿缺）。查询挂本门内：空暂存表连水位
-        # 都不查（零扫描名实相符）。
+        # 升级水位（态②缓解本体，评审必改 S_eff=88 本体 + S_eff=83 宿主改专表）：
+        # watermark 表一行「replay.backfill-done」= 首跑覆盖账回填已完成——
+        # **缺行一律强制全扫**，窄扫在拿到水位前不许信（带 conn 消费先于首次
+        # replay 的库上，升级前历史指纹从未回填，窄扫对它们盲）。读失败当缺行
+        # （宁滥勿缺）。查询挂本门内：空暂存表连水位都不查（零扫描名实相符）。
+        # 宿主是 ledger._SCHEMA 的 watermark 专表（无 CHECK）而非 ledger_events：
+        # 后者的 CHECK 烘在 CREATE TABLE 里，R4..2dd7ed5 代码创建的库冻结在旧
+        # 枚举世代，新 kind 的 INSERT 永久 IntegrityError（S_eff=83 老库端到端
+        # 实锤：全扫/回填照常、水位永不落地且异常被吞）——专表随 open_rw 在
+        # 既有库补建，无世代问题。
         try:
             marker = conn.execute(
-                "SELECT 1 FROM ledger_events WHERE gate='sys' AND action=? "
-                "LIMIT 1", ("replay.backfill-done",)).fetchone() is not None
+                "SELECT 1 FROM watermark WHERE name='replay.backfill-done'"
+            ).fetchone() is not None
         except sqlite3.Error:
             marker = False
         active: list[Path] = []
@@ -1126,13 +1137,14 @@ def replay_pending(conn, root, body_max: int = BODY_MAX) -> dict:
         # 水位落账（态②缓解本体的可检查出口）：首跑全扫验完（已消费文件无一
         # 读失败 ∧ 回填成功或本就无可回填）才落，**与回填行/排空 DELETE 同事务
         # 提交**——「表已回填而水位未落」「水位已落而表未回填」两个半态都不
-        # 存在。落不了（连接已坏等）→ 下轮水位仍缺仍全扫，宁滥勿缺。
+        # 存在。落不了（连接已坏等瞬态）→ 下轮水位仍缺仍全扫，宁滥勿缺；
+        # watermark 表无 CHECK（宿主选择见上注），不存在 CHECK 世代的永久性
+        # 拒写形态。
         if not marker and not consumed_read_fails and backfill_ok:
             try:
-                from . import ledger
-                ledger.event(conn, "replay.backfill-done", "candidate_consumed",
-                             "首跑覆盖账回填完成（升级水位；窄扫自此获资格，"
-                             "fp=%d）" % len(consumed_fps))
+                conn.execute(
+                    "INSERT INTO watermark(name, ts) VALUES (?, ?)",
+                    ("replay.backfill-done", paths.now()))
             except sqlite3.Error:
                 pass
     todo: dict = {}

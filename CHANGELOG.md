@@ -63,15 +63,24 @@
   付不起——修后同探针 0.1ms，「零扫描」名实相符，钉测
   test_replay_empty_stage_never_reads_consumed_table）；归集表**剪枝边界登记**
   见 replay_pending docstring 与 ledger._SCHEMA 注；升级时序三态统一走
-  **升级水位机制**（评审必改 S_eff=88，态②缓解本体落地——原「M1-G4-3 接线
-  前置条件」纸面登记升格为代码）：水位缺行（ledger_events sys 账无
-  「replay.backfill-done」行）一律**首跑强制全扫**，验完（已消费文件无一读
-  失败 ∧ 回填成功或无可回填）才与回填行同事务落水位——态②（带 conn 消费
-  先于首次 replay，升级前历史指纹从未回填）的复活窗口关闭且**可检查**
-  （SELECT 1 FROM ledger_events WHERE gate='sys' AND
-  action='replay.backfill-done'），不再依赖「接线时记得做」。
-  **受影响：消费 ledger_events sys 账的调用方**——sys 账新增一种事件行
-  （replay.backfill-done，每库至多一行，首跑 replay 后出现）。
+  **升级水位机制**（评审必改 S_eff=88 本体 + S_eff=83 宿主收口，态②缓解
+  落地——原「M1-G4-3 接线前置条件」纸面登记升格为代码）：水位缺行
+  （watermark 表无「replay.backfill-done」行）一律**首跑强制全扫**，验完
+  （已消费文件无一读失败 ∧ 回填成功或无可回填）才与回填行同事务落水位——
+  态②（带 conn 消费先于首次 replay，升级前历史指纹从未回填）的复活窗口
+  关闭且**可检查**（SELECT 1 FROM watermark WHERE name=
+  'replay.backfill-done'），不再依赖「接线时记得做」。宿主是 ledger._SCHEMA
+  的 **watermark 无 CHECK 专表**而非 ledger_events：后者的 CHECK 烘在
+  CREATE TABLE（SQLite 不改既有表约束、_migrate 只补列不重建），R4..2dd7ed5
+  代码创建的库冻结在 12 动作世代——曾落 sys 账的版本在老库群 INSERT 永久
+  IntegrityError 且被吞（S_eff=83 老库端到端实测：全扫/回填照常、水位永不
+  落地、事务存活，「此后窄扫/可检查/每库至多一行」三声明对老库群为假）；
+  改落专表后新表随 open_rw 在既有库补建，三声明对全部库群成立，失败形态
+  仅剩连接已坏等瞬态。
+  **受影响：消费 ledger_events sys 账的调用方**——sys 账**不再**有新 kind
+  （ACTIONS 保持 12 写入点；曾短暂收编的 replay.backfill-done 已撤）；**受
+  影响：读库结构的调用方**——新增 watermark 表（name PK + ts，每库每名至多
+  一行，首跑 replay 后出现）。
   已知边界（如实写明，replay_pending docstring）：
   conn=None 的消费不进归集表且表非空时窄扫探测不到缺口（生产唯一调用方
   gates 显式传 conn，缺口只在直调场景）；pending/archive 是预留槽位，未来

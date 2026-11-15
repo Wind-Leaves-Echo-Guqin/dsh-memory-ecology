@@ -59,16 +59,12 @@ ACTIONS = {
     "gate2": ("promote", "extrude", "extrude-manual", "rollback", "idle"),
     "gate3": ("promote", "demote", "merge", "candidate", "rejected", "skip", "idle"),
     "gate4": ("demote", "archive", "merge_candidate", "verify", "bring_back", "revive"),
-    # sys 账（旧 event 表）的 kind 同样枚举化：全仓 13 个写入点逐一收录；
+    # sys 账（旧 event 表）的 kind 同样枚举化：全仓 12 个写入点逐一收录；
     # 新增 kind 必须显式改这份枚举，不是随手写个新串。
     "sys": ("init", "pack.install", "pack.enable", "pack.disable",
             "gate1.pending-read-failed", "prune", "gate.lock-blocked",
             "gate.lock-stale-cleared", "gate.lock-degraded",
-            "circle.attach", "circle.detach", "circles.write",
-            # replay_pending 升级水位（store.replay_pending，评审必改 S_eff=88
-            # 态②缓解本体的可检查出口）：首跑覆盖账回填完成后落一行，窄扫自此
-            # 获资格——缺行强制全扫，宁滥勿缺。
-            "replay.backfill-done"),
+            "circle.attach", "circle.detach", "circles.write"),
 }
 
 # CHECK 一条式：每个账门一个 (gate, action∈枚举) 析取支——未知 (gate, action)
@@ -160,6 +156,17 @@ _SCHEMA = [
     # **先搬文件后删指纹**（表多留是宁滥勿缺，在场判据超覆盖无害）。
     """CREATE TABLE IF NOT EXISTS candidate_consumed(
         fp TEXT PRIMARY KEY, consumed_at TEXT NOT NULL)""",
+    # 一次性水位账（评审必改 S_eff=83，CHECK 世代缺口的收口）：**无 CHECK 的
+    # 专表**，name 承载标记语义、每库每名至多一行（PRIMARY KEY）。为什么不落
+    # ledger_events：其 CHECK 由 ACTIONS 构造烘进 CREATE TABLE（SQLite 不改
+    # 既有表约束、_migrate 只补列不重建），凡 R4..2dd7ed5 代码创建的库 CHECK
+    # 冻结在 12 动作世代——新 kind 的 INSERT 永久 IntegrityError（13d7566 的
+    # sys 账水位「replay.backfill-done」老库端到端实测：全扫/回填照常、水位
+    # 永不落地且异常被吞）。一次性标记落这里：新表随 open_rw 的 CREATE IF NOT
+    # EXISTS 在既有库上补建，无世代问题；当前唯一写入点 = store.replay_pending
+    # 的升级水位（窄扫资格凭据，语义见该 docstring）。
+    """CREATE TABLE IF NOT EXISTS watermark(
+        name TEXT PRIMARY KEY, ts TEXT NOT NULL)""",
 ]
 
 _LEDGER_EVENTS_SCHEMA = [

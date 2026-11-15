@@ -389,8 +389,8 @@ class TestCandidateConsumedCollection(Base):
             self.assertTrue(any(".done" in n for n in read_files),
                             "水位缺行没走全扫（态②窗口重新敞开）：%s" % read_files)
             self.assertIsNotNone(conn.execute(
-                "SELECT 1 FROM ledger_events WHERE gate='sys' "
-                "AND action='replay.backfill-done'").fetchone(),
+                "SELECT 1 FROM watermark WHERE name='replay.backfill-done'"
+                ).fetchone(),
                 "首跑全扫验完没落升级水位（窄扫永远拿不到资格）")
         finally:
             conn.close()
@@ -450,8 +450,8 @@ class TestCandidateConsumedCollection(Base):
                 "SELECT count(*) FROM candidate_consumed").fetchone()[0], 0,
                 "老库消费史没回填（自愈断了，下次窄扫会复活）")
             self.assertIsNotNone(conn.execute(
-                "SELECT 1 FROM ledger_events WHERE gate='sys' "
-                "AND action='replay.backfill-done'").fetchone(),
+                "SELECT 1 FROM watermark WHERE name='replay.backfill-done'"
+                ).fetchone(),
                 "首跑回填完没落升级水位（态②缓解本体断了）")
         finally:
             conn.close()
@@ -497,12 +497,12 @@ class TestCandidateConsumedCollection(Base):
                 (fp_wm1,)).fetchone(),
                 "历史缺口指纹没回填并入（态②只靠水位没靠回填）")
             self.assertIsNotNone(conn.execute(
-                "SELECT 1 FROM ledger_events WHERE gate='sys' "
-                "AND action='replay.backfill-done'").fetchone(),
+                "SELECT 1 FROM watermark WHERE name='replay.backfill-done'"
+                ).fetchone(),
                 "态②首跑没落升级水位（缓解本体不可检查）")
             # 水位抹掉 → 资格收回 → 下轮重回全扫（.done 进读面）
-            conn.execute("DELETE FROM ledger_events "
-                         "WHERE action='replay.backfill-done'")
+            conn.execute("DELETE FROM watermark "
+                         "WHERE name='replay.backfill-done'")
             conn.commit()
         finally:
             conn.close()
@@ -527,11 +527,58 @@ class TestCandidateConsumedCollection(Base):
         finally:
             conn.close()
         p.close()
+
+    def test_watermark_lands_despite_frozen_check_generation(self):
+        """评审必改 S_eff=83（CHECK 世代缺口）：ledger_events 的 CHECK 由 ACTIONS
+        构造烘进 CREATE TABLE（SQLite 不改既有表约束、_migrate 只补列不重建），
+        R4..2dd7ed5 代码创建的库冻结在 12 动作世代——水位若落 sys 账，老库上
+        INSERT 永久 IntegrityError 且被 except 吞（13d7566 老库端到端实锤：
+        全扫/回填照常、水位永不落地、事务存活）。修后水位落 watermark 专表
+        （无 CHECK、随 open_rw 的 CREATE IF NOT EXISTS 在既有库补建）——本钉测
+        把 ledger_events 重建回 12 动作冻结世代（同构替身），证明水位落地与
+        ledger_events 的 CHECK 世代无关、且不往 sys 账写任何行。"""
+        p = self.pipe()
+        p.deposit("global", "semantic", "世代冻结库对账钉子 unique-fc1", session="cc")
+        p.commit()
+        p._md.clear()
+        # 手工升级前已消费（凑出全扫+回填的验全场景）
+        day = paths.today().replace("-", "")
+        f = (self.root_path / "memories" / "pending"
+             / store.pending_file_name(day, "cc"))
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("- [semantic] 世代冻结库对账钉子 unique-fc1\n", encoding="utf-8")
+        f.rename(f.with_name(f.name + ".done.md"))
+        conn = Root(self.root_path).connect()
+        try:
+            # 把 ledger_events 打回 12 动作冻结世代（R4..2dd7ed5 形态的同构替身）
+            conn.execute("DROP TABLE ledger_events")
+            conn.execute(
+                "CREATE TABLE ledger_events(ts TEXT NOT NULL, gate TEXT NOT NULL, "
+                "action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', "
+                "subject_id TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', "
+                "evidence TEXT NOT NULL DEFAULT '', chain TEXT NOT NULL DEFAULT '', "
+                "CHECK (gate='sys' AND action IN ('init','prune','circles.write')))")
+            r = store.replay_pending(conn, self.root_path)
+            self.assertEqual((r["drained"], r["replayed"]), (1, 0), r)
+            self.assertIsNotNone(conn.execute(
+                "SELECT 1 FROM watermark WHERE name='replay.backfill-done'"
+                ).fetchone(),
+                "冻结世代库上水位没落地（窄扫资格在老库群永远发不出去）")
+            self.assertEqual(conn.execute(
+                "SELECT count(*) FROM ledger_events "
+                "WHERE action='replay.backfill-done'").fetchone()[0], 0,
+                "水位仍往 sys 账写（CHECK 世代缺口未消除，换库即复发）")
+        finally:
+            conn.close()
+        p.close()
+
+    def test_replay_empty_stage_never_reads_consumed_table(self):
         """评审必改（无剪枝归集表）：暂存表空 → 零扫描，连 candidate_consumed
         都不许读——表无剪枝、200k 行探针实测 ~62ms/次，空暂存表时 consumed_fps
         根本用不上（读取原挂 if rows 门外的 O(消费史) 无谓成本）。SQL 级钉死：
         trace 回调数触表语句；对照组证明带暂存行的恢复路径照读（窄扫前提没被
-        本收口误伤）。"""
+        本收口误伤）。独立钉测（评审必改 S_eff=83：曾因 def 行被顶替合并进
+        态②专测——两 pin 合一会让态②前段失败遮蔽本钉测，测试隔离损失）。"""
         conn = Root(self.root_path).connect()
         try:
             stmts: list[str] = []
@@ -604,8 +651,8 @@ class TestCandidateConsumedCollection(Base):
                 "SELECT count(*) FROM candidate_consumed").fetchone()[0], 0,
                 "中途失败留了部分行坐表（缺口指纹永远回填不齐——恢复不收敛）")
             self.assertIsNone(conn.execute(
-                "SELECT 1 FROM ledger_events WHERE gate='sys' "
-                "AND action='replay.backfill-done'").fetchone(),
+                "SELECT 1 FROM watermark WHERE name='replay.backfill-done'"
+                ).fetchone(),
                 "回填失败却落了水位（半态：水位在场而表没回填——窄扫从此盲）")
             # 解除引爆器 → 重投同 fp 行再对账（复活窗口的正场景）：水位仍缺 →
             # 全扫 + 回填成功 + 水位落账，行排空不重写——窗口关死
@@ -619,8 +666,8 @@ class TestCandidateConsumedCollection(Base):
                 "SELECT count(*) FROM candidate_consumed").fetchone()[0], 3,
                 "解除后回填没补齐（自愈断了）")
             self.assertIsNotNone(conn.execute(
-                "SELECT 1 FROM ledger_events WHERE gate='sys' "
-                "AND action='replay.backfill-done'").fetchone(),
+                "SELECT 1 FROM watermark WHERE name='replay.backfill-done'"
+                ).fetchone(),
                 "回填成功没落水位（窄扫资格发不出去）")
             self.assertNotIn("unique-cc7", "".join(self.pending_lines()),
                              "已消费重投行被补写（复活语义翻转）")
