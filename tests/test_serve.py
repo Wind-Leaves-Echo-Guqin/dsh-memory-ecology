@@ -7,7 +7,8 @@
      ㉒ 延迟轴里"eco serve 摊平 spawn"的壳侧判据；领域查询本身的耗时是
      bench ㉒ 的账，不在这里混算；
   2. **协议 e2e**：真子进程 stdio 会话（ping/检索/通知/解析错误/未知方法/
-     EOF 退出码 0）+ 进程内 HTTP 全链路（POST→200 result）；
+     EOF 退出码 0）+ HTTP 全链路（进程内 POST→200 result + 真子进程起服务：
+     stderr 就绪通知拿实绑端口→POST 检索→200 result）；
   3. **仅绑 127.0.0.1**：实绑地址断言 + 模块不提供 --bind 选项（白名单
      不含写面命令同款：不是做不到，是不给做错的机会）；
   4. **Host 精确校验**：`127.0.0.1:<port>` / `localhost:<port>` 整串匹配，
@@ -227,6 +228,70 @@ class TestStdioE2E(Base):
             err.seek(0)
             err.read()
             err.close()
+
+
+class TestHttpSubprocessE2E(Base):
+    """真子进程 HTTP 会话（验收 2 的进程面，与 TestStdioE2E 对称）：serve.main
+    的 --http 面（argparse→绑定→就绪通知→serve_forever）此前只有 argparse
+    拒绝路径被进程面测过（test_no_bind_option），全链路只停在进程内——本测试
+    补齐「模块进程起真服务→stderr 就绪通知拿实绑端口→POST 检索」一整条。
+    _ready_note 把实绑端口写进 stderr 就绪通知（--port 0 随机端口时宿主
+    同样靠它拿端口），本测试就是这个宿主。"""
+
+    def test_http_session_e2e(self):
+        env = os.environ.copy()
+        env.pop("MEMORY_ECOLOGY_ROOT", None)
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONPATH"] = str(SRC)
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "memory_ecology.serve", "--http", "--port", "0",
+             "--root", str(self.tmp / "root")],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env)
+        conn = None
+        try:
+            # 就绪通知是 stderr 首行；若有环境噪音（告警等）行则跳过再等，
+            # EOF（启动即崩）按失败处理
+            note = None
+            for _ in range(10):
+                raw = proc.stderr.readline()
+                if not raw:
+                    break
+                try:
+                    cand = json.loads(raw)
+                except ValueError:
+                    continue
+                if cand.get("ready"):
+                    note = cand
+                    break
+            self.assertIsNotNone(note, "HTTP 就绪通知未到达（stderr 无 ready JSON 行）")
+            self.assertEqual(note["transport"], "http")
+            port = note["port"]
+            # 通知在 build_http_server（构造即绑定+监听）之后、serve_forever
+            # 之前发出——收到通知即可连接，accept 由内核 backlog 兜住，无竞态
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            conn.request("POST", "/", body=json.dumps(
+                {"jsonrpc": "2.0", "id": 1, "method": "search",
+                 "params": {"query": "常驻"}}).encode("utf-8"),
+                headers={"Content-Type": "application/json",
+                         "Host": "127.0.0.1:%d" % port})
+            resp = conn.getresponse()
+            payload = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(payload["id"], 1)
+            self.assertEqual(payload["result"]["ok"], True)
+            self.assertIn("mem-001", [h["id"] for h in payload["result"]["items"]])
+        finally:
+            if conn is not None:
+                conn.close()
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=15)
+            for closer in (proc.stdout, proc.stderr):
+                try:
+                    closer.close()
+                except (OSError, ValueError):
+                    pass
 
 
 # ── 验收 3+4：仅绑 127.0.0.1 / Host 精确校验 ──────────────────────────
