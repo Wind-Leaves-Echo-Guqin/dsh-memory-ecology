@@ -17,7 +17,8 @@
   - **钉 2 · 版本锚点**：dataset_version=2024-10-14（schema.json anchors），
     dataset_sha256=S 语料现场复算；对表 holder=ai-memory 0.951（FTS 组件级零
     LLM hit@5），holder 版本与分母口径未公开 → receipts 带 asterisk 星号注记。
-  - **钉 3 · 机制归因**：本套件出 FTS core 档（mode=fts）；+vec/+graph 档的
+  - **钉 3 · 机制归因**：本套件出引擎混合默认路径（mode=实跑自证，FTS core
+    词面单通道——异常降级 scan 时回执照实报，不硬钉）；+vec/+graph 档的
     消融阶梯由后继批次按同口径补齐，不在本档虚报。
   - **降档协议**（蓝图 §4 ① / §5 M1）：hit@5 < 0.98 时测量值照发 receipts，
     降档协议文本写入 receipts 的 downgrade_protocol 字段与 caliber_notes——
@@ -256,10 +257,14 @@ def _receipts(commit: dict, questions: list[dict], scores: dict,
            else "，达标",
            n_entries, ingest_s, n_index, limit, degraded)
     )
+    # mode 实跑自证（评审必改，与 tools/eval.py build_receipts 对称）：逐题
+    # 收 meta["backend"] 推导，不硬钉 "fts"——FTS 通道异常静默降级 scan 时
+    # 回执照实报 scan/mixed，绝不谎报档位。
     rec = hj.base_record(suite=SUITE, dataset=DATASET,
                          dataset_version=DATASET_VERSION,
                          dataset_sha=hj.dataset_sha256(data["corpus"]),
-                         mode="fts", caliber_notes=notes, commit=commit)
+                         mode=hj.mode_from_rows(cold, warm),
+                         caliber_notes=notes, commit=commit)
     rec["metrics"] = {
         "hit@5": scores["hit@5"],
         "hit@1": scores["hit@1"],

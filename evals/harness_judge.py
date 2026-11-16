@@ -59,6 +59,28 @@ def abstained(top_score: float | None) -> bool:
     return top_score is None
 
 
+def mode_from_rows(*passes: list[dict]) -> str:
+    """逐题实跑账 → 回执 mode（tools/eval.py build_receipts 同款推导，套件侧
+    对称执行，评审必改：三套件曾硬钉 mode="fts"，与实跑档位脱钩——FTS 通道
+    异常静默降级 scan 时回执谎报档位）：单档如实记；混档（同跑内逐题不同档）
+    显式标 mixed 不挑一个谎报；全空（meta 契约出口失守）→ ""，由
+    validate_receipts 按缺必填拦下，绝不静默发布坏回执。"""
+    backends = sorted({r["backend"] for rows in passes for r in rows
+                       if r.get("backend")})
+    if len(backends) == 1:
+        return backends[0]
+    if backends:
+        return "mixed:" + "+".join(backends)
+    return ""
+
+
+def degraded_count(*passes: list[dict]) -> int:
+    """降级查询计数（meta["degraded"] 逐题真值求和；None 视作未降级）——
+    caliber_notes「降级查询 %d 次」的单一来源（halumem / longmemeval_v2 与
+    longmemeval 对齐用）。"""
+    return sum(1 for rows in passes for r in rows if r.get("degraded"))
+
+
 # ── 文本规范化与词面覆盖 ─────────────────────────────────────────────
 
 _PUNCT = re.compile(r"[^\w\s]+", re.UNICODE)

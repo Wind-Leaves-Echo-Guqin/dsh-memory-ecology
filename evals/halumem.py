@@ -180,6 +180,10 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
                         "hit5": (not is_abs) and hj.hit_in_top(ids, gold_ids, hj.HIT_K),
                         "abstain": is_abs and hj.abstained(hits[0]["score"] if hits else None),
                         "ms": round(ms, 3),
+                        # 降级账逐题收口（评审必改，同 longmemeval._pass）：协议级
+                        # 断裂点（降级/通道失败）须可归因，不静默计入命中分母。
+                        "backend": meta.get("backend"),
+                        "degraded": meta.get("degraded"),
                     })
             if tier == 0:
                 cold = rows
@@ -274,6 +278,7 @@ def _receipts(commit: dict, users: list[dict], scores: dict, stats: dict,
     hit5_by_type = Counter(r["type"] for r in warm
                            if not r["abs"] and r["hit5"])
     cap_rate = scores["memory_capture_rate"]
+    degraded = hj.degraded_count(warm)
     notes = (
         "零 LLM 合成替身口径（dataset 真实、answering=脚本判定替身；Medium 主档"
         "，Long 档未入本批）：Memory QA=检索该用户会话库（scope=user uuid），"
@@ -287,16 +292,20 @@ def _receipts(commit: dict, users: list[dict], scores: dict, stats: dict,
         "（MemOS 79.70%% Medium / 82.11%% Long，arXiv 2511.03506）；Memory "
         "Updating=update 型金点 original_memories 溯源覆盖 %s（overwrite 语义"
         "需 LLM 判定不虚报）；条目库=%d（session 级），ingest=%ss，FTS 索引 %d "
-        "行；limit=%s（用户数）；license CC-BY-NC-ND-4.0：数据不入库，receipts "
-        "只发 sha256+指标"
+        "行；limit=%s（用户数）；降级查询 %d 次；license CC-BY-NC-ND-4.0：数据"
+        "不入库，receipts 只发 sha256+指标"
         % (stats["n_ev"], stats["abs"], hj.JUDGE_VERSION, hj.CAPTURE_TAU,
            hj._fmt(cap_rate), hj._fmt(hj.pct(upd["covered"], upd["pairs"])),
-           n_entries, ingest_s, n_index, limit)
+           n_entries, ingest_s, n_index, limit, degraded)
     )
+    # mode 实跑自证（评审必改，与 tools/eval.py build_receipts 对称）：逐题收
+    # meta["backend"] 推导，不硬钉 "fts"——FTS 通道异常静默降级 scan 时回执
+    # 照实报 scan/mixed，绝不谎报档位。
     rec = hj.base_record(suite=SUITE, dataset=DATASET,
                          dataset_version=DATASET_VERSION,
                          dataset_sha=hj.dataset_sha256(corpus),
-                         mode="fts", caliber_notes=notes, commit=commit)
+                         mode=hj.mode_from_rows(cold, warm),
+                         caliber_notes=notes, commit=commit)
     rec["metrics"] = {
         "hit@5": scores["hit@5"],
         "hit@1": scores["hit@1"],

@@ -442,7 +442,11 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
                                      hj.abstained(hits[0]["score"] if hits else None))
             rows.append({"task": q["id"], "type": q["question_type"],
                          "bucket": verdict["bucket"], "passed": verdict["passed"],
-                         "coverage": verdict["coverage"], "ms": round(ms, 3)})
+                         "coverage": verdict["coverage"], "ms": round(ms, 3),
+                         # 降级账逐题收口（评审必改，同 longmemeval._pass）：协议级
+                         # 断裂点（降级/通道失败）须可归因，不静默计入分母。
+                         "backend": meta.get("backend"),
+                         "degraded": meta.get("degraded")})
         return rows
 
     # conn 开在 fail-closed 断言与 _pass 定义之后（评审必改：曾开在 body_of
@@ -503,6 +507,7 @@ def _receipts(commit: dict, questions_all: list[dict], questions: list[dict],
               ingest_s: float, cold: list[dict], warm: list[dict],
               limit: int | None) -> dict:
     data = require_data()
+    degraded = hj.degraded_count(warm)
     notes = (
         "零 LLM 合成替身口径（dataset 真实、answering=脚本判定替身；A* 挑战轴"
         "无 published holder——进入即占先，无目标值）：medium 档 haystack（500 "
@@ -516,15 +521,20 @@ def _receipts(commit: dict, questions_all: list[dict], questions: list[dict],
         "词面覆盖，覆盖率均值 %s）、abstention=%d（-abs 题，空结果代理 judge=%s）、"
         "unparsed=%d（选项解析失败如实不计）、llm_pending=%d（gotchas 等需 LLM "
         "判定，不虚报）；条目库=%d（state 级），ingest=%ss，FTS 索引 %d 行；"
-        "limit=%s（题数，库不缩）；license Apache-2.0，数据不入库"
+        "limit=%s（题数，库不缩）；降级查询 %d 次；license Apache-2.0，数据不入库"
         % (hj.HIT_K, n["n_script"], hj._fmt(scores["script_qa_passed_rate"]),
            hj._fmt(scores["phrase_coverage_mean"]), n["n_abs"], hj.JUDGE_VERSION,
-           n["n_unparsed"], n["n_pending"], n_entries, ingest_s, n_index, limit)
+           n["n_unparsed"], n["n_pending"], n_entries, ingest_s, n_index, limit,
+           degraded)
     )
+    # mode 实跑自证（评审必改，与 tools/eval.py build_receipts 对称）：逐题收
+    # meta["backend"] 推导，不硬钉 "fts"——FTS 通道异常静默降级 scan 时回执
+    # 照实报 scan/mixed，绝不谎报档位。
     rec = hj.base_record(suite=SUITE, dataset=DATASET,
                          dataset_version=DATASET_VERSION,
                          dataset_sha=hj.dataset_sha256(data["trajectories"]),
-                         mode="fts", caliber_notes=notes, commit=commit)
+                         mode=hj.mode_from_rows(cold, warm),
+                         caliber_notes=notes, commit=commit)
     rec["metrics"] = {
         "script_qa_passed_rate": scores["script_qa_passed_rate"],
         "phrase_coverage_mean": scores["phrase_coverage_mean"],

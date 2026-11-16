@@ -172,10 +172,15 @@ def _channel_plan(root, embed, pre_registered: dict) -> dict[str, dict]:
 
     `pre_registered` 是阶梯起跑前的通道快照（今天恒空；M2-G1 之后图通道
     若已接入即可从这里被 full 档收编，阶梯代码零改动）。vec 通道由本脚本
-    供给（eco[vec] 探测可用才建）；graph 通道只认快照里现成的——阶梯绝不
+    供给（eco[vec] 探测可用才建），**只在快照里没有同名 "vec" 通道时注入**——
+    宿主进程已注册的真 vec 通道绝不许被本脚本的占位嵌入器静默顶替（评审必改：
+    旧写法 {**pre_registered, **({"vec": vec}…)} 占位后写胜出、且无账，击穿
+    「full=全部已注册通道」声明）；graph 通道只认快照里现成的——阶梯绝不
     替缺席的能力编一个替身通道（缺席行就是缺席行）。
     """
-    vec = _vec_channel(root, embed) if similarity.vec_probe()["available"] else None
+    host_vec = pre_registered.get("vec")
+    vec = host_vec if host_vec is not None else (
+        _vec_channel(root, embed) if similarity.vec_probe()["available"] else None)
     graph = pre_registered.get("graph")
     return {
         "fts": {},
@@ -183,7 +188,8 @@ def _channel_plan(root, embed, pre_registered: dict) -> dict[str, dict]:
         "+graph": ({"vec": vec} if vec else {})
                   | ({"graph": graph} if graph is not None else {}),
         "full": {**pre_registered,
-                 **({"vec": vec} if vec else {}),
+                 **({} if host_vec is not None else
+                    ({"vec": vec} if vec else {})),
                  **({"graph": graph} if graph is not None else {})},
     }
 
@@ -290,7 +296,12 @@ def run_ladder(tasks: list[dict], items: list[dict], conn,
             "ms_median": round(statistics.median(mss), 3) if mss else None,
         }
         added, avail, why = _tier_added(tier, plan)
-        interpretable = prev is not None and avail
+        # delta 减法守卫（评审必改，与 n=0 除法守卫同款纪律）：空任务表时
+        # measured 与 prev 的 hit@1 同为 None，round(None - None) 崩溃——
+        # 任何一侧 None（分母 0 的 n/a）都不可归因，delta=null 不编。
+        interpretable = (prev is not None and avail
+                         and measured["hit@1"] is not None
+                         and prev["hit@1"] is not None)
         rows.append({
             "tier": tier,
             "added": added,
@@ -341,14 +352,25 @@ def render_markdown(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _strip_local_path(p: str | None, what: str) -> str | None:
+    """本机绝对路径 → 占位串（评审必改：消融回执曾带出本机临时沙盒绝对路径
+    ——RUN_BASE 是 tempfile.mkdtemp 的宿主 Temp 目录（eco-ablation-*/…），
+    5 份历史回执全中招；sample-smoke-synth-tier-all.json 的 sandbox_root
+    剥离是同款先例。保留文件名占位（形状可读），路径本体不入库。"""
+    if p is None:
+        return None
+    return "<已剥离：%s（本机路径不入库）/%s>" % (what, Path(p).name)
+
+
 def build_receipt(rows: list[dict], commit: dict, plat: dict,
                   vec_probe: dict, vec_backfill: dict | None,
-                  out_path: Path) -> dict:
+                  out_path: Path, limit: int | None = None) -> dict:
     """装配一份 receipts record——字段契约单源是 ``evals/schema.json``
     （``evals.receipts.validate_receipts`` 负责校验），这里只装配。
 
     mode = headline 全栈档 ``full``（0.98 承诺口径所在档；schema 的 mode 是
     单值，逐档数字在扩展字段 ablation_ladder——四档 delta 表随之入 receipts）。
+    limit 入回执补验收溯源（评审必改：--limit 曾只进配方不进账）。
     """
     full = rows[-1]
     vec_ok = bool(vec_probe.get("available"))
@@ -360,11 +382,14 @@ def build_receipt(rows: list[dict], commit: dict, plat: dict,
         "（embedding_model_placeholder=%s，%s）%s；"
         "词面基线档 = 纯 FTS5（scan 兜底由配方退出融合）；阶梯单遍计时"
         "（recipe-grid 同款），warm/cold 双档归 tools/eval.py 常规套件；"
+        "limit=%s（逐档检索窗口=配方 limit，source=recipe 诚实记账；None=引擎"
+        "缺省，恒跑全任务表 evals.TASKS）；"
         "词面基线满分是合成数据集的性质，后续档 delta 是占位嵌入锚点参与融合的"
         "**实测定格**（质量语义不在锚点身上）——接真嵌入面/真数据集"
         "（longmemeval-s 等）后数字随锚点换血，逐档归因通路不变"
         % (vec_ok, EMBED_MODEL,
-           "" if vec_ok else "；eco[vec] extra 缺席：%s" % vec_probe.get("reason", "")))
+           "" if vec_ok else "；eco[vec] extra 缺席：%s" % vec_probe.get("reason", ""),
+           limit))
     return {
         # ── 契约必填 12 字段 ──
         "schema_version": receipts_contract.load_schema()["schema_version"],
@@ -390,11 +415,17 @@ def build_receipt(rows: list[dict], commit: dict, plat: dict,
         "embedding_model": EMBED_MODEL,
         "embedding_model_placeholder": True,
         "ladder_tiers": list(TIERS),
+        "limit": limit,                                # 逐档检索窗口（验收溯源；
+                                                       # 与三套件的题数切片语义不同
+                                                       # 档，口径在 caliber_notes）
         "ablation_ladder": rows,                       # 四档 delta 表（验收口径）
-        "receipts_path": str(out_path),                # 落盘点（main 直跑打印用）
+        "receipts_path": _strip_local_path(str(out_path), "回执落盘点"),
         "vec_tier": {"available": vec_ok,
                      "reason": "" if vec_ok else vec_probe.get("reason", ""),
-                     "backfill": vec_backfill},
+                     "backfill": ({**vec_backfill,
+                                   "db": _strip_local_path(vec_backfill.get("db"),
+                                                           "eco-vec.db 落盘点")}
+                                  if vec_backfill else None)},
         "commit_dirty": commit["dirty"],
         "platform": plat,
     }
@@ -525,14 +556,17 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         conn.close()
 
     out = out_dir / ("receipts-ablation-%s.json" % paths.stamp_ms().replace(":", ""))
-    receipts = build_receipt(rows, commit, _platform(), probe, backfill, out)
+    receipts = build_receipt(rows, commit, _platform(), probe, backfill, out,
+                             limit=limit)
     # 契约自证：不过 validate_receipts 的 receipts 不许落地（同 eval.py 的立场）
     errors = receipts_contract.validate_receipts(receipts)
     if errors:
         raise ValueError("receipts 违反契约（evals/schema.json）：%s" % "; ".join(errors))
     out_dir.mkdir(parents=True, exist_ok=True)
     paths.write_atomic(out, json.dumps(receipts, ensure_ascii=False, indent=2))
-    return receipts
+    # 返回给调用方（main/分发）的内存副本带真实落盘点——剥离只进落盘回执
+    # （本机路径不入库），stdout 汇报照常可用。
+    return {**receipts, "receipts_path": str(out)}
 
 
 def main() -> int:
