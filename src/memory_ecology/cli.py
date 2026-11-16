@@ -242,6 +242,70 @@ def cmd_bring_back(root, args) -> dict:
     return gates.bring_back(root, args.name, reason=args.reason or "")
 
 
+def cmd_memory_trace(root, args) -> dict:
+    """memory_trace CLI（R9 §3.2，蓝图 §4③）：一个条目的来龙去脉——上游来源链
+    （up=指向它的边，方向对读 rel 五边：superseded_by src=旧、dst=新，dst=ident
+    时 other=它取代的旧版本；derived_from src=新、dst=来源，dst=ident 时
+    other=演化自它的新版本）+ 下游影响面（down=它发出的边，两个方向对读）。
+
+    数据单源 = ``rel.trace``（rel 是账本的物化视图，本命令零写）。**只读观测**：
+    不进 hit 账（谱系查看不是检索命中，口径同 l1_search_hits 的「观测不算使用
+    证据」）。id/name 双身份合并去重：superseded_by 边的 src 存文件名（gate_log
+    target=old["name"]），条目面可能只认 fm.id——单查一个身份会漏边（
+    store.items_true_at 同款双查纪律）。rel 表不在场/连接只读 → 空边返回
+    （fail-open，同 rel.trace 契约）；缺席形态出 ``rel_available=false`` +
+    ``reason`` 旗（2026-11-16 评审：fail-open 空边与「真没有谱系」不可区分，
+    排障时账面不可信——缺席不假装）。``--limit`` 是**单身份**边数上限（rel.trace
+    逐身份生效），双身份合并去重后至多 2×limit。"""
+    it = root.item(args.id)
+    if it is None:
+        return {"ok": False, "error": "not-found", "id": args.id}
+    import sqlite3
+    from . import rel
+    conn = root.connect_ro()
+    try:
+        # rel 表在场探测（sqlite_master 只读元查询，只读连接可执行）：rel 缺席
+        # 时 rel.trace/true_at 全部 fail-open——空边 + valid_now=True 与「真没有
+        # 谱系」不可区分，出旗分开两种形态。
+        try:
+            rel_available = conn is not None and conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rel'"
+            ).fetchone() is not None
+        except sqlite3.Error:
+            rel_available = False
+        merged = {"up": [], "down": []}
+        seen = set()
+        idents = [w for w in dict.fromkeys([str(it.get("name") or ""),
+                                            str(it["fm"].get("id") or "")]) if w]
+        for who in idents:
+            t = rel.trace(conn, who, limit=args.limit)
+            for side in ("up", "down"):
+                for e in t[side]:
+                    # 去重键含双时态全维度（valid_at/invalid_at）：同秒
+                    # SUPERSEDE→RESTORE→再 SUPERSEDE 会产同 (kind, other, ts)、
+                    # 不同 invalid_at 的边——丢维度会吞掉「回滚后再取代」的边
+                    # （2026-11-16 评审）。
+                    key = (e["kind"], side, e["other"], e["ts"],
+                           e["valid_at"], e["invalid_at"])
+                    if key not in seen:
+                        seen.add(key)
+                        merged[side].append(e)
+        valid_now = all(rel.true_at(conn, who, paths.today()) for who in idents)
+    finally:
+        if conn is not None:
+            conn.close()
+    fm = it["fm"]
+    return {"ok": True, "id": fm.get("id") or it["name"], "name": it["name"],
+            "kind": it.get("type"), "status": it.get("status"), "fate": fm.get("fate"),
+            "valid_now": valid_now,
+            "rel_available": rel_available,
+            "reason": ("" if rel_available else
+                       "rel 表不在场（库未跑过 rel.ensure）——up/down/valid_now "
+                       "是 fail-open 空值/缺省，不代表没有谱系"),
+            "up": merged["up"], "down": merged["down"],
+            "edges": len(merged["up"]) + len(merged["down"])}
+
+
 def cmd_catalog(root, args) -> dict:
     # effective scope **一次归一**，预算/过滤/回显同一口径：条目落库时 scope 已
     # 归一（norm_scope），旧实现过滤用原值、--role 回显用 norm_scope——传
@@ -1324,6 +1388,13 @@ def build_parser() -> argparse.ArgumentParser:
     bb.add_argument("name", help="条目 id 或文件名")
     bb.add_argument("--reason", default="", help="恢复原因（写进复核账）")
 
+    mt = sub.add_parser("memory-trace", aliases=("memory_trace",),
+                        help="条目来龙去脉（rel 图谱系：R9 §3.2 memory_trace）")
+    mt.add_argument("id", help="条目 id 或文件名")
+    mt.add_argument("--limit", type=int, default=200,
+                    help="单身份边数上限（默认 200；id/name 双身份合并去重后"
+                         "至多 2×limit）")
+
     cw = sub.add_parser("circles-write", help="写圈配置（GUI G4 通道）")
     cw.add_argument("--file", default=None, help="从文件读 JSON")
     cw.add_argument("--json", default=None, help="内联 JSON")
@@ -1370,6 +1441,9 @@ _DISPATCH = {
     "pack": cmd_pack,
     "migrate-ledger": cmd_migrate_ledger,
     "inject": cmd_inject,
+    "memory-trace": cmd_memory_trace,
+    "memory_trace": cmd_memory_trace,   # R9 §3.2 原名别名（argparse 归一行为
+                                        # 随版本有差，两键都登记，查谁都不落空）
 }
 
 
