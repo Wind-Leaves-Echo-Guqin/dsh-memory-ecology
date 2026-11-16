@@ -177,6 +177,19 @@ def dump_frontmatter(fm: dict, body: str) -> str:
     return "\n".join(lines) + str(body).strip() + "\n"
 
 
+def one_line(value: str, cap: int = 80) -> str:
+    """自由文本收口成单行安全标量：\\r\\n 与控制字符剥净、空白折叠、截断。
+
+    dump_frontmatter 逐行拼接、parse 后后键覆盖前键（parse_frontmatter 口径），
+    reason 带 \\n 即 frontmatter 键注入——'scope: global' 可把圈内条目越权放宽
+    （2026-11-16 评审实测跨圈泄漏），凡写进 frontmatter/账行 note 的自由文本
+    必须先过这里。全被剥净 → ""（调用方决定回退值）。"""
+    kept = "".join(
+        ch if ch == "\t" or (ord(ch) >= 32 and ord(ch) != 127) else " "
+        for ch in str(value or ""))
+    return " ".join(kept.split())[:cap]
+
+
 # ── 损坏判定（H2：解析失败必须隔离，不能当成"全局"）─────────────────────
 #
 # 为什么需要它：宽松版 `parse_frontmatter` 对坏 frontmatter 返回 `({}, 全文)`，
@@ -425,6 +438,31 @@ def is_same_source(detail_body: str, entry_text: str, n: int = 30) -> bool:
     nd = paths.norm_key(detail_body)[:n]
     ne = paths.norm_key(entry_text)
     return bool(nd) and bool(ne) and nd in ne
+
+
+# ── 时点真值的条目面（M2-G1-1 · rel 双时态图，蓝图 §4③）───────────────
+
+def items_true_at(items: list[dict], conn, at: str) -> list[dict]:
+    """detail 行宇宙中在时点 `at`（YYYY-MM-DD）事实仍成立的子集。
+
+    判据单源 = rel.true_at（superseded_by 边的 valid_at/invalid_at 有效时间
+    轴——"旧事实从 invalid_from 起不成立、RESTORE 回滚后恢复"）。rel 是账本
+    的派生索引而非事实源：conn 打不开 / rel 表不在场 → **原样返回**（fail-open
+    ——派生索引缺席不缩小可见宇宙，与 fts 读侧同一口味；绝不因为图数据缺失
+    把条目判假）。条目身份 **id/name 双查**：supersede 落边的 src 是**文件名**
+    （gates.py:367 gate_log target=old["name"]），而条目面可能只认 fm.id——
+    单查 id 会在 fm.id≠文件名时漏掉边、被取代条目留在宇宙（2026-11-16 评审
+    correctness #1）；任一身份命中未失效的 superseded_by 边即判不成立。
+    惰性 import：rel 拖着 sqlite3，不进本模块的 import 链
+    （cli_startup_import_chain 纪律，同 ledger）。
+    """
+    if conn is None or not items:
+        return list(items)
+    from . import rel
+    return [it for it in items
+            if all(rel.true_at(conn, i, at)
+                   for i in {str(it.get("name") or ""),
+                             str(it.get("fm", {}).get("id") or "")} if i)]
 
 
 # ── 候选（pending）───────────────────────────────────────────────────
