@@ -17,7 +17,7 @@ memory_ecology/impact.py，本文件只冻结语料与金标）：
     激活层      inject_event 账行（ids 列 ∩ 受影响条目）；
     挂载会话    激活账行的 session ∪ rel.corroborates 边的会话端。
 
-语料（blast-synth/1，字面量冻结在本文件，sha256 入回执对账）：
+语料（blast-synth/2，字面量冻结在本文件，sha256 入回执对账）：
   端口决议场景 ×6 条——b-m-001（被编辑的端口决议，global）、b-s-001
   （部署技能，derived_from b-m-001 → 技能层命中）、b-m-002（proj-a 路由，
   contradicts 双向对 → 闭包命中且其圈视图受影响）、b-old-001（旧决议，经
@@ -25,7 +25,9 @@ memory_ecology/impact.py，本文件只冻结语料与金标）：
   b-s-002（技能对照：无边，不在闭包——技能层是过滤不是全收）、b-x-001
   （proj-b 对照：与编辑目标零关系，不在闭包）。激活账两行：sess-a 行含
   b-m-001（受影响）、sess-b 行只含 b-x-001（对照，不在 b-m-001 的激活层）；
-  REFER 账行一条（b-m-002 × sess-c）→ corroborates → 挂载会话层。
+  REFER 账行一条（b-m-002 × sess-c）→ corroborates → 挂载会话层。外加
+  circles.json 声明空圈 proj-c（/2 增，2026-11-16 评审：生产形态钉子——
+  声明圈在沙盒缺席时「局部编辑只重物化本圈视图」判据真空）。
 
 红线（同 tools/eval.py / evals/multihop.py）：进程启动即摘 MEMORY_ECOLOGY_*
 根指针 + 临时 DSH_HOME；沙盒临时目录、atexit 兜底清理（单保险：成功路径与
@@ -70,14 +72,21 @@ RUN_BASE: Path | None = None
 
 # ── 判据常数（registry ㊱ / 蓝图 §4㊱）────────────────────────────────
 
-CRITERIA_VERSION = "blast-closure/1"
+CRITERIA_VERSION = "blast-closure/2"      # /2：声明空圈钉子入判据（2026-11-16
+                                          # 评审——声明圈追加缺陷在无 circles.json
+                                          # 沙盒上恒不可见，判据真空）
 RECEIPTS_KEEP = 50                        # 回执轮换窗口（tools/eval.py 同款口径）
 GHOST_ID = "b-ghost-999"                  # 宇宙外 id 探针（fail-honest 断言用）
+# 生产形态钉子（2026-11-16 评审）：circles.json 声明的**空圈**。此前沙盒从不种
+# circles.json，materialize(scopes=子集) 对声明圈的无条件追加（retrieve.py 的
+# for 循环在函数级）在该面上恒不可见——「局部编辑只重物化本圈视图」判据真空。
+# 空圈无条目，受影响断言走目录文件字节差（载荷含 generated_at，重写即字节差）。
+DECLARED_EMPTY_CIRCLE = "proj-c"
 
 # ── 冻结语料（字面量；不随机生成——dataset sha256 跨机器逐字节稳定）──────
 
 DATASET = "blast-synth"
-DATASET_VERSION = "blast-synth/1"
+DATASET_VERSION = "blast-synth/2"
 
 # 端口决议场景 ×6（scope 进条目——视图层的反向查按圈走；type 进条目——
 # 技能层按 TYPES 词汇过滤）。
@@ -141,7 +150,8 @@ EDIT_PLAN = [
 # ── 金标（闭包 golden 的本體；与语料一起冻结、随语料 sha 对账）────────────
 # 手工可推导：b-m-001 的边邻居 = b-s-001（derived_from）/ b-m-002
 #（contradicts 双向）/ b-old-001（superseded_by）；b-s-002 与 b-x-001 无边
-# 不进闭包。b-m-001 是 global → 全部三个已物化视图受影响。
+# 不进闭包。b-m-001 是 global → 全部已物化视图受影响（含 circles.json 声明的
+# 空圈 proj-c——global 条目在每个已物化圈视图都可见，空圈也不例外）。
 
 GOLDEN_CLOSURE = {
     "edit": ["b-m-001"],
@@ -151,7 +161,7 @@ GOLDEN_CLOSURE = {
                  "downstream": ["b-m-002", "b-old-001", "b-s-001"]},
     "scopes": ["global", "proj-a"],
     "skills": ["b-s-001"],
-    "views": ["global", "proj-a", "proj-b"],
+    "views": ["global", "proj-a", "proj-b", "proj-c"],
     "activation": [{"session": "sess-a", "form": "catalog",
                     "ids": ["b-m-001", "b-s-001"]}],
     "sessions": ["sess-a", "sess-c"],
@@ -184,7 +194,7 @@ GOLDEN_REPORT_LINES = (
     "# 变更影响分析（blast radius）",
     "",
     "- 编辑条目：b-m-001",
-    "- 影响规模：记忆 4（下游 3）→ 技能 1 → 物化视图 3 → 激活 1 → 挂载会话 2",
+    "- 影响规模：记忆 4（下游 3）→ 技能 1 → 物化视图 4 → 激活 1 → 挂载会话 2",
     "",
     "## 记忆（memories）",
     "- 编辑：b-m-001",
@@ -194,7 +204,7 @@ GOLDEN_REPORT_LINES = (
     "- b-s-001",
     "",
     "## 物化视图（views）",
-    "- global、proj-a、proj-b",
+    "- global、proj-a、proj-b、proj-c",
     "",
     "## 激活层（activation）",
     "- session=sess-a form=catalog ids=b-m-001,b-s-001",
@@ -203,7 +213,7 @@ GOLDEN_REPORT_LINES = (
     "- sess-a、sess-c",
     "",
     "## 修复动作（报告且修复）",
-    "- 已重物化视图：global、proj-a、proj-b（.eco/catalog/）",
+    "- 已重物化视图：global、proj-a、proj-b、proj-c（.eco/catalog/）",
 )
 GOLDEN_REPORT = "\n".join(GOLDEN_REPORT_LINES) + "\n"
 
@@ -215,7 +225,8 @@ TASKS = [
     {"id": "pre-rel-fail-open", "what": "pre-rel 边界（评审复现形态）：库在场 rel "
                                         "表缺席 → run 不裸抛，fail-open 出旗"},
     {"id": "e2e-edit-report-remat", "what": "e2e：编辑→报告→自动重物化→catalog 已变"},
-    {"id": "e2e-partial-view", "what": "e2e 局部：非 global 编辑只重物化本圈视图∧index 不缩"},
+    {"id": "e2e-partial-view", "what": "e2e 局部：非 global 编辑只重物化本圈视图"
+                                        "∧声明空圈不动∧index 不缩"},
 ]
 
 
@@ -226,6 +237,7 @@ def corpus_sha256() -> str:
     payload = {"version": DATASET_VERSION, "entries": ENTRIES, "edges": EDGES,
                "supersede_plan": SUPERSEDE_PLAN, "refer_plan": REFER_PLAN,
                "inject_plan": INJECT_PLAN, "edit_plan": EDIT_PLAN,
+               "declared_empty_circle": DECLARED_EMPTY_CIRCLE,
                "golden_closure": GOLDEN_CLOSURE, "golden_unknown": GOLDEN_UNKNOWN,
                "golden_pre_rel": GOLDEN_PRE_REL,
                "golden_report_lines": list(GOLDEN_REPORT_LINES)}
@@ -354,10 +366,15 @@ def _probe_e2e(root: Path, rr) -> dict:
     """e2e（蓝图 ㊱ 证明口径原文）：编辑→报告→自动重物化→catalog 已变断言。
 
     相位一：编辑 b-m-001（global）→ impact.run 一体面 → 报告 golden 逐字节
-    ∧ 三视图全部重物化 ∧ 逐视图断言 b-m-001 的 catalog 行 8443→9443。
-    相位二：编辑 b-x-001（proj-b）→ 只重物化 proj-b ∧ index.json 三圈不缩
-    （rematerialize 的 index 清单守护）。"""
+    ∧ 全部已物化视图（含声明空圈）重物化 ∧ 逐视图断言 b-m-001 的 catalog 行
+    8443→9443。相位二：编辑 b-x-001（proj-b）→ 只重物化 proj-b ∧ 声明空圈
+    文件字节不动 ∧ index.json 四圈不缩（rematerialize 的 index 清单守护）。"""
+    def _declared_bytes() -> bytes:
+        p = rr.catalog_dir / (DECLARED_EMPTY_CIRCLE + ".json")
+        return p.read_bytes() if p.is_file() else b""
+
     checks: dict = {}
+    declared_pre = _declared_bytes()
     pre = _view_snapshot(rr)
     edited = _apply_edit(rr, EDIT_PLAN[0])
     out = impact.run(root, ["b-m-001"])
@@ -378,12 +395,19 @@ def _probe_e2e(root: Path, rr) -> dict:
         changed[sc] = (old is not None and new is not None and old != new
                        and "9443" in new and "8443" not in new)
     checks["catalog_changed"] = (set(changed) == set(GOLDEN_CLOSURE["views"])
-                                 and all(changed.values()))
+                                 and all(changed[sc] for sc in GOLDEN_CLOSURE["views"]
+                                         if sc != DECLARED_EMPTY_CIRCLE))
+    # 声明空圈受 global 编辑影响（取舍 2：global 条目每圈可见）→ 一并重物化是
+    # 正语义；空圈无条目、行差空转——用文件字节差钉（重写即 generated_at 变）。
+    checks["declared_empty_circle_remat"] = declared_pre != _declared_bytes()
     phase1 = {"task": "e2e-edit-report-remat", "checks": checks,
               "catalog_changed_by_view": changed,
               "report": report_path.name, "pass": all(checks.values())}
 
-    # 相位二：非 global 编辑 → 只重物化本圈视图；index.json 不缩（清单守护）
+    # 相位二：非 global 编辑 → 只重物化本圈视图；声明空圈**不在**受影响名单
+    #（proj-c 无条目，b-x-001 又是圈条目非 global）→ 文件字节必须不动；
+    # index.json 不缩（清单守护）。
+    declared_pre2 = _declared_bytes()
     pre2 = _view_snapshot(rr)
     edited2 = _apply_edit(rr, EDIT_PLAN[1])
     out2 = impact.run(root, ["b-x-001"])
@@ -394,6 +418,7 @@ def _probe_e2e(root: Path, rr) -> dict:
         "run_ok": out2.get("ok") is True,
         "remat_only_proj_b": ((out2.get("rematerialized") or {}).get("scopes")
                               == ["proj-b"]),
+        "unaffected_circle_untouched": declared_pre2 == _declared_bytes(),
         "index_scopes_intact": sorted(post2) == sorted(GOLDEN_CLOSURE["views"]),
         "catalog_changed": ("14 天" not in line and "30 天" in line
                             and line != (pre2.get("proj-b") or {}).get("b-x-001")),
@@ -429,6 +454,11 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
 
     rootmod.init_root(root)
     _seed_entries(root)
+    # 声明空圈（生产形态钉子，见 DECLARED_EMPTY_CIRCLE）：full materialize 会把
+    # 声明圈物化进 index（GUI「空圈也显示」语义），rematerialize 不得把声明圈
+    # 放大进受影响名单——e2e-partial-view 面在该形态上钉死（评审：无 circles.json
+    # 的沙盒上该面恒绿=判据真空）。
+    store.save_circles(root, {"circles": [{"id": DECLARED_EMPTY_CIRCLE}]})
     probes: dict = {}
     conn = ledger.open_rw(root / "eco.db")
     try:
