@@ -1218,6 +1218,334 @@ def replay_pending(conn, root, body_max: int = BODY_MAX) -> dict:
     return out
 
 
+# ── 合并包：单事务两段式合并（蓝图 ⑨ · M3-G2-2）──────────────────────
+#
+# 蓝图 ⑨ 机制行原文：「合并包 BEGIN/COMMIT（复用 sync_writes 屏障）；崩溃注
+# 入验证」；证明口径：「合并事务崩溃注入（无半合并态）；跨批幂等」。
+# 本节把"合并包"落成原语：一次合并裁决（如把 2..N 条折叠并入 1 条）要改多个
+# detail 文件 + 落多行账，逐文件顺序写 + 逐行账的旧形态在文件中途崩溃就是
+# **半合并态**（目标条目已并、被并条目还在世——目录/检索当场看到双份真相）。
+# 口径沿本仓 V1 r3「双写真相 + 重放可逆」的家法（同 WritePipeline / replay_
+# pending），两段各是哪段、全回滚是谁的原子性、屏障挂在哪，逐条列明：
+#   段① 账本段（单事务 = 全回滚单元）：合并包意图（merge_stage 暂存行，载荷
+#      含 fm/body 终态全文）+ 全部账行，一次事务落定后 commit。**全回滚的本体
+#      = sqlite 事务原子性**：任何一行失败（CHECK 拒绝/锁 busy/盘满）rollback
+#      后，账本、暂存、文件三面全部保持合并前原状——文件段尚未开始，现场无痕。
+#   段② 文件段：按终态载荷逐文件原子写（write_atomic：tmp + os.replace，读者
+#      只见完整旧文或完整新文，绝不半截文件）→ sync_writes() 屏障（fsync 落尽）
+#      → 排空已落盘文件的暂存行并提交。
+# 屏障点位（paths.sync_writes「新写路径必须对检」的判定准则）：
+#   · 屏障① 段① 账本提交前——清调用方此前攒下的 fsync 债，不给"账说已并而
+#     文件还是旧文（未持久）"留断电窗口；
+#   · 屏障② 段② 排空提交前——文件段落尽 fsync 才许宣告收敛，顺序不能倒
+#     （同 gates 门①「落盘 → 改名」的次序纪律）。
+# 为什么账本先行而不是文件先行：文件先行的崩溃窗口（文件已合并、账本不知情）
+# **没有可信的检测点**——合并后的文件与"本来就长这样"的文件逐字节不可分，重启
+# 无从恢复；账本先行的窗口（账已落、文件未并）有 merge_stage 暂存行这一显式
+# 意图账，replay_merges 重启对账即收敛。这与 mark_consumed「归集先行改名后行」、
+# WritePipeline「账本先行 md 异步」是同一条不变式的三个面。
+# 与写入管线的分工：那条管线管"候选进门"（账本行=候选全文），本节管"门内合并"
+# （暂存行=detail 终态）——ops 是 fm 全量 + body 终态，不是候选行；接线方
+# （门④ merge_candidate 消费、门① 合并段改造）随各自收口项接入，本项只落
+# 原语与证明（同 WritePipeline 先落地后接线的先例）。
+# 接线验收条目（2026-11-16 评审·必改）：replay_merges 当前零生产调用点——
+# merge_pack 被提前消费后，ok=True+staged>0 的包将无人收敛。接线批必须把它
+# 挂进启动/reconcile（与 replay_pending 对账同位）并作显式验收条目；在接线
+# 落地前，merge_pack 不得上生产调用链。
+
+# 暂存表：合并包意图账（崩溃窗口里"账已落、文件未并"的凭据）。列形与
+# candidate_stage 同款纪律——DDL 在本模块幂等自建（ledger._SCHEMA 的收编随
+# schema 收口项一并处理）；(pack_id, seq) 主键，seq 是包内应用序（重放按它
+# 保序）。payload 全文入账（重放不依赖盘上文件的任何内容）。
+_MERGE_STAGE_SCHEMA = """CREATE TABLE IF NOT EXISTS merge_stage(
+    pack_id TEXT NOT NULL, seq INTEGER NOT NULL, name TEXT NOT NULL,
+    payload TEXT NOT NULL, PRIMARY KEY(pack_id, seq))"""
+
+
+def _ensure_merge_stage(conn) -> None:
+    """合并包暂存表幂等自建（merge_pack 开写前调；replay_merges 对缺失表按
+    sqlite_master 判 no-op——旧库无从丢起的窗口，不给只读连接建表的副作用）。"""
+    conn.execute(_MERGE_STAGE_SCHEMA)
+
+
+def _safe_entry_name(name) -> bool:
+    """合并包条目名的安全下限：非空、无路径分隔符/`..`/`:`/控制字符、不点名开头。
+
+    比 root._SAFE_ID 宽（存量中文 slug 合法——root.write_item 对存量重写的
+    放行口径），但目录穿越的四个面（分隔符 / `..` / 不可见字符 / `:`）一律拒：
+    name 会拼进 detail 路径，放宽它等于把"合并任意文件"暴露给包构造方。
+    `:` 单独成面（2026-11-16 评审）：Windows 盘符相对路径 `C:name` 绕过分隔符
+    校验落盘到 C: 逐盘 cwd 下（实测 root 在 D: 盘、name="C:evil" → 文件落在
+    C:\\…\\Temp\\…\\evil.md，ok=True/applied=1）——merge_pack/replay_merges
+    两个拼点共用本校验，拒 `:` 即同点收口。"""
+    n = str(name or "")
+    return (bool(n) and n not in (".", "..") and not n.startswith(".")
+            and not any(ch in n for ch in ("/", "\\", ":", "\x00"))
+            and all(ord(ch) >= 32 and ord(ch) != 127 for ch in n))
+
+
+def _merge_stage_payload(fm: dict, body: str) -> str:
+    """终态载荷序列化（sort_keys 定键序）：同内容跨进程逐字节同串——
+    跨批幂等的比对与重放都以这一串为准。"""
+    return json.dumps({"fm": fm, "body": body},
+                      ensure_ascii=False, sort_keys=True)
+
+
+def _merge_target(op: dict) -> str:
+    """op 的落盘终态文本——**以暂存载荷的规范化形为准**（fm 键序经 JSON
+    sort_keys 规范化后再 dump）。段② 直写、进包幂等比对、replay 重写三方
+    必须同串：否则崩溃恢复的盘面与不崩溃直跑逐字节不同（键序漂移），
+    「无半合并态」的 golden 断言与跨批幂等判据都随键序翻假。"""
+    data = json.loads(_merge_stage_payload(op["fm"], op["body"]))
+    return dump_frontmatter(data["fm"], data["body"])
+
+
+def merge_pack(conn, root, ops: list, pack_id: str | None = None) -> dict:
+    """单事务两段式合并包（蓝图 ⑨「合并包 BEGIN/COMMIT」；全回滚；挂
+    sync_writes 屏障——机制依据见上方「合并包」注释块）。
+
+    参数：
+      conn    可写账本连接（ledger.open_rw）——合并包以账本为意图账，无 conn
+              不构成合并包（没有意图账的"两段式"在崩溃窗口无从收敛）。
+      root    数据根（Path/str；终态写 `<root>/memories/detail/<name>.md`）。
+      ops     合并操作列表，每项：
+                {"name": 条目名, "fm": **全量** frontmatter 终态,
+                 "body": 终态正文, "logs": [(gate, action, target, note), ...]}
+              —— fm 是终态不是增量（调用方自己从现值算并后值，与门① deferred
+              的 fm 链式累加同口径）；logs 是同事务账行（gate/action 过
+              ledger_events 的 CHECK，未知动作在段① 即拒、全回滚）。同一文件
+              的多个 op 后者覆盖前者（包交付终态，不保应用序）。fm/body 进
+              暂存载荷走 JSON 序列化——fm 值须是标量（frontmatter 本就是
+              标量账，dump_frontmatter 也只吃标量）。
+      pack_id 包身份；缺省按 ops 内容指纹——同内容重提自然同包，跨批幂等
+              不依赖调用方记得传 id。显式传 id 时同 id 必须同内容（暂存表
+              "同包先清再插"，最新意图为准）。
+
+    返回 {ok, pack_id, applied, skipped, staged, errors}：
+      ok=False = 段① 失败已**全回滚**（账/暂存/文件三面原状，零副作用）；
+      ok=True  且 staged=0 = 合并包已收敛（文件段全部落盘 + fsync 屏障过）；
+      ok=True  且 staged>0 = 段② 有文件写失败，对应行留暂存待 replay_merges
+              收敛（账为准，不静默丢——与 WritePipeline.flush_md 同口味）；
+      staged=-1 = 收敛计数失败（errors 带 why）——收敛态**未知**，不是干净。
+      skipped = 进包时文件已处于终态的 op 数（跨批幂等的计量：同包重提全量
+              skipped、零账行零文件写）。
+
+    调用契约（同 replay_pending）：进本函数时事务里不得持有需保留的未提交写
+    ——段① 的"全回滚"以 rollback 整个事务实现（不造半回滚的假原子）。
+    已知边界（如实写明）：两个不同包覆盖同一文件的仲裁不在这里——单写者
+    不变式下不该发生（裁决方串行出包）；真发生了，重放按 (pack_id, seq) 序
+    落最后一个写者，终态确定但取舍归调用方（账行可溯源）。"""
+    import sqlite3
+    from . import ledger   # 惰性（仓库惯例同 WritePipeline._connection）
+
+    detail = Path(root) / "memories" / "detail"
+    ops = list(ops or [])
+    out = {"ok": False, "pack_id": "", "applied": 0, "skipped": 0,
+           "staged": 0, "errors": []}
+    if not ops:
+        out["ok"] = True
+        return out
+
+    # 同文件多 op 归一为终态（后者覆盖前者）+ 名字安全校验（fail-fast：
+    # 校验不过直接拒绝整包，不写一个文件、不落一行账）
+    final: dict = {}
+    for op in ops:
+        name = str(op.get("name") or "")
+        if not _safe_entry_name(name):
+            out["errors"].append({"name": name[:40], "why": "unsafe-entry-name"})
+            return out
+        if not isinstance(op.get("fm"), dict):
+            out["errors"].append({"name": name[:40], "why": "fm-not-a-dict"})
+            return out
+        final[name] = op
+    entries = list(final.values())
+
+    # 跨批幂等判据（进段① 之前）：文件已处于终态的 op 连同它的账行一并跳过
+    # ——同一次合并被下一批重新裁决时，不重写文件、不重复记账（occurrences
+    # 不双计；判据是终态全文比对，不是"有没有这个文件"）。
+    # 预检在失败合同内（2026-11-16 评审③）：_merge_target/pid 指纹都走 JSON
+    # 序列化——fm 夹带不可序列化值时 TypeError 从这里抛出会逃出函数（调用方
+    # 拿异常而非 {ok, errors}），与段①「失败口径全回滚」同则归一。
+    remaining: list = []
+    try:
+        for op in entries:
+            p = detail / (op["name"] + ".md")
+            try:
+                cur = paths.read_text(p)
+            except OSError:
+                cur = None   # 读不了 ≠ 已应用：进段② 重写（写不进再如实报错）
+            if cur == _merge_target(op):
+                out["skipped"] += 1
+            else:
+                remaining.append(op)
+    except (TypeError, ValueError) as exc:
+        out["errors"].append({"why": "unserializable-payload",
+                              "detail": str(exc)[:200]})
+        return out
+
+    try:
+        pid = str(pack_id or "") or paths.fingerprint(
+            "merge-pack", json.dumps(
+                [[op["name"], op["fm"], op["body"], op.get("logs") or []]
+                 for op in entries],
+                ensure_ascii=False, sort_keys=True))
+    except (TypeError, ValueError) as exc:
+        out["errors"].append({"why": "unserializable-payload",
+                              "detail": str(exc)[:200]})
+        return out
+    out["pack_id"] = pid
+
+    if not remaining:
+        # 全量 skipped：不落任何账行（跨批幂等）。顺手自愈——本包此前的崩溃
+        # 残留暂存行（同 pack_id）就地排空（文件已终态，重放也只会排空）。
+        try:
+            left = conn.execute("SELECT count(*) FROM merge_stage WHERE pack_id=?",
+                                (pid,)).fetchone()[0]
+            if left:
+                conn.execute("DELETE FROM merge_stage WHERE pack_id=?", (pid,))
+                conn.commit()
+        except sqlite3.Error:
+            pass
+        out["ok"] = True
+        return out
+
+    # ── 段① 账本段（单事务 = 全回滚单元）─────────────────────────────
+    paths.sync_writes()   # 屏障①：账本提交前清调用方攒下的 fsync 债
+    try:
+        _ensure_merge_stage(conn)
+        # 同包旧暂存行先清再插（同事务内，原子）：暂存表永远只持该包**最新**
+        # 一份意图——部分应用后重提的包，残留行不会把旧载荷钉在表里（终态
+        # 载荷以本次提交为准；已 skipped 的文件本就不需要重放）。
+        conn.execute("DELETE FROM merge_stage WHERE pack_id=?", (pid,))
+        for seq, op in enumerate(remaining):
+            conn.execute(
+                "INSERT OR IGNORE INTO merge_stage VALUES (?,?,?,?)",
+                (pid, seq, op["name"],
+                 _merge_stage_payload(op["fm"], op["body"])))
+            for gate, action, target, note in (op.get("logs") or []):
+                ledger.log(conn, "ledger_events", {
+                    "ts": paths.now(), "gate": gate, "action": action,
+                    "target": target, "subject_id": target,
+                    "note": str(note)[:500], "evidence": "", "chain": ""})
+        conn.commit()
+    except (sqlite3.Error, TypeError, ValueError) as exc:
+        # TypeError/ValueError：载荷不可序列化（fm 夹带非标量）——同段① 失败
+        # 口径全回滚（终态载荷落不了账，文件段不许先走）。
+        try:
+            conn.rollback()   # 全回滚：账/暂存随事务退回，文件段未动——原状
+        except sqlite3.Error:
+            pass   # 连接已坏时回滚也救不回——零副作用仍成立（什么都没提交过）
+        out["errors"].append({"why": "ledger-transaction",
+                              "detail": str(exc)[:200]})
+        return out
+
+    # ── 段② 文件段（原子写 → 屏障 → 排空）────────────────────────────
+    written: list = []
+    for op in remaining:
+        p = detail / (op["name"] + ".md")
+        try:
+            paths.write_atomic(p, _merge_target(op))
+        except OSError as exc:
+            out["errors"].append({"name": op["name"], "why": str(exc)[:80]})
+            continue   # 行留暂存待 replay_merges 收敛（账为准，不静默丢）
+        written.append(op["name"])
+        out["applied"] += 1
+    paths.sync_writes()   # 屏障②：文件段落尽 fsync，排空提交之前（次序不能倒）
+    # 排空/计数宽捕 Exception（2026-11-16 评审二轮③）：{ok, errors} 是本函数
+    # 的失败合同——真实 sqlite 连接运行期抛 sqlite3.Error 家族，测试/评测的
+    # 连接替身（proxy conn）可能抛任意异常；从替身穿出 = 调用方拿不到回执、
+    # 无 rollback、文件已落盘。宽捕只兜合同的底，不吞具体错误（detail 如实）。
+    try:
+        if written:
+            conn.executemany("DELETE FROM merge_stage WHERE pack_id=? AND name=?",
+                             [(pid, n) for n in written])
+        conn.commit()   # 排空的 DELETE 与调用方后续写同批提交（mark_consumed 同序）
+    except Exception as exc:
+        try:
+            conn.rollback()   # 排空失败：文件已落盘、暂存行原样——重放幂等排空
+        except Exception:
+            pass   # 回滚也救不回时零副作用仍成立（文件面原子写，暂存行原状）
+        # 收敛不静默（2026-11-16 评审④）：排空失败只回滚不报，staged=0 会与
+        # 「已收敛」同形而 merge_stage 实际仍留待排空行——至少落一条 why。
+        out["errors"].append({"why": "drain-failed", "detail": str(exc)[:200]})
+    try:
+        out["staged"] = int(conn.execute(
+            "SELECT count(*) FROM merge_stage WHERE pack_id=?",
+            (pid,)).fetchone()[0])
+    except Exception as exc:
+        # 计数失败 ≠ 已收敛：0 会与「无残留」同形——置 -1 哨兵 + 落 why，
+        # 调用方按 staged<0 知道收敛态**未知**（不是干净）。
+        out["staged"] = -1
+        out["errors"].append({"why": "staged-count-failed",
+                              "detail": str(exc)[:200]})
+    out["ok"] = True
+    return out
+
+
+def replay_merges(conn, root) -> dict:
+    """合并包崩溃恢复（重启对账）：merge_stage 暂存行 → detail 终态重放，
+    把「账已落、文件未并/半并」的窗口收敛到完整合并态——无半合并态的出口。
+
+    幂等（跨批）：文件已处于终态的 op 只排空不重写（终态全文比对，同
+    merge_pack 进包判据）；重入第二遍 replayed=0。旧库没有暂存表 → no-op
+    （无从丢起的窗口，不给只读连接建表的副作用——同 replay_pending）。载荷
+    损坏/名字不安全的行**不写盘也不排空**（宁留原状逐轮如实报错，绝不把
+    不可信载荷写上盘、更不让 `..` 越出 detail）。
+    返回 {staged, replayed, drained, errors}。"""
+    import sqlite3
+    out = {"staged": 0, "replayed": 0, "drained": 0, "errors": []}
+    try:
+        row = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                           "AND name='merge_stage'").fetchone()
+        rows = [] if row is None else conn.execute(
+            "SELECT pack_id, seq, name, payload FROM merge_stage "
+            "ORDER BY pack_id, seq").fetchall()
+    except sqlite3.Error:
+        return out
+    out["staged"] = len(rows)
+    if not rows:
+        return out
+    detail = Path(root) / "memories" / "detail"
+    for pid, seq, name, payload in rows:
+        if not _safe_entry_name(name):
+            out["errors"].append({"pack_id": pid, "name": str(name)[:40],
+                                  "why": "unsafe-entry-name"})
+            continue
+        try:
+            data = json.loads(payload)
+            target = dump_frontmatter(data["fm"], data["body"])
+        except (ValueError, TypeError, KeyError, AttributeError):
+            # AttributeError：fm 非 dict 形（如 "str"——dump_frontmatter 取
+            # .items() 即炸，2026-11-16 评审二轮②实测整轮 replay 崩掉）。账本
+            # 被篡改才进得来的形态，但一行坏载荷不许拖垮其余暂存行的收敛。
+            out["errors"].append({"pack_id": pid, "name": str(name)[:40],
+                                  "why": "payload-corrupt"})
+            continue   # 行留暂存：下轮对账继续报错，不静默翻篇（H2 同口味）
+        p = detail / (name + ".md")
+        try:
+            cur = paths.read_text(p)
+        except OSError:
+            cur = None
+        if cur != target:
+            try:
+                paths.write_atomic(p, target)
+            except OSError as exc:
+                out["errors"].append({"pack_id": pid, "name": name,
+                                      "why": str(exc)[:80]})
+                continue   # 行留暂存，下轮对账重试（账为准，不静默丢）
+            out["replayed"] += 1
+        try:
+            conn.execute("DELETE FROM merge_stage WHERE pack_id=? AND seq=?",
+                         (pid, seq))
+            out["drained"] += 1
+        except sqlite3.Error as exc:
+            out["errors"].append({"pack_id": pid, "name": name,
+                                  "why": str(exc)[:80]})
+    paths.sync_writes()   # 屏障：重放文件段落尽 fsync 再提交排空（屏障②同则）
+    conn.commit()
+    return out
+
+
 # ── 圈配置（circle.json）──────────────────────────────────────────────
 
 CIRCLE_DEFAULT_BUDGET = 600

@@ -7,7 +7,10 @@
   3. 断言：无丢写、无重复条目、候选文件逐行可解析、并发整合全部成功；
   4. 再跑一次整合 → 新增 0（幂等）；
   5. 备份文件名不冲突（同一秒连写多次不会同名覆盖）；
-  6. 写探针不互相踩（pid 唯一）。
+  6. 写探针不互相踩（pid 唯一）；
+  7. 合并包（蓝图 ⑨ · M3-G2-2）：单事务两段式合并挂 sync_writes 屏障——
+     崩溃注入（真进程 os._exit）无半合并态 + 跨批幂等（pytest 入口
+     test_merge_pack_*，-k merge 可单独跑）。
 
 **为什么必须是真进程**：线程共享 GIL 与文件描述符，测不出
 "探针名固定 → 后到的进程被判成只读" 与 "临时名固定 → 写出半个文件" 这两类真实缺陷。
@@ -188,6 +191,407 @@ def main() -> int:
         return 0
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ── 合并包（蓝图 ⑨ · M3-G2-2）：单事务两段式合并，全回滚 ────────────────
+#
+# 验收口径（ask 原文）：崩溃注入无半合并态 + 跨批幂等——挂上限表 ⑨ 单事务轴
+# 与 ⑰。原语 = store.merge_pack（段① 账本段单事务全回滚 / 段② 文件段原子写 +
+# sync_writes 屏障 + 排空）与 store.replay_merges（重启对账收敛），机制依据见
+# store.py「合并包」注释块。崩溃注入与上方 CRASH_WORKER 同一纪律（os._exit(67)
+# 跳过 atexit 的 sync_writes 屏障——注入的是"崩溃"，不是"正常收尾"）。
+
+# 崩溃注入 worker（**必须模块级**：Windows spawn / -c 起进程，局部闭包不可达）。
+# argv: src, root, mode, ops_json —— mode:
+#   committed  死在段① 提交后、文件段第一笔写之前（账已落、文件未并的窗口正中）；
+#   mid        死在段② 文件中途：第 1 笔写完、其余未写（盘上中途态 + 意图账在场）。
+MERGE_CRASH_WORKER = r"""
+import os, sys, json
+sys.path.insert(0, sys.argv[1])
+from memory_ecology import store
+from memory_ecology.root import Root
+root, mode, ops = sys.argv[2], sys.argv[3], json.loads(sys.argv[4])
+conn = Root(root).connect()
+if mode == "committed":
+    def boom(path, data):
+        os._exit(67)
+    store.paths.write_atomic = boom
+else:
+    n = 0
+    orig = store.paths.write_atomic
+
+    def boom(path, data):
+        global n
+        n += 1
+        if n > 1:
+            os._exit(67)   # 第 1 笔已写、其余未写——段② 中途崩溃
+        orig(path, data)
+
+    store.paths.write_atomic = boom
+store.merge_pack(conn, root, ops)
+os._exit(0)   # 不可达：boom 在段② 内必然先触发
+"""
+
+
+def _merge_env() -> dict:
+    e = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+         "PYTHONPATH": str(SRC)}
+    e.pop("MEMORY_ECOLOGY_ROOT", None)
+    return e
+
+
+def _merge_fixtures(tmp: Path) -> tuple[str, list, list[str]]:
+    """一个已 init 的根 + 3 条全局 detail 条目（m-alpha / m-beta / m-gamma）
+    → (root, 折叠包 ops, 初始文件文本)。包语义：beta/gamma 折叠并入 alpha
+    （alpha 印证 +2、beta/gamma fate=merged status=archived），账行 gate1
+    MERGE ×1 + SUPERSEDE ×2——与门① 同源合并分支 / 门④ merge_candidate 的
+    裁决形态同构。"""
+    from memory_ecology import paths, store
+    from memory_ecology.root import Root
+    root = str(tmp / "mroot")
+    r = Root(root).open(create=True)
+    assert not r.readonly, r.reason
+    names = ("m-alpha", "m-beta", "m-gamma")
+    for i, nm in enumerate(names):
+        fm = {"id": "mem-20261116-%02d" % i, "type": "semantic",
+              "status": "active", "fate": "retained", "scope": "global",
+              "created": paths.now(), "first_seen": paths.today(),
+              "last_seen": paths.today(), "last_verified": paths.today(),
+              "occurrences": "1", "session_count": "1", "fp": "", "source": ""}
+        r.write_item(nm, fm, "折叠并入验证条目 %s：内容唯一 %s" % (nm, "z" * 20))
+    items = {it["name"]: it for it in r.items()}
+    tgt = items["m-alpha"]
+    fm = dict(tgt["fm"])
+    fm["occurrences"] = str(int(fm.get("occurrences") or "1") + 2)
+    fm["last_seen"] = fm["last_verified"] = paths.today()
+    ops = [{"name": "m-alpha", "fm": fm, "body": tgt["body"],
+            "logs": [("gate1", "MERGE", "m-alpha", "折叠 m-beta/m-gamma")]}]
+    for nm in ("m-beta", "m-gamma"):
+        it = items[nm]
+        fm2 = dict(it["fm"])
+        fm2.update({"fate": "merged", "status": "archived",
+                    "superseded_by": "m-alpha",
+                    "superseded_reason": "折叠 m-beta/m-gamma",
+                    "superseded_at": paths.today(), "invalid_from": ""})
+        ops.append({"name": nm, "fm": fm2, "body": it["body"],
+                    "logs": [("gate1", "SUPERSEDE", nm, "by=m-alpha 折叠")]})
+    initial = [_detail_text(root, nm) for nm in names]
+    return root, ops, initial
+
+
+def _detail_text(root: str, name: str) -> str:
+    p = Path(root) / "memories" / "detail" / (name + ".md")
+    return p.read_text(encoding="utf-8") if p.exists() else ""
+
+
+def _merge_log_count(root: str, action: str) -> int:
+    from memory_ecology.root import Root
+    conn = Root(root).connect_ro()
+    try:
+        return int(conn.execute(
+            "SELECT count(*) FROM ledger_events WHERE action=?",
+            (action,)).fetchone()[0])
+    finally:
+        conn.close()
+
+
+def _stage_count(root: str) -> int:
+    from memory_ecology.root import Root
+    conn = Root(root).connect_ro()
+    try:
+        return int(conn.execute(
+            "SELECT count(*) FROM merge_stage").fetchone()[0])
+    finally:
+        conn.close()
+
+
+def test_merge_pack_crash_injection_no_half_merge(tmp_path) -> None:
+    """崩溃注入 → 重启对账 → 无半合并态（⑨ 证明口径，真进程 os._exit 注入）。
+
+    committed：死在段① 提交后、文件段第一笔写之前——盘上文件必须原状
+    （账先行 ≠ 半合并：意图账在场、文件零改动，重放收敛）；mid：死在段②
+    文件中途——盘上短暂中途态由意图账兜底，重放后终态 = 完整合并态 golden。
+    两种模式的收敛态都必须与"不崩溃直跑"逐字节一致，且账行恰一份。"""
+    import subprocess
+    from memory_ecology import paths, store
+    from memory_ecology.root import Root
+
+    for mode in ("committed", "mid"):
+        tmp = tmp_path / mode
+        tmp.mkdir()
+        root, ops, initial = _merge_fixtures(tmp)
+        # golden 必须与 store 同一规范化口径（fm 键序经暂存载荷 sort_keys）——
+        # 段② 直写与重放重写同串，「无半合并态 = 不崩溃直跑」的逐字节断言才真。
+        golden = {op["name"]: store._merge_target(op) for op in ops}
+        r = subprocess.run(
+            [PY, "-c", MERGE_CRASH_WORKER, str(SRC), root, mode, json.dumps(ops)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=180, env=_merge_env())
+        assert r.returncode == 67, (
+            "worker 应死在窗口里（os._exit 67），实得 %s / %s"
+            % (r.returncode, (r.stderr or "")[-300:]))
+
+        # 崩溃现场：意图账（merge_stage）必须完整在场——收敛的凭据
+        assert _stage_count(root) == 3, "段① 已提交，暂存行应 3 行"
+        if mode == "committed":
+            for nm, before in zip(("m-alpha", "m-beta", "m-gamma"), initial):
+                assert _detail_text(root, nm) == before, (
+                    "账先行的窗口里文件不得有改动（%s）" % nm)
+        else:
+            assert _detail_text(root, "m-alpha") == golden["m-alpha"], (
+                "中途崩溃：已写的那笔应完整（原子写不产生半截文件）")
+            assert _detail_text(root, "m-beta") == initial[1]
+
+        # 重启对账：收敛到完整合并态（无半合并态的出口）
+        conn = Root(root).connect()
+        try:
+            rep = store.replay_merges(conn, root)
+            assert rep["errors"] == [], rep
+            assert rep["staged"] == 3, rep
+            assert rep["drained"] == 3, rep
+            assert rep["replayed"] == (3 if mode == "committed" else 2), (
+                "只重写未落盘的 op（已终态的只排空）：%s" % rep)
+            for nm in ("m-alpha", "m-beta", "m-gamma"):
+                assert _detail_text(root, nm) == golden[nm], (
+                    "重放后必须等于不崩溃直跑的终态（%s）" % nm)
+            # 重入幂等：第二遍重放零重写、暂存空
+            rep2 = store.replay_merges(conn, root)
+            assert (rep2["staged"], rep2["replayed"], rep2["drained"]) == \
+                (0, 0, 0), rep2
+        finally:
+            conn.close()
+        assert _merge_log_count(root, "MERGE") == 1, "账行恰一份（不重复记账）"
+        assert _merge_log_count(root, "SUPERSEDE") == 2
+
+        # 跨批幂等：同一裁决（同载荷）下一批重提 → 全量 skipped、零写零账
+        conn = Root(root).connect()
+        try:
+            again = store.merge_pack(conn, root, ops)
+            assert (again["ok"], again["applied"], again["skipped"],
+                    again["staged"]) == (True, 0, 3, 0), again
+            assert again["errors"] == [], again
+        finally:
+            conn.close()
+        for nm in ("m-alpha", "m-beta", "m-gamma"):
+            assert _detail_text(root, nm) == golden[nm]
+        assert _merge_log_count(root, "MERGE") == 1, "跨批重提不得重复记账"
+
+
+def test_merge_pack_ledger_failure_full_rollback(tmp_path) -> None:
+    """段① 中途失败 → 全回滚：文件、账本、暂存三面保持合并前原状（现场无痕）。
+
+    故障替身 = BEFORE INSERT 触发器 RAISE(ABORT)（第 2 行账起爆——第 1 行
+    MERGE 已进未提交事务），与 test_write_pipeline 的 backfill_boom 同款：
+    INSERT 只防约束冲突不防中途错，全回滚必须显式 rollback。"""
+    import sqlite3
+    from memory_ecology import paths, store
+    from memory_ecology.root import Root
+
+    root, ops, initial = _merge_fixtures(tmp_path)
+    conn = Root(root).connect()
+    try:
+        conn.execute(
+            "CREATE TRIGGER merge_boom BEFORE INSERT ON ledger_events "
+            "WHEN NEW.action='SUPERSEDE' "
+            "BEGIN SELECT RAISE(ABORT,'merge boom'); END;")
+        before_rows = conn.execute(
+            "SELECT count(*) FROM ledger_events").fetchone()[0]
+        r = store.merge_pack(conn, root, ops)
+        assert r["ok"] is False, r
+        assert r["applied"] == 0 and r["staged"] == 0, r
+        assert r["errors"] and r["errors"][0]["why"] == "ledger-transaction", r
+        assert conn.execute(
+            "SELECT count(*) FROM ledger_events").fetchone()[0] == before_rows, \
+            "回滚后账本零残留（全回滚）"
+        assert conn.execute("SELECT count(*) FROM merge_stage").fetchone()[0] == 0, \
+            "回滚后暂存零残留（全回滚）"
+        assert paths._PENDING_FSYNC == set(), \
+            "屏障① 后 fsync 债必须清零（合并包不欠账）"
+    finally:
+        conn.close()
+    for nm, before in zip(("m-alpha", "m-beta", "m-gamma"), initial):
+        assert _detail_text(root, nm) == before, \
+            "段① 失败文件必须原状（文件段不许先走）（%s）" % nm
+    # 解除引爆器 → 同包重提成功收敛（故障是瞬态，不吞包）
+    conn = Root(root).connect()
+    try:
+        conn.execute("DROP TRIGGER merge_boom")
+        r2 = store.merge_pack(conn, root, ops)
+        assert r2["ok"] and r2["applied"] == 3 and r2["staged"] == 0, r2
+        for op in ops:
+            assert _detail_text(root, op["name"]) == store._merge_target(op)
+    finally:
+        conn.close()
+
+
+def test_merge_pack_cross_batch_idempotent(tmp_path) -> None:
+    """跨批幂等（进程内）：同载荷重提全量 skipped 零账行；文件逐字节不动；
+    sync_writes 屏障过后 fsync 债清零（屏障挂点钉死）。"""
+    from memory_ecology import paths, store
+    from memory_ecology.root import Root
+
+    root, ops, _ = _merge_fixtures(tmp_path)
+    golden = {op["name"]: store._merge_target(op) for op in ops}
+    conn = Root(root).connect()
+    try:
+        r1 = store.merge_pack(conn, root, ops)
+        assert (r1["ok"], r1["applied"], r1["skipped"], r1["staged"]) == \
+            (True, 3, 0, 0), r1
+        assert paths._PENDING_FSYNC == set(), \
+            "段② 屏障必须把文件段 fsync 落尽（屏障② 挂点）"
+        r2 = store.merge_pack(conn, root, ops)
+        assert (r2["ok"], r2["applied"], r2["skipped"], r2["staged"]) == \
+            (True, 0, 3, 0), r2
+        rep = store.replay_merges(conn, root)
+        assert (rep["staged"], rep["replayed"], rep["drained"]) == (0, 0, 0), rep
+    finally:
+        conn.close()
+    for nm in golden:
+        assert _detail_text(root, nm) == golden[nm]
+    assert _merge_log_count(root, "MERGE") == 1
+    assert _merge_log_count(root, "SUPERSEDE") == 2
+
+
+def test_merge_pack_rejects_unsafe_name_and_replay(tmp_path) -> None:
+    """名字安全下限：`../evil` / `a/b` / `C:evil`（盘符冒号，Windows 逐盘 cwd
+    越出记忆根——2026-11-16 评审）整包拒绝（零文件零账）；重放侧对被篡改的
+    暂存行同口径不写盘（`..` 越不出 detail，载荷损坏行留表逐轮报错）。"""
+    from memory_ecology import store
+    from memory_ecology.root import Root
+
+    root, ops, initial = _merge_fixtures(tmp_path)
+    conn = Root(root).connect()
+    try:
+        for bad in ("../evil", "a/b", "", ".hidden", "C:evil"):
+            r = store.merge_pack(conn, root, [dict(ops[0], name=bad)])
+            assert r["ok"] is False and r["errors"][0]["why"] == \
+                "unsafe-entry-name", (bad, r)
+        # 重放侧：手工注入越界名（含盘符冒号）+ 载荷损坏（坏 JSON / fm 非
+        # dict 形）的暂存行（模拟账本被篡改）——坏行不写盘不排空、不拖垮
+        # 整轮 replay（AttributeError 曾穿出，2026-11-16 评审二轮）。
+        store._ensure_merge_stage(conn)
+        conn.execute("INSERT INTO merge_stage VALUES ('p1',0,'../evil','{}')")
+        conn.execute("INSERT INTO merge_stage VALUES ('p1',1,'C:evil','{}')")
+        conn.execute("INSERT INTO merge_stage VALUES ('p1',2,'x','not-json')")
+        conn.execute("INSERT INTO merge_stage VALUES ('p1',3,'x2',?)",
+                     (json.dumps({"fm": "not-a-dict", "body": "b"}),))
+        conn.commit()
+        rep = store.replay_merges(conn, root)
+        assert rep["staged"] == 4 and rep["replayed"] == 0 and \
+            rep["drained"] == 0, rep
+        whys = sorted(e["why"] for e in rep["errors"])
+        assert whys == ["payload-corrupt", "payload-corrupt",
+                        "unsafe-entry-name", "unsafe-entry-name"], rep
+    finally:
+        conn.close()
+    for nm, before in zip(("m-alpha", "m-beta", "m-gamma"), initial):
+        assert _detail_text(root, nm) == before, "拒绝包不得碰文件（%s）" % nm
+    assert _merge_log_count(root, "MERGE") == 0
+    escaped = [p for p in Path(root).parent.rglob("*.md")
+               if "detail" not in p.parts or ".." in p.name]
+    assert not escaped, "越出了 detail：%s" % escaped
+
+
+def test_merge_pack_unserializable_payload_contract(tmp_path) -> None:
+    """进包预检在失败合同内（2026-11-16 评审）：fm 夹带不可序列化值 →
+    {ok=False, errors[why=unserializable-payload]}，不是异常穿出（曾从进包
+    预检的 json.dumps 抛 TypeError 逃出函数），且零账行零文件零暂存。"""
+    from memory_ecology import store
+    from memory_ecology.root import Root
+
+    root, ops, initial = _merge_fixtures(tmp_path)
+    conn = Root(root).connect()
+    try:
+        r = store.merge_pack(conn, root,
+                             [dict(ops[0], fm={"id": "x", "boom": object()})])
+        assert r["ok"] is False and r["errors"][0]["why"] == \
+            "unserializable-payload", r
+        assert r["applied"] == 0 and r["skipped"] == 0 and r["staged"] == 0, r
+    finally:
+        conn.close()
+    for nm, before in zip(("m-alpha", "m-beta", "m-gamma"), initial):
+        assert _detail_text(root, nm) == before, "合同失败不得碰文件（%s）" % nm
+    assert _merge_log_count(root, "MERGE") == 0
+
+
+def test_merge_pack_drain_failure_errors_and_sentinel(tmp_path) -> None:
+    """排空/计数的失败合同（2026-11-16 评审一④/二③）：连接替身（proxy conn，
+    executemany 与 count 查询抛普通 Exception）下异常不穿出——归一
+    {ok=True, errors=[drain-failed, staged-count-failed], staged=-1 哨兵}。
+    staged=0 与「已收敛」同形是收敛误判窗口：-1 = 收敛态**未知**；文件已
+    落盘（applied=1）、暂存行原样（真表里 1 行）待 replay_merges 收敛。"""
+    from memory_ecology import store
+    from memory_ecology.root import Root
+
+    class DrainBoomConn:
+        """真实连接的包装替身：只炸排空与计数，其余透传（段① 正常提交）。"""
+
+        def __init__(self, real):
+            self.real = real
+
+        def execute(self, sql, *a):
+            if sql.startswith("SELECT count(*)"):
+                raise RuntimeError("count boom")
+            return self.real.execute(sql, *a)
+
+        def cursor(self, *a):
+            return self.real.cursor(*a)   # 段① ledger.log 走连接级 cursor
+
+        def executemany(self, sql, seq):
+            raise RuntimeError("drain boom")
+
+        def commit(self, *a):
+            return self.real.commit(*a)
+
+        def rollback(self, *a):
+            return self.real.rollback(*a)
+
+    root, ops, _ = _merge_fixtures(tmp_path)
+    real = Root(root).connect()
+    proxy = DrainBoomConn(real)
+    try:
+        r = store.merge_pack(proxy, root, ops)
+        assert r["ok"] is True and r["applied"] == 3, r
+        assert r["staged"] == -1, "计数失败必须置 -1 哨兵（0 = 假收敛）：%s" % r
+        whys = sorted(e["why"] for e in r["errors"])
+        assert whys == ["drain-failed", "staged-count-failed"], r
+        assert _stage_count(root) == 3, "排空失败：暂存行原样留表（账为准）"
+    finally:
+        proxy.real.close()
+    # 换真连接重放：暂存行幂等收敛（文件已在段② 落盘 → 只排空不重写；
+    # drain-failed 不是死局）
+    conn = Root(root).connect()
+    try:
+        rep = store.replay_merges(conn, root)
+        assert (rep["staged"], rep["replayed"], rep["drained"], rep["errors"]) \
+            == (3, 0, 3, []), rep
+        assert _stage_count(root) == 0
+    finally:
+        conn.close()
+
+
+def test_replay_merges_noop_without_stage_table(tmp_path) -> None:
+    """旧库没有 merge_stage → 零成本 no-op，且**不建表**（不给只读连接/旧库
+    建表的副作用，同 replay_pending 对 candidate_stage 的口径）。"""
+    from memory_ecology import store
+    from memory_ecology.root import Root
+
+    root, _ops, _ = _merge_fixtures(tmp_path)
+    conn = Root(root).connect()
+    try:
+        absent = conn.execute(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' "
+            "AND name='merge_stage'").fetchone()[0]
+        assert absent == 0, "前提：只跑过门① 的库没有 merge_stage"
+        rep = store.replay_merges(conn, root)
+        assert (rep["staged"], rep["replayed"], rep["drained"],
+                rep["errors"]) == (0, 0, 0, []), rep
+        still_absent = conn.execute(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' "
+            "AND name='merge_stage'").fetchone()[0]
+        assert still_absent == 0, "no-op 不得建表（DDL 副作用）"
+    finally:
+        conn.close()
 
 
 def test_concurrency_suite() -> None:
