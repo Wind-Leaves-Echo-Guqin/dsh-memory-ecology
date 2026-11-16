@@ -238,6 +238,15 @@ _EXTERNAL_SUITE_MODULES = {
     "longmemeval-v2": "longmemeval_v2",
     "halumem": "halumem",
     "ablation": "ablation",
+    "multihop": "multihop",   # ③ 双对照 eval（registry ③ 命令=--suite multihop；
+                              # M2-G2-2 授权登记——模块同名，无别名映射）
+    "sea-ablation": "sea_ablation",   # 海消融对照（开 vs 关；M2-G3-2 授权登记——
+                                      # 套件名连字符→模块名下划线，无别名回退）
+    "blast-radius": "blast",  # ㊱ 变更影响分析（registry ㊱ 命令=--suite
+                              # blast-radius；M2-G3-1 授权登记——模块同名）
+    "blast": "blast",         # ㊱ 别名（工作项 M2-G3-1 最小验证入口 --suite
+                              # blast；registry ㊱ 正名 blast-radius，2026-11-16
+                              # 命名不一致由本注记显式声明——已披露别名）
 }
 
 
@@ -428,8 +437,13 @@ def main() -> int:
                     help="调试：保留沙盒目录并打印路径（同 bench.py --keep）")
     ap.add_argument("--json", action="store_true", help="receipts 同时打到 stdout")
     ap.add_argument("--limit", type=int, default=None,
-                    help="外部套件开发自验题数（仅外部套件分发生效；缺省=None"
-                         "=全集。内置套件/all 不消费该旗标）")
+                    help="外部套件开发自验规模（仅外部套件分发生效；缺省=None"
+                         "=全集。内置套件/all 不消费该旗标）。语义按套件："
+                         "longmemeval-s/v2/halumem=题数/用户数切片；ablation="
+                         "逐档检索窗口（落进配方 limit，恒跑全任务表）；"
+             "multihop/blast=任务表切片（判据在切片上评估，正式口径恒跑"
+             "全任务表）——各档语义都随回执入账（caliber_notes + "
+             "limit 字段）")
     a = ap.parse_args()
 
     # 外部套件分发（M1-G4-2 授权改动）：先探测——探测不成立（混内置套件/all/

@@ -330,6 +330,10 @@ def supersede(root, old_id: str, new_id: str, reason: str = "",
     记账当天（发现即失效），SUPERSEDE 账行会记 `invalid_from=… defaulted`，让
     "这条的失效时间是推断的"这件事可溯源，而不是两种语义混在一个字段里。
 
+    入参同是自由文本注入面（`reason`/`invalid_from` 都逐行落 frontmatter +
+    账行 note）：两者都过 `store.one_line`；`invalid_from` 另做 YYYY-MM-DD
+    日期形校验（rel 触发器按定长 10 取日期），垃圾入参报 `bad-invalid-from`。
+
     回滚：`restore_superseded()` 把 fate 改回 retained / status 改回 active。
     """
     if str(old_id) == str(new_id):
@@ -342,7 +346,38 @@ def supersede(root, old_id: str, new_id: str, reason: str = "",
     if new is None:
         return {"ok": False, "error": "not-found", "id": new_id}
     at = paths.today()
-    inv = (invalid_from or "").strip() or at
+    # invalid_from 同面收口（2026-11-16 评审第 2 条）：inv 逐行写 frontmatter
+    # （下文 fm.update）+ 拼账行 note，与 reason 同是注入面——reason 过了
+    # one_line 而 inv 没过，"2026-01-01\nscope: global" 即双 scope 行、后键
+    # 覆盖前键 → 条目被越权放宽（评审实测跨圈越权）。故 inv 先过 one_line
+    # 剥 \r\n/控制字符，再做日期形校验：rel 触发器按 substr(note, +13, 10)
+    # 定长取日期（rel.py），非 YYYY-MM-DD 会取错段——垃圾入参显式报错，不
+    # 静默回退成记账当天。
+    inv = store.one_line(invalid_from)
+    if not inv:
+        inv = at
+    else:
+        from datetime import datetime
+        try:
+            datetime.strptime(inv, "%Y-%m-%d")
+            if len(inv) != 10:
+                raise ValueError(inv)
+        except ValueError:
+            return {"ok": False, "error": "bad-invalid-from", "invalid_from": inv,
+                    "detail": "invalid_from 必须是 YYYY-MM-DD（rel 触发器按定长 10 "
+                              "取日期）；留空 = 记账当天（发现即失效）"}
+    # reason 边界收口（2026-11-16 评审）：\r\n/控制字符剥净（store.one_line，
+    # frontmatter 键注入防线——superseded_reason 同样逐行落盘）；'invalid_from='
+    # 标记串剥掉——reason 拼进账行 note 后，rel 触发器与 _parse_supersede 都取
+    # 首次出现，reason 里带标记串会取错 valid_at（已知边界的输入面收口）。
+    # 零正则口径（tests/test_r4_runner.py TZeroRegex）：str.find 循环剥标记段。
+    reason = store.one_line(reason)
+    while True:
+        i = reason.find("invalid_from=")
+        if i < 0:
+            break
+        j = reason.find(" ", i)
+        reason = store.one_line(reason[:i] + (" " + reason[j:] if j >= 0 else ""))
     fm = dict(old["fm"])
     fm.update({"fate": "superseded", "status": "archived",
                "superseded_by": str(new["fm"].get("id") or new["name"]),

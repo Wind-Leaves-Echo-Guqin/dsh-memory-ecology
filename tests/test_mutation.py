@@ -46,6 +46,8 @@ PY = sys.executable
 IS_WIN = os.name == "nt"
 CREATE_NO_WINDOW = 0x08000000 if IS_WIN else 0
 SKIP_DIRS = ("__pycache__", ".git", ".pytest_cache", "_bak-archive", "node_modules")
+# Windows 保留设备名：PowerShell 的 `> nul` 误写会生成同名文件，copytree 一碰就 WinError 87
+RESERVED_NAMES = ("nul", "con", "prn", "aux", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10)))
 
 # ── 被测目标 ─────────────────────────────────────────────────────────
 
@@ -471,7 +473,7 @@ MUTANTS: list[dict] = [
 def _ignore(_dir: str, names: list[str]) -> set[str]:
     drop = set()
     for n in names:
-        if n in SKIP_DIRS or n.endswith(".pyc") or n.endswith(".pyo"):
+        if n in SKIP_DIRS or n.lower() in RESERVED_NAMES or n.endswith(".pyc") or n.endswith(".pyo"):
             drop.add(n)
         if n.startswith("MEMORY.md.bak-") or n.startswith("USER.md.bak-"):
             drop.add(n)

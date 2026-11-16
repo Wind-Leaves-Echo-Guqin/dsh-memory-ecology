@@ -206,6 +206,25 @@ class TestAutoEdges(Base):
         self.assertNotIn("invalid_from=1999", ev, "标记串没从 reason 里剥掉")
         self.assertEqual(fm["invalid_from"], "2026-11-01")
 
+    def test_supersede_invalid_from_injection_rejected(self):
+        """invalid_from 带 \n → 显式拒绝、零写入（2026-11-16 评审：reason 过了
+        one_line 而 inv 没过——"2026-01-01\nscope: global" 落盘双 scope 行、
+        后键覆盖前键，圈内条目被越权放宽成 global）。"""
+        self.root.write_item("a", {"id": "a", "type": "semantic",
+                                   "status": "active", "fate": "retained",
+                                   "scope": "team-a", "created": paths.today()},
+                             "圈内事实 A")
+        self.entry("b", "新事实 B")
+        self.attach()
+        r = gates.supersede(self.root, "a", "b", "正常原因",
+                            invalid_from="2026-01-01\nscope: global")
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["error"], "bad-invalid-from")
+        fm, _ = store.parse_frontmatter(paths.read_text(self.root.detail / "a.md"))
+        self.assertEqual(fm["scope"], "team-a", "scope 被注入键覆盖放宽")
+        self.assertNotIn("invalid_from", fm)
+        self.assertEqual(fm["fate"], "retained", "拒绝路径不得有半截写入")
+
     def test_refer_produces_corroborates_edge(self):
         self.entry("a", "被反复印证的事实")
         self.attach()

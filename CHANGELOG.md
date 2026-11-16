@@ -9,6 +9,32 @@
 
 > 本节登记工作区已落库、随下一版发布的**输出语义变化**——受影响调用方逐条对号。
 
+- **新增 ㊱ 变更影响分析套件 `--suite blast` / `--suite blast-radius`（M2-G3-1）**
+  （src/memory_ecology/impact.py + evals/blast.py 新文件 + tools/eval.py
+  `_EXTERNAL_SUITE_MODULES` 注册两行）：edit 下游闭包五层（记忆→技能→物化
+  视图→激活层→挂载会话）+ markdown 报告 + 受影响视图自动重物化——报告且
+  修复（对 Trail-Code 只报告的超越；impact.run 一体面）。闭包零新存储，全部
+  从既有账面派生（rel 四类记忆边无向 BFS / TYPES 技能词汇 / materialize
+  scope 索引反向查 / inject_event 激活账 / corroborates+激活行的挂载会话）。
+  判据 blast-closure/1：闭包 golden ∧ 报告 golden 逐字节 ∧ 宇宙外 id
+  fail-honest ∧ 重物化 e2e（编辑→报告→重物化→catalog 已变断言）∧ 局部编辑
+  只重物化本圈视图 ∧ index.json 清单守护；不成立回执如实带 passed=false
+  （直跑 exit 1）。**命名不一致登记**：registry ㊱ 正名命令=`--suite
+  blast-radius`，工作项 M2-G3-1 冻结的最小验证命令=`--suite blast`——两名
+  都注册（别名注记随注册行），裁决 2026-11-16。**受影响：tools/eval.py
+  --suite 的合法值集**——新增 blast 与 blast-radius（此前未注册名 exit 2，
+  不受影响）。
+
+- **新增海消融对照套件 `--suite sea-ablation`（M2-G3-2）**（evals/sea_ablation.py
+  新文件 + tools/eval.py `_EXTERNAL_SUITE_MODULES` 注册行）：记忆海 开 vs 关
+  双流对照——同一配方同一引擎、唯一变量=候选宇宙是否含海面（off=detail 宇宙
+  生产现状语义 / on=detail ∪ 海宇宙），海题 Δrecall@5 对照表入 receipts
+  （`ablation_table`，海开启价值的第一份可跑证据）；外加 sea.search 生产通道
+  e2e 探测（唤醒计账）与 setup 前提断言（gate4 入海账/宇宙分离）。判据：
+  海题 Δrecall@5 ≥+50pp ∧ 对照组非劣 ∧ 通道探测/setup 全绿；不成立回执如实
+  带 passed=false（直跑 exit 1）。**受影响：tools/eval.py --suite 的合法值集**
+  ——新增 sea-ablation（此前未注册名 exit 2，不受影响）。
+
 - **检索扩展通道出境自滤机制化 + no-terms 早退出旗（M1-G2-4 接线前收口）**
   （src/memory_ecology/retrieve.py `_channel_scope_guard`/`_call_channel`/
   `search` no-terms 分支）：① 通道 fn 收到的 items 改为在**调用边界**按

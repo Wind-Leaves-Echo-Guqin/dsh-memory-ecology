@@ -7,6 +7,7 @@ build/
 dist/
 .venv/
 venv/
+*.log
 
 # 插件依赖（dsh profile 用 link: 引入，不入库）
 node_modules/
@@ -39,7 +40,10 @@ desktop.ini
 # sample-smoke-synth-tier-all.json 是 M0 合成替身样张（数据集/答题模型均占位、
 # commit_dirty 如实标注、sandbox_root 本机路径入库前剥离为占位串，姿态同
 # registry.json「口径已挂」：挂账不虚报达成）；真数据集样张待二批审计出数后
-# 按同一命名补入。
+# 按同一命名补入。ablation 侧同款剥离纪律（evals/ablation.py _strip_local_path）：
+# 回执的 receipts_path 与 vec_tier.backfill.db 在落盘前剥为占位串——消融回执
+# 曾带出本机临时沙盒绝对路径（%TEMP%\eco-ablation-*/…），sample-* 口径补入时
+# 若带路径入库即双源违规。
 evals/receipts/receipts-*.json
 # 注：writeback_queue.jsonl **不进本 ignore**——它是回写触发器的留痕文件
 #（审计判不可得 → 人按队列改北极星表），追加的条目须随收口 commit 入库，
