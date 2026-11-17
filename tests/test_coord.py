@@ -323,17 +323,21 @@ class TestScenarioCrash(Base):
     def test_crash_then_reclaim_then_takeover(self):
         # agent-a 立租、存检查点，然后「崩溃」：不 release、进程即逝——
         # 账面只剩在期 granted 行（真崩溃连 rollback 都没有，落账即真相）。
-        a = coord.lease_acquire(self.root, "job-1", "agent-a", ttl_s=1)
+        # 时刻全走显式 now 测试缝（coord 模块 docstring 登记的缝，生产不传）：
+        # ttl=1s 是秒精度串，立租落在秒尾时「未到期」判定的墙钟余量最坏
+        # 不足 1ms——2026-11-17 全量门内 early reclaim 误伤活主翻红一次
+        # （隔离复跑恒绿）。判据改由显式时刻驱动，四步验收本身不变。
+        a = coord.lease_acquire(self.root, "job-1", "agent-a", ttl_s=1,
+                                now="2026-01-01T00:00:00")
         self.assertTrue(a["ok"])
         self.assertTrue(coord.checkpoint_save(
             self.root, "job-1", data='{"done": 3, "next": 4}',
             owner="agent-a")["ok"])
         # TTL 未到：回收不误伤（活主保护）。
-        early = coord.reclaim(self.root)
+        early = coord.reclaim(self.root, now="2026-01-01T00:00:00")
         self.assertEqual(early["reclaimed"], [])
         # TTL 到期：显式回收落账，资源让位。
-        time.sleep(1.2)
-        rec = coord.reclaim(self.root)
+        rec = coord.reclaim(self.root, now="2026-01-01T00:00:02")
         self.assertEqual(rec["reclaimed"], ["job-1"])
         ro = self.conn_ro()
         try:

@@ -37,6 +37,7 @@
   27. coord        tests/test_coord.py         协调四原语四场景套：互斥恰一/送达/接管/崩溃回收（M4-G2-1）
   28. tool-surface tests/test_tool_surface.py  工具面 ≤15 口径：三张面表互钉+--help golden（M4-G2-3）
   29. freeze-check evals/freeze.py --check    真实树冻结对账：manifest ↔ 磁盘语料逐字节（M4-G3 评审收口）
+  30. eval-ab-agent tests/test_ab_agent.py    ⑱ A/B 框架面契约：判据边界 + pin 门 fail-closed（M4-G3 评审收口）
 
 用法：
     python run_tests.py                    # 全量
@@ -149,6 +150,12 @@ GROUPS = [
     # 红线——评测核此前零测试面，JUDGE_VERSION 口径漂移只有这套拦（与上方
     # eval-* 条目同款理由：契约测试必须入组，全量门才拦得住）。
     ("eval-harness", [PY, str(REPO / "tests" / "test_eval_harness.py")], REPO, 300),
+    # ⑱ A/B 框架面契约（M4-G3 评审必改补钉）：evaluate_ab 判据边界（Δpp 恰
+    # +15 / token 比恰 0.70 / 1/6 未取整原值边界）与 run() pin 门两个方向
+    # （非 pinned 必红 + trial_run=true，其余判据全绿也不放行）——阈值被人
+    # 改动或取整回潮时只有这套翻红；不注册进来，python run_tests.py 拦不住
+    # 判据漂移（与上方 eval-* 条目同款理由：契约测试必须入组，全量门才拦得住）。
+    ("eval-ab-agent", [PY, str(REPO / "tests" / "test_ab_agent.py")], REPO, 300),
     # 冻结协议契约（M0-G2-3）：manifest 装配/幂等/漂移判据只有这套能拦。
     ("eval-freeze", [PY, str(REPO / "tests" / "test_freeze_manifest.py")], REPO, 300),
     # 真实树冻结对账（M4-G3 评审必改）：test_freeze_manifest 只在临时目录测

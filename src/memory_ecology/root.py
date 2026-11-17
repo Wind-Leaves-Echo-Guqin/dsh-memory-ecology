@@ -12,6 +12,11 @@ import json
 import re
 from pathlib import Path
 
+from . import kinds  # noqa: F401 —— 读侧 kind 注册点（M4-G1-2 评审必改）：
+#   root.item/items 是公开读侧走 store.norm_type 的必经模块，import 本模块即
+#   把 M4 原生 kind 注册进词汇表——只 import root/store 的旁路读进程（等价
+#   eco load/catalog/l1/serve 的 import 面）回读 tool-result 不再塌 semantic。
+#   覆盖边界见 kinds 模块 docstring「注册是 import 副作用」。
 from . import paths, store
 
 SCHEMA_VERSION = 1

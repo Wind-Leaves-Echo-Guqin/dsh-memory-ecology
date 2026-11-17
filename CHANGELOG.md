@@ -11,15 +11,19 @@
 
 - **新增 ⑱ 内部任务集 v1 冻结交付 `evals/corpora/tasks_v1/` + 判定脚本
   `evals/task_continuation.py` + `--suite task-continuation` 自注册
-  （M4-G3-1）**：60 个确定性多步工具任务（6 域 × 10 实例，每任务 5 工具步
+  （M4-G3-1）**：60 个确定性多步工具任务（5 域 × 12 实例，每任务 5 工具步
   cmd/out/mem 三面 + 3 续跑问 current/coverage + 2 干扰 + 8 条共享底档）冻结
   于 `evals/corpora/tasks_v1/`（构造器 build_tasks.py 字面量直书零随机，随
   语料同目录入史；recipe.md recipe-version v1，按 recipe_spec R1-R6）。判定
-  脚本判据 `task-continuation-internal-regression/1`（挂上限表 ⑱ 内部回归层）：
-  N≥50 ∧ 冷/带记忆 A/B ≥+15pp ∧ 注入 token 相对会话一全量重放 −30% ∧ git
-  历史断言「判定先于实现提交」（judge+语料 sha256 入 receipts；判定脚本与
-  语料逐文件磁盘字节 == HEAD 版本字节，drifted 即红——判定基准未入库/
-  漂移态的出数=试跑口径，receipts 带 trial_run=true，不据其宣称达成）。
+  脚本判据 `task-continuation-internal-regression/3`（挂上限表 ⑱ 内部回归层；
+  版本史：/1 原版 → /2 judge_pinned_pass 收紧为只认 pinned，见下 ② → /3
+  2026-11-17 M4-G3-1 重做版 pin 断言升级四查）：N≥50 ∧ 冷/带记忆 A/B
+  ≥+15pp ∧ 注入 token 相对会话一全量重放 −30% ∧ git 历史断言「判定先于
+  实现提交」（/3 四查：判定基准当前字节 git 史有冻结 commit + 冻结 commit
+  是 HEAD 祖先 + 逐文件磁盘字节 == HEAD 版本字节 + 冻结 commit 不携 ⑱
+  实现面（freeze_isolated），recipe.md §5；judge+语料 sha256 入 receipts；
+  uncommitted/drifted/co-committed 态的出数=试跑口径，receipts 带
+  trial_run=true，不据其宣称达成）。
   **受影响：tools/eval.py --suite 的合法值集**——新增 task-continuation
   （M4-G3-1 授权自注册）；**套件名归一（仲裁裁决）**：同名套件曾由并行的
   M4-G3-2（evals.ab_agent，冷/带记忆 A/B runner）自注册持有，按蓝图 ⑱
@@ -27,6 +31,17 @@
   冻结判定基准持有方 evals.task_continuation 持名；ab_agent 的内嵌任务
   构造与自评自分属双源，归一义务（改从 evals/corpora/tasks_v1/ 取任务集、
   判定改调 task_continuation.judge_hit 出口）登记在 M4-G3-2 名下待收口。
+  **该义务已收口（2026-11-17 三轮，M4-G3-2 重做版交付）**：ab_agent 重写为
+  挂冻结基准的 A/B 框架面——任务集走 task_continuation._load_corpus 取数、
+  判定调 judge_hit、token 尺 inject.TOKEN_CHARS、检索窗 tc.RETRIEVE_LIMIT
+  四路单源；判据挂 ab_agent.CRITERIA_TABLE ⑱ 行（ab-agent-criteria/2），
+  回执前缀 receipts-ab-agent-*（同上 ③）；判据边界用例与 pin 门契约入
+  run_tests.py 全量门（新组 eval-ab-agent，tests/test_ab_agent.py）。
+  **判定基准 pin 重收口（2026-11-17 验收）**：重做版组提交 d862fa2 曾把
+  判定脚本身字节与 ab_agent runner 同批入库——冻结 commit 携 ⑱ 实现面，
+  freeze_isolated 红、state=co-committed；按 recipe.md §5 以判定基准单独
+  先行 commit 重冻结（只含判定脚本，判据本体零改动、CRITERIA_VERSION /3
+  不变），实现面收尾 commit 晚于冻结点，pin 四查复跑全绿 state=pinned。
   **评审收口（2026-11-17 二轮，受影响调用方逐条对号）**：
   ① **CRLF 炸弹锚定**：新增仓库根 `.gitattributes`（`evals/** -text`，双向
   零转换字节往返保真）——本仓 core.autocrlf=true 曾把已入库 LF 语料的工作区
@@ -86,7 +101,16 @@
   ⑤ `proclock.release_path` 返回值 None → 状态 dict（not-held/bad-scope
   如实报，scope 误用按 path 兜底另一档——评审必改：曾静默 no-op 致句柄
   泄漏同进程卡死）；⑥ coord.checkpoint_save 超限（>2000 字节）fail-closed
-  拒绝不截断（评审必改：断点静默截断=残缺状态照常续跑）。契约测试
+  拒绝不截断（评审必改：断点静默截断=残缺状态照常续跑）；⑦ **读侧 kind
+  注册点**：root.py import kinds（M4-G1-2 评审必改）——root.item/items 是
+  公开读侧走 store.norm_type 的必经模块，import 本模块即把 M4 原生 kind
+  注册进词汇表，只 import root/store 的旁路读进程（等价 eco load/catalog/
+  l1/serve 的 import 面）回读 tool-result 不再塌 semantic（覆盖边界见 kinds
+  模块 docstring「注册是 import 副作用」）；⑧ **test_coord crash 场景改
+  显式 now 测试缝**：ttl=1s 是秒精度串，立租落秒尾时「未到期」判定的墙钟
+  余量最坏不足 1ms，2026-11-17 全量门内 early reclaim 误伤活主翻红一次
+  （隔离复跑恒绿）——判据改由显式时刻驱动（coord 模块 docstring 登记的
+  缝，生产调用方不传），四步验收本身不变。契约测试
   test_handoff/test_coord/test_tool_surface 已入 run_tests.py 全量门
   （同 r4-*/eval-* 条目理由：契约测试必须入组，全量门才拦得住）。
 

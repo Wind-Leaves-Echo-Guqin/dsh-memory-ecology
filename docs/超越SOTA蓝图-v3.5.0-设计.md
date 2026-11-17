@@ -757,7 +757,11 @@ v3.5.0 回炉：C 级定义由「轴改写或让轴声明」改为「**自证轴
 - **上限**：54 tools 五原语（agentmemory）｜原子 claim+federation（beads）。（上限表·㉟）
 - **目标（等级 B）**：五原语共享一个账本+一把锁：lease(TTL)/signal(回执)/checkpoint/
   watcher(mtime 签名)/action+claim-once handoff；工具面 ≤15（同力面小 3.6×）。
-- **机制**：全落 ledger 表+proclock 泛化；watcher=mtime 签名。
+- **机制**：全落 ledger 表+proclock 泛化；watcher=mtime 签名。（M4-G2
+  对账修订：四原语落 coord 无 CHECK 模块专表——sys 账 CHECK 世代冻结不扩
+  枚举，watermark/dream 同一依据；handoff 落 ledger_events+rel 边、
+  claim-once 靠 ux_ledger_handoff_step 唯一索引。交付口径 =「四原语一
+  账本一把锁 + handoff 独立账面唯一索引」，验收按此对账。）
 - **证明口径**：四场景测试套（争用互斥恰一成功/送达/过期接管/崩溃回收）。
 - **等级**：B。**工作量**：M。
 
