@@ -13,6 +13,15 @@
   5 校验失败（pack / 圈配置非法——可预期但不该成功的输入）
 
 命令一览见 `python -m memory_ecology --help`。
+
+工具面口径（M4-G2-3 · 上限表㉟ 判据「工具面 ≤15」）：
+  对外披露的 agent/宿主工具面 = `TOOL_SURFACE`（15 个主工具，`--help` 尾部
+  清单同源）；治理/运维通道（init/reconcile/gate/materialize/prune/
+  bring-back/circles-write/pack/migrate-ledger）**不在工具面计数口径**——
+  四道门、一次性迁移、备份归档等宿主侧治理命令，仍可调用（`eco <cmd>
+  --help` 照常）但不是记忆工具。口径在 tests/test_tool_surface.py 钉死；
+  对照 agentmemory 54 tools 同力面小 3.6×（54/15）。新协调原语并入既有
+  工具的子动作（如 `handoff <step>`），不单开工具——上限是判据不是口号。
 """
 from __future__ import annotations
 
@@ -58,8 +67,14 @@ def _terminal_columns(fallback: int = 80) -> int:
     return columns
 
 
-class _HelpFormatter(argparse.HelpFormatter):
-    """显式给 width（否则 HelpFormatter.__init__ 会 import shutil，见 _terminal_columns）。"""
+class _HelpFormatter(argparse.RawDescriptionHelpFormatter):
+    """显式给 width（否则 HelpFormatter.__init__ 会 import shutil，见 _terminal_columns）。
+
+    基类换 RawDescriptionHelpFormatter：epilog 的工具面清单按原文渲染——
+    默认 formatter 会把多行段落回流成整段散文，清单随终端列宽漂移，
+    tests/test_tool_surface.py 的帮助文本 golden 就钉不住了。只影响
+    description/epilog 两块的排版，参数 help 行为不变（未钉、无消费方）。
+    """
 
     def __init__(self, prog, indent_increment=2, max_help_position=24, width=None):
         if width is None:
@@ -304,6 +319,65 @@ def cmd_memory_trace(root, args) -> dict:
                        "是 fail-open 空值/缺省，不代表没有谱系"),
             "up": merged["up"], "down": merged["down"],
             "edges": len(merged["up"]) + len(merged["down"])}
+
+
+def cmd_handoff(root, args) -> dict:
+    """`eco handoff <action>` —— 跨会话交接协议工具面（M4-G2-3，蓝图⑱/㉟）。
+
+    机制单源在 handoff.py（M4-G1 交付：四步全落 sys 账 + rel 边，Report 只读
+    投影）——本命令只做参数翻译，不复制任何协议逻辑。六动作一个工具：
+    写面 contract/prepare/ack/outcome + 只读投影 report/pending。claim-once
+    由库层唯一索引兜底（第二个 ack 落不了账），不在这里再造锁——蓝图㉟
+    「工具面 ≤15」的兑现方式就是多原语共享一个入口，新原语照此并入。
+    写步落账失败（前驱未落/步已落/账本 CHECK 世代拒收）按可预期校验失败
+    回 exit 5（handoff._land 的 ValueError 已把三种拒绝分开译码，不吞）；
+    rel 边落不成的 RuntimeError 上浮走 internal（exit 4）——假交付必须响。
+    """
+    from . import handoff
+    act = args.action
+    if act in ("report", "pending"):
+        conn = root.connect_ro()
+        try:
+            if act == "report":
+                rep = handoff.report(conn, task=args.task or None)
+                return {"ok": True, "action": act, **rep}
+            tasks = handoff.report(conn, task=args.task or None)["tasks"]
+            rows = [t for t in tasks if t["status"] == "prepared"]
+        finally:
+            if conn is not None:
+                conn.close()
+        return {"ok": True, "action": act, "count": len(rows), "tasks": rows}
+    if root.readonly:
+        return root.readonly_payload()
+    if not (args.task or "").strip() or not (args.session or "").strip():
+        return {"ok": False, "error": "missing-id", "detail":
+                "写步必须给 --task 与 --session（协议四步都有主语，空 id 不落账）",
+                "exit": 5}
+    if act == "outcome" and not (args.result or "").strip():
+        return {"ok": False, "error": "missing-result", "detail":
+                "outcome 必须给 --result（completed|failed|abandoned，枚举封死）",
+                "exit": 5}
+    conn = root.connect()
+    try:
+        if act == "contract":
+            r = handoff.contract(conn, args.task, args.session,
+                                 text=args.text, note=args.note)
+        elif act == "prepare":
+            r = handoff.prepare(conn, args.task, args.session,
+                                text=args.text, note=args.note)
+        elif act == "ack":
+            r = handoff.ack(conn, args.task, args.session, note=args.note)
+        else:
+            r = handoff.outcome(conn, args.task, args.session, args.result,
+                                note=args.note)
+        conn.commit()
+        return {"ok": True, "action": act, **r}
+    except ValueError as exc:
+        conn.rollback()
+        return {"ok": False, "error": "handoff-rejected",
+                "detail": str(exc)[:300], "exit": 5}
+    finally:
+        conn.close()
 
 
 def cmd_catalog(root, args) -> dict:
@@ -1285,14 +1359,53 @@ def _ledger_migrate_run(conn, form: dict[str, str]) -> dict:
             "tables": before, "total": sum(before.values())}
 
 
-# ── 参数表 ───────────────────────────────────────────────────────────
+# ── 工具面口径（M4-G2-3 · 上限表㉟「工具面 ≤15」）─────────────────────
+# 计数口径（披露）：agent/宿主工具面 = TOOL_SURFACE（15 个主工具）——agent
+# 会话与宿主插件实际调用的记忆工具。治理/运维通道 OPS_FACE（四道门、一次性
+# 迁移、备份归档、建根、圈配置写入等宿主侧命令）与兼容面 _COMPAT_FACE（旧名/
+# 别名，行为同原命令）**不在计数口径**——仍可调用，`--help` 尾部如实披露。
+# 对照：agentmemory 54 tools 同力面小 3.6×（54/15）。新协调原语并入既有工具
+# 的子动作（如 `handoff <step>`），不单开工具；三张表与 `--help` 清单及
+# _DISPATCH 的漂移由 tests/test_tool_surface.py 钉死。
+TOOL_SURFACE = (
+    "deposit", "search", "catalog", "load", "inject", "l1", "charter",
+    "circles", "circles-stats", "route", "handoff", "memory-trace",
+    "stats", "health", "version",
+)
+OPS_FACE = (
+    "init", "reconcile", "gate", "materialize", "prune", "bring-back",
+    "circles-write", "pack", "migrate-ledger",
+)
+_COMPAT_FACE = ("circle-attach", "circle-detach", "memory_trace")
+
+
+def _tool_epilog() -> str:
+    """`--help` 尾部的工具面清单：单源 = 上面的三张表（名字从元组拼装，
+    不另抄一份）。计数口径与三段披露同块输出；RawDescriptionHelpFormatter
+    下按原文渲染，不随终端列宽回流（golden 稳定，tests/test_tool_surface.py）。
+    """
+    def _wrap(names, per_line=5):
+        return "\n".join("  " + " ".join(names[i:i + per_line])
+                         for i in range(0, len(names), per_line))
+    return ("工具面（%d 个 · 上限表㉟「工具面 ≤15」；agentmemory 54 tools "
+            "同力面小 3.6×；详情 `eco <cmd> --help`）：\n%s\n\n"
+            "运维/治理面（宿主侧治理命令，不在工具面计数口径，调用方式不变）：\n%s\n\n"
+            "兼容面（旧名/别名，行为同原命令，不另计）：\n%s"
+            % (len(TOOL_SURFACE), _wrap(TOOL_SURFACE), _wrap(OPS_FACE),
+               _wrap(_COMPAT_FACE)))
+
 
 def build_parser() -> argparse.ArgumentParser:
-    p = _Parser(prog="eco", description="记忆生态核心 CLI（v%s）" % __version__)
+    p = _Parser(prog="eco", description="记忆生态核心 CLI（v%s）" % __version__,
+                epilog=_tool_epilog())
     p.add_argument("--root", default=None,
                    help="数据根（默认：MEMORY_ECOLOGY_ROOT > ~/.dsh/memory-eco-root > 布局派生）")
     p.add_argument("--version", action="version", version=__version__)
-    sub = p.add_subparsers(dest="cmd", required=True)
+    # metavar="TOOL"：usage 行不再展开全部命令名的花括号串（工具面三段披露
+    # 在 epilog，单源 _tool_epilog）；未知命令的报错仍逐名列出 choices，
+    # 运维/兼容命令的可发现性不因收敛而丢。
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="TOOL",
+                           help="子命令（工具面/运维面/兼容面三段披露见下）")
 
     sub.add_parser("init", help="建根（幂等）")
 
@@ -1395,6 +1508,24 @@ def build_parser() -> argparse.ArgumentParser:
                     help="单身份边数上限（默认 200；id/name 双身份合并去重后"
                          "至多 2×limit）")
 
+    hd = sub.add_parser("handoff",
+                        help="跨会话交接协议（contract/prepare/ack/outcome 四步 "
+                             "claim-once + report/pending 只读投影；M4 · ㉟）")
+    hd.add_argument("action",
+                    choices=("contract", "prepare", "ack", "outcome",
+                             "report", "pending"),
+                    help="写步四选一；report=全量投影，pending=待领清单")
+    hd.add_argument("--task", default="",
+                    help="任务 id（report 不带 = 投影全部任务）")
+    hd.add_argument("--session", default="",
+                    help="会话 id（写步必给：A 立契/B 领走，落账 target 位）")
+    hd.add_argument("--text", default="",
+                    help="契约/预备交接原文（contract/prepare 走 evidence 位）")
+    hd.add_argument("--result", default="",
+                    help="outcome 终态（必给：completed|failed|abandoned）")
+    hd.add_argument("--note", default="",
+                    help="备注（写进该步账行 note 位）")
+
     cw = sub.add_parser("circles-write", help="写圈配置（GUI G4 通道）")
     cw.add_argument("--file", default=None, help="从文件读 JSON")
     cw.add_argument("--json", default=None, help="内联 JSON")
@@ -1444,6 +1575,7 @@ _DISPATCH = {
     "memory-trace": cmd_memory_trace,
     "memory_trace": cmd_memory_trace,   # R9 §3.2 原名别名（argparse 归一行为
                                         # 随版本有差，两键都登记，查谁都不落空）
+    "handoff": cmd_handoff,
 }
 
 

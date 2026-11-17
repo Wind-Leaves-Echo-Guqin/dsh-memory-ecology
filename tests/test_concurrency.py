@@ -10,7 +10,11 @@
   6. 写探针不互相踩（pid 唯一）；
   7. 合并包（蓝图 ⑨ · M3-G2-2）：单事务两段式合并挂 sync_writes 屏障——
      崩溃注入（真进程 os._exit）无半合并态 + 跨批幂等（pytest 入口
-     test_merge_pack_*，-k merge 可单独跑）。
+     test_merge_pack_*，-k merge 可单独跑；脚本 main 场景[6] 同跑）；
+  8. 路径锁（蓝图 ⑰ · M4-G2-2）：proclock EXACT/TREE 作用域泛化——锁作用
+     域矩阵逐格断言 + 崩溃回收（真进程 kill 注入 + stale lease 清理，
+     pytest 入口 test_path_lock_*，-k lock 可单独跑；脚本 main 场景[6]
+     同跑——评审必改：pytest-only 用例对脚本门不存在，S33 同款重犯）。
 
 **为什么必须是真进程**：线程共享 GIL 与文件描述符，测不出
 "探针名固定 → 后到的进程被判成只读" 与 "临时名固定 → 写出半个文件" 这两类真实缺陷。
@@ -25,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -180,6 +185,47 @@ def main() -> int:
         check(ok_probe, "probe_writable 在可写根上应返回 True")
         left = list(probe_dir.glob(".write-probe*"))
         check(left == [], "探针已清理（残留 %d）" % len(left))
+
+        # ── 6) pytest 侧用例随脚本门补跑 ──
+        # S33 教训的反向：合并包（M3-G2-2）与路径锁（M4-G2-2）的验收用例
+        # 只有 pytest 入口（tmp_path fixture），main() 原本只跑场景[1]-[5]——
+        # `python tests/test_concurrency.py` 门里这些断言不存在（评审必改：
+        # 路径锁矩阵+崩溃回收零命中）。这里自供 tmp_path 逐个调用同文件
+        # 函数，脚本门与 pytest 门覆盖同一断言集。
+        print("\n[6] pytest 侧用例（合并包 7 + 路径锁 2，tmp_path 自供）")
+        pt_cases = [test_merge_pack_crash_injection_no_half_merge,
+                    test_merge_pack_ledger_failure_full_rollback,
+                    test_merge_pack_cross_batch_idempotent,
+                    test_merge_pack_rejects_unsafe_name_and_replay,
+                    test_merge_pack_unserializable_payload_contract,
+                    test_merge_pack_drain_failure_errors_and_sentinel,
+                    test_replay_merges_noop_without_stage_table,
+                    test_path_lock_scope_matrix,
+                    test_path_lock_crash_recovery_stale_lease_sweep]
+        # 清单↔收集面对账（评审必改）：手抄元组漏了后来新增的 tmp_path 型
+        # 测试函数 = S33 假绿原样重犯且门不报。pytest 收集面 = 本模块全部
+        # test_* 函数（test_concurrency_suite 是本 main() 的 pytest 包装，
+        # 不在场景面里）；两侧不等即红。
+        import inspect
+        collected = sorted(n for n, v in globals().items()
+                           if n.startswith("test_") and inspect.isfunction(v)
+                           and n != "test_concurrency_suite")
+        check(sorted(f.__name__ for f in pt_cases) == collected,
+              "场景[6] 清单与 pytest 收集面对账（%d/%d）"
+              % (len(pt_cases), len(collected)))
+        for fn in pt_cases:
+            d = Path(tempfile.mkdtemp(prefix="eco-conc-pt-"))
+            try:
+                fn(d)
+                check(True, "%s 通过" % fn.__name__)
+            except AssertionError as exc:
+                check(False, "%s：%s" % (fn.__name__, str(exc)[:200]))
+            except Exception as exc:   # 非断言异常同样落账为红，不炸出 main
+                check(False, "%s：%s: %s" % (fn.__name__,
+                                             type(exc).__name__,
+                                             str(exc)[:160]))
+            finally:
+                shutil.rmtree(d, ignore_errors=True)
 
         print()
         if fails:
@@ -592,6 +638,199 @@ def test_replay_merges_noop_without_stage_table(tmp_path) -> None:
         assert still_absent == 0, "no-op 不得建表（DDL 副作用）"
     finally:
         conn.close()
+
+
+# ── 路径锁（蓝图 ⑰ · M4-G2-2）：proclock EXACT/TREE 作用域泛化 ──────────
+#
+# 验收口径（ask 原文）：锁作用域矩阵测试 + 崩溃回收（stale lease 清理）——
+# 挂上限表 ⑰ proclock 项。矩阵口径与意图槽位机制见 proclock.py「路径锁」
+# 注释块。互斥断言的真值依据：字节锁系统级生效（本机实测：同进程第二句柄
+# 同区间 LK_NBLCK 同样被挡），故矩阵格可在进程内断言；跨进程互斥与崩溃
+# 回收走真进程（kill = 无 release 的崩溃注入，与 merge 崩溃注入同纪律）。
+
+PATH_LOCK_WORKER = r"""
+import os, sys, time
+sys.path.insert(0, sys.argv[1])
+from memory_ecology import proclock
+root, path, scope, sentinel = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
+r = proclock.acquire_path(root, path, scope)
+if not r.get("ok"):
+    print("LOCKED:" + r.get("reason", ""), flush=True)
+    os._exit(70)
+with open(sentinel, "w", encoding="utf-8") as f:
+    f.write(str(os.getpid()))
+time.sleep(120)   # 崩溃注入点：被父进程 kill（零 release），或超时自杀兜底
+os._exit(0)
+"""
+
+
+def _wait_sentinel(p: Path, timeout: float = 60.0) -> None:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if p.exists():
+            return
+        time.sleep(0.05)
+    raise AssertionError("worker 未在 %.0fs 内持锁到位（sentinel 缺失）" % timeout)
+
+
+def test_path_lock_scope_matrix(tmp_path) -> None:
+    """锁作用域矩阵（⑰ · M4-G2-2 验收①）：EXACT/TREE 两档 × 同径/祖先/
+    子孙/兄弟路径逐格断言——互斥格必挡、并行格必并发双持；含 fail-closed
+    （越界路径/未知档位）、同进程重入拒绝、放锁后可重入与 status_path
+    证据口径翻转。矩阵口径见 proclock.py「路径锁」注释块。"""
+    from memory_ecology import proclock
+
+    root = str(tmp_path / "root")
+    Path(root).mkdir(parents=True)
+    F1, F2 = "memories/detail/a.md", "memories/detail/b.md"
+    D, UP, SIB = "memories/detail", "memories", "memories/other"
+
+    def ok(path, scope):
+        r = proclock.acquire_path(root, path, scope)
+        assert r.get("ok"), (path, scope, r)
+        return r
+
+    def blocked(path, scope, why="path-locked"):
+        r = proclock.acquire_path(root, path, scope)
+        assert not r["ok"] and r.get("locked") and \
+            r["reason"] == why, (path, scope, r)
+
+    def drop(path, scope):
+        proclock.release_path(root, path, scope)
+
+    # ── EXACT 行：同径互斥；兄弟/祖先-子孙异径并行 ──
+    ok(F1, "exact")
+    # 同径 EXACT × EXACT：同进程撞句柄表（跨进程同格走字节锁，见崩溃测试）
+    blocked(F1, "exact", "already-held-in-process")
+    blocked(F1, "tree")             # 同径 EXACT × TREE（P ∈ subtree(P)）
+    blocked(D, "tree")              # 祖先 TREE 覆盖后代 EXACT
+    ok(F2, "exact")                 # 兄弟 EXACT × EXACT 并行
+    ok(UP, "exact")                 # 祖先 EXACT × 子孙 EXACT 并行（只锁自身）
+    drop(F1, "exact"); drop(F2, "exact"); drop(UP, "exact")
+
+    # ── TREE 行：同径/嵌套互斥；兄弟子树并行 ──
+    ok(D, "tree")
+    blocked(D, "tree", "already-held-in-process")   # 同径 TREE × TREE
+    blocked(F1, "exact")            # 祖先 TREE 覆盖后代 EXACT
+    blocked(F2, "exact")
+    blocked(UP, "tree")             # 嵌套 TREE（祖先方向）
+    ok(SIB, "tree")                 # 兄弟 TREE × TREE 并行（子树不相交）
+    ok(UP, "exact")                 # 祖先 EXACT × 子孙 TREE 并行
+    drop(D, "tree"); drop(SIB, "tree"); drop(UP, "exact")
+
+    # 祖先 EXACT × 子孙 TREE：换持有方向再查（UP 持有方）
+    ok(UP, "exact")
+    ok(D, "tree")                   # 并行：EXACT 只锁 UP 本身，子树不相交
+    blocked(UP, "tree")             # 同径 EXACT 在场 → TREE 必挡
+    drop(UP, "exact"); drop(D, "tree")
+
+    # ── root 自身即节点：TREE(root) = 全根互斥（path 空 → 解析到 root）──
+    ok("", "tree")
+    blocked(F1, "exact")            # 根 TREE 覆盖一切后代
+    blocked("", "exact")
+    drop("", "tree")
+
+    # ── fail-closed：越界路径 / 未知档位 ──
+    bad = os.pardir + os.sep + "outside"
+    r = proclock.acquire_path(root, bad, "exact")
+    assert r == {"ok": False, "reason": "path-outside-root", "path": bad}, r
+    r = proclock.acquire_path(root, F1, "subtree")
+    assert r["ok"] is False and r["reason"] == "bad-scope", r
+
+    # ── junction 绕道（评审必改回归钉，锁身份取 realpath）：root 内 junction
+    # 指向 root 外目录——经链接路径必须被 path-outside-root 拒绝（旧
+    # abspath 口径下字面路径在 root 内 → ok:True，同一真实文件可持两把
+    # 不冲突的锁）。junction 无需特权，建不了按环境缺失真红（S18-c 口径）。──
+    if os.name == "nt":
+        import _winapi
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "victim.txt").write_text("x", encoding="utf-8")
+        try:
+            _winapi.CreateJunction(str(outside), str(Path(root) / "link"))
+        except OSError as exc:
+            raise AssertionError("测试环境无法建 junction（%s）——本格无法验证"
+                                 % exc)
+        r = proclock.acquire_path(root, "link/victim.txt", "exact")
+        assert not r["ok"] and r["reason"] == "path-outside-root", r
+
+    # ── 重入 / 可重入 / status_path 证据口径 ──
+    ok(F1, "exact")
+    r = proclock.acquire_path(root, F1, "exact")
+    assert not r["ok"] and r["reason"] == "already-held-in-process", r
+    st = proclock.status_path(root, F1, "exact")
+    assert st.get("held") is True and st.get("pid") == os.getpid(), st
+    drop(F1, "exact")
+    assert proclock.status_path(root, F1, "exact") == {"held": False}
+
+    # ── release_path 状态面（评审必改）：scope 误用按 path 兜底、未持有
+    # 如实报 not-held，绝不静默 no-op——旧行为 scope 拼错即静默返回，
+    # 持锁条目泄漏成同进程 already-held-in-process 永久卡死。──
+    ok(F1, "tree")
+    r = proclock.release_path(root, F1)   # 缺省 exact ≠ 实持 tree → 兜底放锁
+    assert r.get("ok") and r.get("scope") == "tree", r
+    assert proclock.status_path(root, F1, "tree") == {"held": False}
+    r = proclock.release_path(root, F1, "tree")   # 已放 → 如实报未持有
+    assert not r["ok"] and r["reason"] == "not-held", r
+    r = proclock.release_path(root, F1, "subtree")   # 未知档位 fail-closed
+    assert not r["ok"] and r["reason"] == "bad-scope", r
+    ok(F1, "tree")                # 兜底放锁确无泄漏：可重入
+    drop(F1, "tree")
+    ok(F1, "exact")                 # 放锁后可重入
+    drop(F1, "exact")
+
+
+def test_path_lock_crash_recovery_stale_lease_sweep(tmp_path) -> None:
+    """崩溃回收（⑰ · M4-G2-2 验收②，真进程 kill 注入）：worker 持 TREE 锁
+    后被杀（零 release）——(1) 存活期父进程跨进程拿锁必挡（真进程互斥）；
+    (2) 崩溃后 OS 关句柄自解字节锁，同位重获成功；(3) 死者残留 holder.lock
+    证据由 sweep 探锁清理（guard 空闲才删）；(4) 本进程活持有者的证据
+    sweep 零误伤；(5) released 证据同回收，sweep 二遍幂等归零。"""
+    from memory_ecology import proclock
+
+    root = str(tmp_path / "root")
+    Path(root).mkdir(parents=True)
+    sentinel = tmp_path / "sentinel"
+    p = subprocess.Popen(
+        [PY, "-c", PATH_LOCK_WORKER, str(SRC), root, "memories", "tree",
+         str(sentinel)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        encoding="utf-8", errors="replace", env=env())
+    try:
+        _wait_sentinel(sentinel)
+        # (1) 活持有者在场：后代 EXACT / 同位 TREE 跨进程都必挡
+        r = proclock.acquire_path(root, "memories/detail/a.md", "exact")
+        assert r["ok"] is False and r["reason"] == "path-locked", r
+        r = proclock.acquire_path(root, "memories", "tree")
+        assert r["ok"] is False and r["reason"] == "path-locked", r
+    finally:
+        p.kill()   # 崩溃注入：无 release、无证据清理，直死
+        p.wait(timeout=30)
+
+    # (3) 先验残留：死者应留下 holder.lock 证据（观测面），sweep 探锁回收
+    node = proclock._node_dir(
+        root, proclock._norm_pair(root, "memories")[1])
+    ev = node / "holder.lock"
+    assert ev.exists(), "崩溃者应留下 holder.lock 证据（stale lease）"
+    sw = proclock.sweep(root)
+    assert sw["ok"] and sw["removed"] == 1 and sw["kept"] == 0, sw
+    assert not ev.exists(), "死者的 stale lease 证据应被清理"
+
+    # (2) 崩溃自解：同位 TREE 重获成功（互斥正确性不依赖 sweep）
+    r = proclock.acquire_path(root, "memories", "tree")
+    assert r["ok"] is True, r
+
+    # (4) 活持有者零误伤：本进程持锁时 sweep 探锁必败、证据原样
+    sw2 = proclock.sweep(root)
+    assert sw2["removed"] == 0 and sw2["kept"] == 1, sw2
+    assert ev.exists(), "活持有者的证据不得被 sweep 误删"
+    proclock.release_path(root, "memories", "tree")
+
+    # (5) released 证据同回收（已释放残留也是垃圾）；二遍幂等归零
+    sw3 = proclock.sweep(root)
+    assert sw3["removed"] == 1 and sw3["kept"] == 0, sw3
+    sw4 = proclock.sweep(root)
+    assert (sw4["removed"], sw4["kept"]) == (0, 0), sw4
 
 
 def test_concurrency_suite() -> None:
