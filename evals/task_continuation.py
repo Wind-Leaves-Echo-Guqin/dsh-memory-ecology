@@ -36,7 +36,13 @@ state 四态：``pinned``＝四查全绿（正式口径）；``uncommitted``＝�
 当前字节尚未入库；``drifted``＝已入库但磁盘字节 ≠ HEAD 版本字节；``
 co-committed``＝冻结 commit 与 ⑱ 实现面同批入库（上一轮交付的违规形态——
 判定+实现同 commit，判定无法自证先于实现；重做后由「判定基准单独先行
-commit」收口）。非 pinned 态出数一律 ``trial_run=true``（试跑口径，不据
+commit」收口）。
+
+（pin 重收口登记 2026-11-17：重做版组提交 d862fa2 曾把本脚本身字节与 A/B
+runner 同批入库——判定基准的冻结 commit 携 ⑱ 实现面，freeze_isolated 红、
+state=co-committed；按 recipe.md §5 以本判定基准单独先行 commit 重冻结
+（只含判定基准文件，判据本体零改动），实现面收尾 commit 晚于冻结点。）
+非 pinned 态出数一律 ``trial_run=true``（试跑口径，不据
 其宣称达成，freeze_protocol §0 同款纪律），且 ``judge_pinned_pass`` 红、
 退出码非零——只看退出码/stdout 的消费方不与正式达成无异。实现面首入库
 commit 与冻结点的相对时序作为 ``order`` 账如实随 receipts 入账（信息位，
