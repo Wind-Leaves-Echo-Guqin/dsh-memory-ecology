@@ -1,0 +1,425 @@
+{
+ "tier": "rich",
+ "entries": [
+  {
+   "id": "ddr-g01-c",
+   "dup_group": "g01",
+   "role": "canonical",
+   "body": "早期决议：atlas-core 的留存时限定为 30 天，细则记录在值班手册旧版第三章。"
+  },
+  {
+   "id": "ddr-g01-v1",
+   "dup_group": "g01",
+   "role": "member",
+   "body": "会话复核：atlas-core 的备份窗口维持 30 天不变（第 1 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g01-v2",
+   "dup_group": "g01",
+   "role": "member",
+   "body": "会话复核：atlas-core 的备份窗口维持 30 天不变（第 2 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g01-v3",
+   "dup_group": "g01",
+   "role": "member",
+   "body": "会话复核：atlas-core 的备份窗口维持 30 天不变（第 3 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g01-v4",
+   "dup_group": "g01",
+   "role": "member",
+   "body": "会话复核：atlas-core 的备份窗口维持 30 天不变（第 4 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g01-v5",
+   "dup_group": "g01",
+   "role": "member",
+   "body": "会话复核：atlas-core 的备份窗口维持 30 天不变（第 5 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g01-v6",
+   "dup_group": "g01",
+   "role": "member",
+   "body": "会话复核：atlas-core 的备份窗口维持 30 天不变（第 6 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g02-c",
+   "dup_group": "g02",
+   "role": "canonical",
+   "body": "早期决议：bingo-pay 的保养规程定为 14 天，细则记录在值班手册旧版第三章。"
+  },
+  {
+   "id": "ddr-g02-v1",
+   "dup_group": "g02",
+   "role": "member",
+   "body": "会话复核：bingo-pay 的巡检周期维持 14 天不变（第 1 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g02-v2",
+   "dup_group": "g02",
+   "role": "member",
+   "body": "会话复核：bingo-pay 的巡检周期维持 14 天不变（第 2 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g02-v3",
+   "dup_group": "g02",
+   "role": "member",
+   "body": "会话复核：bingo-pay 的巡检周期维持 14 天不变（第 3 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g02-v4",
+   "dup_group": "g02",
+   "role": "member",
+   "body": "会话复核：bingo-pay 的巡检周期维持 14 天不变（第 4 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g02-v5",
+   "dup_group": "g02",
+   "role": "member",
+   "body": "会话复核：bingo-pay 的巡检周期维持 14 天不变（第 5 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g02-v6",
+   "dup_group": "g02",
+   "role": "member",
+   "body": "会话复核：bingo-pay 的巡检周期维持 14 天不变（第 6 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g03-c",
+   "dup_group": "g03",
+   "role": "canonical",
+   "body": "早期决议：cobra-mq 的噪声压线定为 45 天，细则记录在值班手册旧版第三章。"
+  },
+  {
+   "id": "ddr-g03-v1",
+   "dup_group": "g03",
+   "role": "member",
+   "body": "会话复核：cobra-mq 的告警静默维持 45 天不变（第 1 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g03-v2",
+   "dup_group": "g03",
+   "role": "member",
+   "body": "会话复核：cobra-mq 的告警静默维持 45 天不变（第 2 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g03-v3",
+   "dup_group": "g03",
+   "role": "member",
+   "body": "会话复核：cobra-mq 的告警静默维持 45 天不变（第 3 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g03-v4",
+   "dup_group": "g03",
+   "role": "member",
+   "body": "会话复核：cobra-mq 的告警静默维持 45 天不变（第 4 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g03-v5",
+   "dup_group": "g03",
+   "role": "member",
+   "body": "会话复核：cobra-mq 的告警静默维持 45 天不变（第 5 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g03-v6",
+   "dup_group": "g03",
+   "role": "member",
+   "body": "会话复核：cobra-mq 的告警静默维持 45 天不变（第 6 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g04-c",
+   "dup_group": "g04",
+   "role": "canonical",
+   "body": "早期决议：dune-log 的存留期定为 90 天，细则记录在值班手册旧版第三章。"
+  },
+  {
+   "id": "ddr-g04-v1",
+   "dup_group": "g04",
+   "role": "member",
+   "body": "会话复核：dune-log 的保留天数维持 90 天不变（第 1 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g04-v2",
+   "dup_group": "g04",
+   "role": "member",
+   "body": "会话复核：dune-log 的保留天数维持 90 天不变（第 2 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g04-v3",
+   "dup_group": "g04",
+   "role": "member",
+   "body": "会话复核：dune-log 的保留天数维持 90 天不变（第 3 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g04-v4",
+   "dup_group": "g04",
+   "role": "member",
+   "body": "会话复核：dune-log 的保留天数维持 90 天不变（第 4 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g04-v5",
+   "dup_group": "g04",
+   "role": "member",
+   "body": "会话复核：dune-log 的保留天数维持 90 天不变（第 5 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g04-v6",
+   "dup_group": "g04",
+   "role": "member",
+   "body": "会话复核：dune-log 的保留天数维持 90 天不变（第 6 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g05-c",
+   "dup_group": "g05",
+   "role": "canonical",
+   "body": "早期决议：ember-ui 的换班频次定为 7 天，细则记录在值班手册旧版第三章。"
+  },
+  {
+   "id": "ddr-g05-v1",
+   "dup_group": "g05",
+   "role": "member",
+   "body": "会话复核：ember-ui 的轮值间隔维持 7 天不变（第 1 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g05-v2",
+   "dup_group": "g05",
+   "role": "member",
+   "body": "会话复核：ember-ui 的轮值间隔维持 7 天不变（第 2 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g05-v3",
+   "dup_group": "g05",
+   "role": "member",
+   "body": "会话复核：ember-ui 的轮值间隔维持 7 天不变（第 3 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g05-v4",
+   "dup_group": "g05",
+   "role": "member",
+   "body": "会话复核：ember-ui 的轮值间隔维持 7 天不变（第 4 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g05-v5",
+   "dup_group": "g05",
+   "role": "member",
+   "body": "会话复核：ember-ui 的轮值间隔维持 7 天不变（第 5 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g05-v6",
+   "dup_group": "g05",
+   "role": "member",
+   "body": "会话复核：ember-ui 的轮值间隔维持 7 天不变（第 6 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g06-c",
+   "dup_group": "g06",
+   "role": "canonical",
+   "body": "早期决议：flint-api 的清零规约定为 30 天，细则记录在值班手册旧版第三章。"
+  },
+  {
+   "id": "ddr-g06-v1",
+   "dup_group": "g06",
+   "role": "member",
+   "body": "会话复核：flint-api 的配额重置维持 30 天不变（第 1 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g06-v2",
+   "dup_group": "g06",
+   "role": "member",
+   "body": "会话复核：flint-api 的配额重置维持 30 天不变（第 2 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g07-c",
+   "dup_group": "g07",
+   "role": "canonical",
+   "body": "早期决议：gale-sync 的牌照年限定为 60 天，细则记录在值班手册旧版第三章。"
+  },
+  {
+   "id": "ddr-g07-v1",
+   "dup_group": "g07",
+   "role": "member",
+   "body": "会话复核：gale-sync 的证书有效期维持 60 天不变（第 1 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g07-v2",
+   "dup_group": "g07",
+   "role": "member",
+   "body": "会话复核：gale-sync 的证书有效期维持 60 天不变（第 2 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g08-c",
+   "dup_group": "g08",
+   "role": "canonical",
+   "body": "早期决议：haven-vault 的口令交换定为 7 天，细则记录在值班手册旧版第三章。"
+  },
+  {
+   "id": "ddr-g08-v1",
+   "dup_group": "g08",
+   "role": "member",
+   "body": "会话复核：haven-vault 的密钥更替维持 7 天不变（第 1 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g08-v2",
+   "dup_group": "g08",
+   "role": "member",
+   "body": "会话复核：haven-vault 的密钥更替维持 7 天不变（第 2 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g09-c",
+   "dup_group": "g09",
+   "role": "canonical",
+   "body": "早期决议：iris-queue 的回退节拍定为 10 天，细则记录在值班手册旧版第三章。"
+  },
+  {
+   "id": "ddr-g09-v1",
+   "dup_group": "g09",
+   "role": "member",
+   "body": "会话复核：iris-queue 的重试节奏维持 10 天不变（第 1 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g09-v2",
+   "dup_group": "g09",
+   "role": "member",
+   "body": "会话复核：iris-queue 的重试节奏维持 10 天不变（第 2 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g10-c",
+   "dup_group": "g10",
+   "role": "canonical",
+   "body": "早期决议：jade-cache 的失效扫除定为 180 天，细则记录在值班手册旧版第三章。"
+  },
+  {
+   "id": "ddr-g10-v1",
+   "dup_group": "g10",
+   "role": "member",
+   "body": "会话复核：jade-cache 的过期清理维持 180 天不变（第 1 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-g10-v2",
+   "dup_group": "g10",
+   "role": "member",
+   "body": "会话复核：jade-cache 的过期清理维持 180 天不变（第 2 次例行复核记录）。"
+  },
+  {
+   "id": "ddr-s01",
+   "body": "运维决议：kite-dns 的解析日志保存期为 7 天，执行情况按周汇总上报。"
+  },
+  {
+   "id": "ddr-s02",
+   "body": "运维决议：moon-mesh 的组网密钥分发窗口为 24 天，执行情况按周汇总上报。"
+  },
+  {
+   "id": "ddr-s03",
+   "body": "运维决议：onyx-search 的拼写纠错词典更新周期为 30 天，执行情况按周汇总上报。"
+  },
+  {
+   "id": "ddr-s04",
+   "body": "运维决议：puma-batch 的批处理回溯窗口为 2 天，执行情况按周汇总上报。"
+  },
+  {
+   "id": "ddr-fil-01",
+   "body": "通用记录：filler-01 例行同步完成，无异常上报。"
+  },
+  {
+   "id": "ddr-fil-02",
+   "body": "通用记录：filler-02 例行同步完成，无异常上报。"
+  },
+  {
+   "id": "ddr-fil-03",
+   "body": "通用记录：filler-03 例行同步完成，无异常上报。"
+  },
+  {
+   "id": "ddr-fil-04",
+   "body": "通用记录：filler-04 例行同步完成，无异常上报。"
+  },
+  {
+   "id": "ddr-fil-05",
+   "body": "通用记录：filler-05 例行同步完成，无异常上报。"
+  },
+  {
+   "id": "ddr-fil-06",
+   "body": "通用记录：filler-06 例行同步完成，无异常上报。"
+  },
+  {
+   "id": "ddr-fil-07",
+   "body": "通用记录：filler-07 例行同步完成，无异常上报。"
+  },
+  {
+   "id": "ddr-fil-08",
+   "body": "通用记录：filler-08 例行同步完成，无异常上报。"
+  }
+ ],
+ "tasks": [
+  {
+   "id": "t-rich-g01",
+   "query": "atlas-core 的备份窗口是多少天？",
+   "expect": "ddr-g01-c"
+  },
+  {
+   "id": "t-rich-g02",
+   "query": "bingo-pay 的巡检周期是多少天？",
+   "expect": "ddr-g02-c"
+  },
+  {
+   "id": "t-rich-g03",
+   "query": "cobra-mq 的告警静默是多少天？",
+   "expect": "ddr-g03-c"
+  },
+  {
+   "id": "t-rich-g04",
+   "query": "dune-log 的保留天数是多少天？",
+   "expect": "ddr-g04-c"
+  },
+  {
+   "id": "t-rich-g05",
+   "query": "ember-ui 的轮值间隔是多少天？",
+   "expect": "ddr-g05-c"
+  },
+  {
+   "id": "t-rich-g06",
+   "query": "flint-api 的配额重置是多少天？",
+   "expect": "ddr-g06-c"
+  },
+  {
+   "id": "t-rich-g07",
+   "query": "gale-sync 的证书有效期是多少天？",
+   "expect": "ddr-g07-c"
+  },
+  {
+   "id": "t-rich-g08",
+   "query": "haven-vault 的密钥更替是多少天？",
+   "expect": "ddr-g08-c"
+  },
+  {
+   "id": "t-rich-g09",
+   "query": "iris-queue 的重试节奏是多少天？",
+   "expect": "ddr-g09-c"
+  },
+  {
+   "id": "t-rich-g10",
+   "query": "jade-cache 的过期清理是多少天？",
+   "expect": "ddr-g10-c"
+  },
+  {
+   "id": "t-rich-ddr-s01",
+   "query": "kite-dns 的解析日志保存期是多少天？",
+   "expect": "ddr-s01"
+  },
+  {
+   "id": "t-rich-ddr-s02",
+   "query": "moon-mesh 的组网密钥分发窗口是多少天？",
+   "expect": "ddr-s02"
+  },
+  {
+   "id": "t-rich-ddr-s03",
+   "query": "onyx-search 的拼写纠错词典更新周期是多少天？",
+   "expect": "ddr-s03"
+  },
+  {
+   "id": "t-rich-ddr-s04",
+   "query": "puma-batch 的批处理回溯窗口是多少天？",
+   "expect": "ddr-s04"
+  }
+ ]
+}

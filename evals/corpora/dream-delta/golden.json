@@ -1,0 +1,60 @@
+{
+ "entries": [
+  {
+   "id": "ddg-01",
+   "body": "平台决议：lumen-dir 的索引重建耗时预算为 120 分钟，超限上报值班负责人复核。"
+  },
+  {
+   "id": "ddg-02",
+   "body": "平台决议：mesa-store 的快照校验耗时预算为 240 分钟，超限上报值班负责人复核。"
+  },
+  {
+   "id": "ddg-03",
+   "body": "平台决议：nimbus-ci 的流水线通知延迟预算为 5 分钟，超限上报值班负责人复核。"
+  },
+  {
+   "id": "ddg-04",
+   "body": "平台决议：opal-gw 的网关限速复核周期预算为 60 分钟，超限上报值班负责人复核。"
+  },
+  {
+   "id": "ddg-05",
+   "body": "平台决议：prairie-db 的慢查询台账复核预算为 45 分钟，超限上报值班负责人复核。"
+  },
+  {
+   "id": "ddg-06",
+   "body": "平台决议：quay-ci 的构建触发通知延迟预算为 15 分钟，超限上报值班负责人复核。"
+  }
+ ],
+ "tasks": [
+  {
+   "id": "t-gold-01",
+   "query": "lumen-dir 的索引重建耗时是多少分钟？",
+   "expect": "ddg-01"
+  },
+  {
+   "id": "t-gold-02",
+   "query": "mesa-store 的快照校验耗时是多少分钟？",
+   "expect": "ddg-02"
+  },
+  {
+   "id": "t-gold-03",
+   "query": "nimbus-ci 的流水线通知延迟是多少分钟？",
+   "expect": "ddg-03"
+  },
+  {
+   "id": "t-gold-04",
+   "query": "opal-gw 的网关限速复核周期是多少分钟？",
+   "expect": "ddg-04"
+  },
+  {
+   "id": "t-gold-05",
+   "query": "prairie-db 的慢查询台账复核是多少分钟？",
+   "expect": "ddg-05"
+  },
+  {
+   "id": "t-gold-06",
+   "query": "quay-ci 的构建触发通知延迟是多少分钟？",
+   "expect": "ddg-06"
+  }
+ ]
+}

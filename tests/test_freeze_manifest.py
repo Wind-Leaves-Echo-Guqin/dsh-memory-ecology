@@ -100,8 +100,13 @@ class TestBuild(Base):
         self.assertEqual(m["families"]["dedup"]["status"], "pending")
 
     def test_missing_corpus_root_equivalent_to_empty(self):
+        # 「缺根 ≡ 空根」对照用显式空临时根（M3-G1-2 修订：原 None→默认根
+        # 间接比较夹带「默认根为空」前提，该前提随 dream-delta v1 冻结交付
+        # 到期——默认根现在合法地含冻结族，两 manifest 必然不同）。
+        empty = self.tmp / "empty-root"
+        empty.mkdir()
         self.assertEqual(freeze.manifest_sha256(freeze.build_manifest(self.root)),
-                         freeze.manifest_sha256(freeze.build_manifest(None)))
+                         freeze.manifest_sha256(freeze.build_manifest(empty)))
 
 
 class TestFreeze(Base):

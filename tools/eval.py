@@ -247,6 +247,9 @@ _EXTERNAL_SUITE_MODULES = {
     "blast": "blast",         # ㊱ 别名（工作项 M2-G3-1 最小验证入口 --suite
                               # blast；registry ㊱ 正名 blast-radius，2026-11-16
                               # 命名不一致由本注记显式声明——已披露别名）
+    "dream-delta": "dream_delta",   # ⑧ 双档对账门（registry ⑧ 命令=--suite
+                              # dream-delta；M3-G1-2 授权自注册——套件名
+                              # 连字符→模块名下划线，无别名回退）
     "dedup": "dedup",         # ⑨ 去重 P/R+分档 F1（registry ⑨ 命令=--suite
                               # dedup；M3-G2-1 授权自注册——「谁家的套件
                               # 谁注册」先例，模块同名，无别名回退）

@@ -29,6 +29,88 @@
   绕道逐盘 cwd 越出记忆根，实测 root 在 D:、name="C:evil" 落盘
   C:\\…\\Temp\\…\\evil.md）。
 
+- **新增 ⑧ 睡眠引擎五作业机制层 `src/memory_ecology/dream.py`（M3-G1-1，
+  propose-only）**（蓝图 §3 异步档 + 上限表 ⑧ sleep-time 轴的机制层）：五作业
+  consolidate/dedup/cluster/distill/profile（§3 异步档七项中「建网」已由 rel
+  触发器寄生账本自动产边、「配置提案」被 ㉝ 定为 M8 批，七减二）。四件机制
+  契约（tests/test_dream.py 逐条钉住）：**事件驱动增量触发**——每作业一个
+  rowid 水位（dream_state），`due()` 回答「账本有没有未消费的增量」，触发方
+  据此拉班；基线制（首班只立水位不回填全史——全史回填各有归宿
+  rel.replay/store.replay_pending）；**幂等**——提案身份=确定性 key（作业+
+  kind+主语[+动作签名/成员]，sha1 口径 paths.fingerprint）INSERT OR IGNORE，
+  同窗重放零新行；计数型作业（consolidate/distill/profile）查全史非 chunk
+  窗口，kill 续跑与整跑同结果；**lease**——与四门共用 proclock「gate」（写
+  面同一 eco.db 单写入方不变量），争用方 {ok:false, locked:true, holder}
+  零写入退出，锁 fail-open 降级在班次载荷如实带 degraded 旗；**断点续跑**——
+  chunk（200 行账本增量）分事务推进、提案与水位同事务提交，`progress` 回调
+  缝（serve 进度观测与测试 kill 注入共用）。**propose-only 红线**：不写记忆
+  条目、不写 rel、不写四门账（不新增 ACTIONS 枚举——R4 CHECK 世代纪律），
+  产出全落 dream_queue 提案队列，claim-once 消费（claim/complete，claim_id
+  复用显式拒绝）；生效权在四门与人审（⑧ 整合归门①、⑨ 合并裁决归门④、
+  ⑬ 人审 inbox、⑭ 门③ 槽位）。**受影响：跑过班次的库**——新增
+  dream_state/dream_queue 两表+索引（首次写路径惰性 ensure，非账表不进
+  ledger._SCHEMA）；既有读写路径零变化。已知边界（docstring 如实）：消费端
+  接线（门④ merge_candidate 读取/门③ 槽位人审/插件 serve 触发器）与配置面
+  （阈值常量在场，开 eco.toml 键须 config._ALIASES 登记、与读取点同批）属
+  后继批；claimed 僵尸
+  界（无超时回收）与 done 行无轮换如实登记；dedup/cluster 窗口为 chunk 内
+  touched 集（跨 chunk 不聚合——带枚举欠采不是误报）。
+- **新增 ⑧ 双档对账门套件 `--suite dream-delta`（M3-G1-2）**（evals/dream_delta.py
+  新文件 + evals/corpora/dream-delta/ 语料 v1 冻结交付：recipe.md + rich.json/
+  sparse.json/golden.json + evals/corpora/manifest.json（`python evals/freeze.py`
+  生成，dream-delta 为首个 frozen 族）+ tools/eval.py
+  `_EXTERNAL_SUITE_MODULES` 注册行 "dream-delta"→evals.dream_delta）：
+  duplicate-rich 档（增益上界，10 重复组+4 单例+8 filler）与 duplicate-sparse
+  档（下界约束，2 重复组+6 单例+8 filler）同 recipe 分节构造，golden held-out
+  集（6 条，不在任何 dup_group）两档各自种入；每档整合前/后 recall@5 同表
+  同配方对账（默认配方、hit_stats 恒 {}），判据 dream-delta-dualtier/1=
+  **rich Δrecall@5 ≥+5pp ∧ sparse ≥0 ∧ golden ≥0（非回归+逐文件 sha 零改写）
+  ∧ 幂等（第二遍 fold 逐文件 sha 与 SUPERSEDE 账行零变化）∧ 续跑等价（半程
+  fold 后跑全计划终态逐字节=一遍全程）∧ fold 计划经生产 gates.supersede
+  全执行**；不成立回执如实带 passed=false（直跑 exit 1）。注水阀（recipe.md
+  §4）：组内逐字节相同对占比与同指纹对占比上限=0，套件加载语料时机器断言，
+  超限拒跑；manifest 在场时逐项对账（漂移 fail-closed 拒跑，协议 §0）。
+  **引擎适配条款（2026-11-16 升级裁定；2026-11-17 随 M3-G1-1 引擎落地闭环）**：
+  整合执行器可插拔（`--consolidator` 二选一），缺省已切为
+  **dream-engine-consolidate**（dream 五作业消费账本增量出 deep-consolidate
+  提案 → dream_queue claim-once 消费 → 语料 dup_group 标签裁决 fold 内容 →
+  gates.supersede 生效；增量面=评测脚手架 gate1 ADD 每主语 3 行
+  （=dream._CONSOLIDATE_MIN 触阈），先基线后增量，行数随回执
+  events_seeded 如实入账）——⑧ 由引擎执行器出数（M3 done 判据）；fold 协议档
+  （fold-plan-supersede=冻结 fold 计划直执行，归因对照）经
+  `--consolidator fold-plan-supersede` 出数，两份 receipts 并留。实测
+  （2026-11-17，两执行器同数字）：rich +35.71pp / sparse +0.00 / golden 两档
+  +0.00，判据 PASS；引擎档另出班次账（基线/夜班提案数/claim 消费/队列
+  幂等=第二班零新提案），fold 协议档先于引擎落地（2026-11-16）的
+  engine_wired=false 数字同在 receipts 轮换窗内并留。**工作项 ask 路径笔误登记**：
+  工作项文件清单写 `evals/corpora/dream_v1/`，与冻结契约（freeze.py FAMILIES
+  钉死族名=目录名=套件名，test_freeze_manifest.py 同串互证）冲突，按裁定落
+  `evals/corpora/dream-delta/`。**受影响：tests/test_freeze_manifest.py**
+  ——`test_missing_corpus_root_equivalent_to_empty` 的「build_manifest(None)
+  ≡空根」断言夹带「默认根为空」前提，该前提随首个冻结族合法交付到期
+  （默认根现在含 frozen 的 dream-delta，两 manifest 必然不同，实测变红）；
+  对照改为显式空临时根，「缺根 ≡ 空根」原意保留（仅动该函数，2026-11-16
+  升级裁定授权）。**受影响：tools/eval.py --suite 的合法值集**——新增
+  dream-delta（此前未注册名 exit 2，不受影响）。
+
+- **新增 ㉚ abstract/overview 睡眠派生 `src/memory_ecology/distill_md.py`
+  （M3-G1-3）**（蓝图 §4㉚ 机制行「abstract/overview=睡眠引擎派生（hash 稳定
+  才发布）；两通道组装」+ 上限表 ㉚ 行）：四档披露只有中间两档需要派生
+  （catalog 档=目录自身、full 档=正文自身，无派生面）；派生算子**单源复用
+  inject.tier_payload**（不另写第二套切句/装帽——发布物 text/hash 与两通道
+  当席派生逐字节同值，后继换源时 tier-accounting 曲线不漂，
+  tests/test_tier_accounting.py 曲线复验钉住）。两道 fail-closed 门：**hash
+  稳定门**（同条目同档派生两遍 text/hash 不一致 → 两档都不发布——当前派生
+  是确定性纯函数由构造恒过，门在场的意义=派生面将来换血（门③ LLM 摘要）
+  时「不稳不出盘」仍是机制）与**内容寻址发布门**（派生 hash 与已发布文件
+  一致 → 不发布零字节改动；不一致/缺席 → 原子写；发布物不带时间戳，同内容
+  重发逐字节相等）。边界（docstring 如实）：不落账（ACTIONS 枚举不扩——
+  落账接线属后继项）、不接线（inject 组装当席派生语义零变化，发布物缺席
+  fail-open 回当席派生）、不删文件（孤儿发布物只 report stale，处置留后继
+  裁决）、readonly 根不出盘（同构返回形状）。**受影响：无**——纯新增原语
+  （`.eco/tiers/` 派生视图目录树，可整目录删建非第二真相源），既有读写路径
+  零变化。
+
 - **新增 ㊱ 变更影响分析套件 `--suite blast` / `--suite blast-radius`（M2-G3-1）**
   （src/memory_ecology/impact.py + evals/blast.py 新文件 + tools/eval.py
   `_EXTERNAL_SUITE_MODULES` 注册两行）：edit 下游闭包五层（记忆→技能→物化
