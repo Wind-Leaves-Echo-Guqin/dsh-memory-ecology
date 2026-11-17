@@ -253,6 +253,14 @@ _EXTERNAL_SUITE_MODULES = {
     "dedup": "dedup",         # ⑨ 去重 P/R+分档 F1（registry ⑨ 命令=--suite
                               # dedup；M3-G2-1 授权自注册——「谁家的套件
                               # 谁注册」先例，模块同名，无别名回退）
+    "decay-sweep": "decay_sweep",   # ④ 三因子 salience 网格+门④ 衰减序
+                              # （registry ④ 命令=--suite decay-sweep；
+                              # M3-G3-3 授权自注册——套件名连字符→模块名
+                              # 下划线，无别名回退）
+    "contradictions": "contradictions",   # ⑤ 矛盾处理与一致性（registry ⑤ 命令=
+                              # --suite contradictions；M3-G3-2 授权自注册——
+                              # 同 G1-2/G2-1/G3-3「谁家的套件谁注册」先例，
+                              # 模块同名，无别名回退）
 }
 
 

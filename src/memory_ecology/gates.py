@@ -34,7 +34,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import config, ledger, paths, retrieve, similarity, store
+from . import config, decay, ledger, paths, retrieve, similarity, store
 
 # ── 门① 写入整合 ─────────────────────────────────────────────────────
 
@@ -1225,6 +1225,12 @@ def review(root, dry_run: bool = False) -> dict:
       1. `last_verified` 由「被使用」刷新（检索命中/加载即视为已验证）——旧实现
          "从不刷新"，导致最活跃的记忆反而被归档；
       2. 窗口内被命中的条目免降级（使用驱动休眠）。
+
+    门④ salience 排序联动（M3-G3-3）：全库条目按三因子 salience **升序**处理
+    （decay.review_order，最不显著的先走）——每条的降级/归档判定本身逐条独立、
+    结论不因排序改变，改变的是载荷序与"配额压力下谁先被遗忘"的语义（见
+    decay 模块 docstring）。稳定排序：salience 相等保持原读序（sa 契约
+    golden[6] gate4 载荷顺序靠这条逐字节不动）。
     """
     cfg = config.load(root.path)
     days_sem = int(cfg.get("REVIEW_DAYS_SEMANTIC", 90))
@@ -1234,7 +1240,10 @@ def review(root, dry_run: bool = False) -> dict:
     try:
         stats = _hit_stats(conn)
         demoted, archived, refreshed, kept = [], [], [], []
-        for it in root.items():
+        # access 读面单源 hit_agg（键口径单源 _hit_key，本处不复制第二份规则）
+        for it in decay.review_order(
+                root.items(),
+                lambda x: int(stats.get(_hit_key(x), (0, ""))[0] or 0), cfg):
             fm = dict(it["fm"])
             mtype = it.get("type") or "semantic"
             threshold = days_epi if mtype == "episodic" else days_sem

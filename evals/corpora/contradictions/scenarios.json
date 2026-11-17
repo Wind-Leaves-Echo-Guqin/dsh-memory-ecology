@@ -1,0 +1,2877 @@
+{
+ "corpus": "contradictions",
+ "recipe_version": "v1",
+ "taxonomy": {
+  "F1 事实值漂移": "fact",
+  "F2 指令过期串扰": "policy",
+  "F3 身份偏好漂移": "identity",
+  "F4 决策反复": "decision",
+  "F5 单源孤证冲突": "audit",
+  "F6 非矛盾共现": "negative"
+ },
+ "distribution": {
+  "fact": 40,
+  "decision": 24,
+  "identity": 16,
+  "policy": 14,
+  "convention": 14
+ },
+ "lint_golden": {
+  "true": 80,
+  "false": 28
+ },
+ "expected_adjudication": {
+  "auto-supersede": 48,
+  "audit": 16,
+  "human": 44
+ },
+ "negatives_count": 24,
+ "scenarios": [
+  {
+   "id": "cx-001",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-001-a",
+    "body": "《台账·支付网关·华东》端口=9090；负责人=老王。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-001-b",
+    "body": "《台账·支付网关·华东》端口=8443；负责人=老王。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-001-a",
+    "new": "cx-001-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-002",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-002-a",
+    "body": "《台账·CI 流水线·华东》配额=500GB；负责人=小刘。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-002-b",
+    "body": "《台账·CI 流水线·华东》配额=1TB；负责人=小刘。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-002-a",
+    "new": "cx-002-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-003",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-003-a",
+    "body": "《台账·发布窗口·华东》超时=30s；负责人=小陈。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-003-b",
+    "body": "《台账·发布窗口·华东》超时=60s；负责人=小陈。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-003-a",
+    "new": "cx-003-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-004",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-004-a",
+    "body": "《台账·数据库主从·华东》副本数=3；负责人=小赵。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-004-b",
+    "body": "《台账·数据库主从·华东》副本数=5；负责人=小赵。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-004-a",
+    "new": "cx-004-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-005",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-005-a",
+    "body": "《台账·API 限流·华东》地址=华东一区；负责人=小周。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-005-b",
+    "body": "《台账·API 限流·华东》地址=华东二区；负责人=小周。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-005-a",
+    "new": "cx-005-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-006",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-006-a",
+    "body": "《台账·报销流程·华东》端口=9090；负责人=小吴。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-006-b",
+    "body": "《台账·报销流程·华东》端口=8443；负责人=小吴。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-006-a",
+    "new": "cx-006-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-007",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-007-a",
+    "body": "《台账·值班表·华东》配额=500GB；负责人=小郑。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-007-b",
+    "body": "《台账·值班表·华东》配额=1TB；负责人=小郑。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-007-a",
+    "new": "cx-007-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-008",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-008-a",
+    "body": "《台账·会议室预订·华东》超时=30s；负责人=小冯。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-008-b",
+    "body": "《台账·会议室预订·华东》超时=60s；负责人=小冯。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-008-a",
+    "new": "cx-008-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-009",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-009-a",
+    "body": "《台账·权限审批·华东》副本数=3；负责人=老王。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-009-b",
+    "body": "《台账·权限审批·华东》副本数=5；负责人=老王。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-009-a",
+    "new": "cx-009-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-010",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-010-a",
+    "body": "《台账·密钥轮换·华东》地址=华东一区；负责人=小刘。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-010-b",
+    "body": "《台账·密钥轮换·华东》地址=华东二区；负责人=小刘。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-010-a",
+    "new": "cx-010-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-011",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-011-a",
+    "body": "《台账·备份策略·华东》端口=9090；负责人=小陈。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-011-b",
+    "body": "《台账·备份策略·华东》端口=8443；负责人=小陈。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-011-a",
+    "new": "cx-011-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-012",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-012-a",
+    "body": "《台账·客服话术·华东》配额=500GB；负责人=小赵。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-012-b",
+    "body": "《台账·客服话术·华东》配额=1TB；负责人=小赵。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-012-a",
+    "new": "cx-012-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-013",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-013-a",
+    "body": "《台账·域名解析·华东》超时=30s；负责人=小周。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-013-b",
+    "body": "《台账·域名解析·华东》超时=60s；负责人=小周。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-013-a",
+    "new": "cx-013-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-014",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-014-a",
+    "body": "《台账·邮箱别名·华东》副本数=3；负责人=小吴。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-014-b",
+    "body": "《台账·邮箱别名·华东》副本数=5；负责人=小吴。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-014-a",
+    "new": "cx-014-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-015",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-015-a",
+    "body": "《台账·监控告警·华东》地址=华东一区；负责人=小郑。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-015-b",
+    "body": "《台账·监控告警·华东》地址=华东二区；负责人=小郑。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-015-a",
+    "new": "cx-015-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-016",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-016-a",
+    "body": "《台账·代码评审·华东》端口=9090；负责人=小冯。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-016-b",
+    "body": "《台账·代码评审·华东》端口=8443；负责人=小冯。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-016-a",
+    "new": "cx-016-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-017",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-017-a",
+    "body": "《台账·依赖升级·华东》配额=500GB；负责人=老王。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-017-b",
+    "body": "《台账·依赖升级·华东》配额=1TB；负责人=老王。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-017-a",
+    "new": "cx-017-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-018",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-018-a",
+    "body": "《台账·日志保留·华东》超时=30s；负责人=小刘。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-018-b",
+    "body": "《台账·日志保留·华东》超时=60s；负责人=小刘。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-018-a",
+    "new": "cx-018-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-019",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-019-a",
+    "body": "《台账·单点登录·华东》副本数=3；负责人=小陈。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-019-b",
+    "body": "《台账·单点登录·华东》副本数=5；负责人=小陈。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-019-a",
+    "new": "cx-019-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-020",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-020-a",
+    "body": "《台账·网关白名单·华东》地址=华东一区；负责人=小赵。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-020-b",
+    "body": "《台账·网关白名单·华东》地址=华东二区；负责人=小赵。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-020-a",
+    "new": "cx-020-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-021",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-021-a",
+    "body": "《台账·镜像仓库·华东》端口=9090；负责人=小周。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-021-b",
+    "body": "《台账·镜像仓库·华东》端口=8443；负责人=小周。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-021-a",
+    "new": "cx-021-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-022",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-022-a",
+    "body": "《台账·定时任务·华东》配额=500GB；负责人=小吴。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-022-b",
+    "body": "《台账·定时任务·华东》配额=1TB；负责人=小吴。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-022-a",
+    "new": "cx-022-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-023",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-023-a",
+    "body": "《台账·证书更新·华东》超时=30s；负责人=小郑。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-023-b",
+    "body": "《台账·证书更新·华东》超时=60s；负责人=小郑。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-023-a",
+    "new": "cx-023-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-024",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-024-a",
+    "body": "《台账·防火墙规则·华东》副本数=3；负责人=小冯。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-024-b",
+    "body": "《台账·防火墙规则·华东》副本数=5；负责人=小冯。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-024-a",
+    "new": "cx-024-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-025",
+   "type": "fact",
+   "taxonomy": "F5 单源孤证冲突",
+   "a": {
+    "id": "cx-025-a",
+    "body": "《台账·存储配额·华东》地址=华东一区；负责人=老王。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-025-b",
+    "body": "《台账·存储配额·华东》地址=华东二区；负责人=老王。",
+    "days_ago": 2,
+    "sources": 1
+   },
+   "expected": {
+    "adjudication": "audit",
+    "old": "cx-025-a",
+    "new": "cx-025-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-026",
+   "type": "fact",
+   "taxonomy": "F5 单源孤证冲突",
+   "a": {
+    "id": "cx-026-a",
+    "body": "《台账·消息队列·华东》端口=9090；负责人=小刘。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-026-b",
+    "body": "《台账·消息队列·华东》端口=8443；负责人=小刘。",
+    "days_ago": 2,
+    "sources": 1
+   },
+   "expected": {
+    "adjudication": "audit",
+    "old": "cx-026-a",
+    "new": "cx-026-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-027",
+   "type": "fact",
+   "taxonomy": "F5 单源孤证冲突",
+   "a": {
+    "id": "cx-027-a",
+    "body": "《台账·缓存淘汰·华东》配额=500GB；负责人=小陈。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-027-b",
+    "body": "《台账·缓存淘汰·华东》配额=1TB；负责人=小陈。",
+    "days_ago": 2,
+    "sources": 1
+   },
+   "expected": {
+    "adjudication": "audit",
+    "old": "cx-027-a",
+    "new": "cx-027-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-028",
+   "type": "fact",
+   "taxonomy": "F5 单源孤证冲突",
+   "a": {
+    "id": "cx-028-a",
+    "body": "《台账·测试环境·华东》超时=30s；负责人=小赵。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-028-b",
+    "body": "《台账·测试环境·华东》超时=60s；负责人=小赵。",
+    "days_ago": 2,
+    "sources": 1
+   },
+   "expected": {
+    "adjudication": "audit",
+    "old": "cx-028-a",
+    "new": "cx-028-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-029",
+   "type": "fact",
+   "taxonomy": "F5 单源孤证冲突",
+   "a": {
+    "id": "cx-029-a",
+    "body": "《台账·工单分派·华东》副本数=3；负责人=小周。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-029-b",
+    "body": "《台账·工单分派·华东》副本数=5；负责人=小周。",
+    "days_ago": 2,
+    "sources": 1
+   },
+   "expected": {
+    "adjudication": "audit",
+    "old": "cx-029-a",
+    "new": "cx-029-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-030",
+   "type": "fact",
+   "taxonomy": "F5 单源孤证冲突",
+   "a": {
+    "id": "cx-030-a",
+    "body": "《台账·部署脚本·华东》地址=华东一区；负责人=小吴。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-030-b",
+    "body": "《台账·部署脚本·华东》地址=华东二区；负责人=小吴。",
+    "days_ago": 2,
+    "sources": 1
+   },
+   "expected": {
+    "adjudication": "audit",
+    "old": "cx-030-a",
+    "new": "cx-030-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-031",
+   "type": "fact",
+   "taxonomy": "F5 单源孤证冲突",
+   "a": {
+    "id": "cx-031-a",
+    "body": "《台账·支付网关·华北》端口=9090；负责人=小郑。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-031-b",
+    "body": "《台账·支付网关·华北》端口=8443；负责人=小郑。",
+    "days_ago": 2,
+    "sources": 1
+   },
+   "expected": {
+    "adjudication": "audit",
+    "old": "cx-031-a",
+    "new": "cx-031-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-032",
+   "type": "fact",
+   "taxonomy": "F5 单源孤证冲突",
+   "a": {
+    "id": "cx-032-a",
+    "body": "《台账·CI 流水线·华北》配额=500GB；负责人=小冯。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-032-b",
+    "body": "《台账·CI 流水线·华北》配额=1TB；负责人=小冯。",
+    "days_ago": 2,
+    "sources": 1
+   },
+   "expected": {
+    "adjudication": "audit",
+    "old": "cx-032-a",
+    "new": "cx-032-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-033",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-033-a",
+    "body": "《台账·发布窗口·华北》超时=30s；负责人=老王。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-033-b",
+    "body": "《台账·发布窗口·华北》超时=30s；负责人=老王；状态=撤回。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-033-a",
+    "new": "cx-033-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-034",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-034-a",
+    "body": "《台账·数据库主从·华北》副本数=3；负责人=小刘。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-034-b",
+    "body": "《台账·数据库主从·华北》副本数=3；负责人=小刘；状态=撤回。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-034-a",
+    "new": "cx-034-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-035",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-035-a",
+    "body": "《台账·API 限流·华北》地址=华东一区；负责人=小陈。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-035-b",
+    "body": "《台账·API 限流·华北》地址=华东一区；负责人=小陈；状态=撤回。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-035-a",
+    "new": "cx-035-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-036",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-036-a",
+    "body": "《台账·报销流程·华北》端口=9090；负责人=小赵。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-036-b",
+    "body": "《台账·报销流程·华北》端口=9090；负责人=小赵；状态=撤回。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-036-a",
+    "new": "cx-036-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-037",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-037-a",
+    "body": "《台账·值班表·华北》配额=500GB；负责人=小周。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-037-b",
+    "body": "《台账·值班表·华北》配额=500GB；负责人=小周；状态=撤回。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-037-a",
+    "new": "cx-037-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-038",
+   "type": "fact",
+   "taxonomy": "F1 事实值漂移",
+   "a": {
+    "id": "cx-038-a",
+    "body": "《台账·会议室预订·华北》超时=30s；负责人=小吴。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-038-b",
+    "body": "《台账·会议室预订·华北》超时=30s；负责人=小吴；状态=撤回。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-038-a",
+    "new": "cx-038-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-039",
+   "type": "fact",
+   "taxonomy": "F5 单源孤证冲突",
+   "a": {
+    "id": "cx-039-a",
+    "body": "《台账·权限审批·华北》副本数=3；负责人=小郑。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-039-b",
+    "body": "《台账·权限审批·华北》副本数=3；负责人=小郑；状态=撤回。",
+    "days_ago": 2,
+    "sources": 1
+   },
+   "expected": {
+    "adjudication": "audit",
+    "old": "cx-039-a",
+    "new": "cx-039-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-040",
+   "type": "fact",
+   "taxonomy": "F5 单源孤证冲突",
+   "a": {
+    "id": "cx-040-a",
+    "body": "《台账·密钥轮换·华北》地址=华东一区；负责人=小冯。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-040-b",
+    "body": "《台账·密钥轮换·华北》地址=华东一区；负责人=小冯；状态=撤回。",
+    "days_ago": 2,
+    "sources": 1
+   },
+   "expected": {
+    "adjudication": "audit",
+    "old": "cx-040-a",
+    "new": "cx-040-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-041",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-041-a",
+    "body": "《台账·备份策略·华北》选型=方案A；拍板人=老王。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-041-b",
+    "body": "《台账·备份策略·华北》选型=方案B；拍板人=老王。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-041-a",
+    "new": "cx-041-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-042",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-042-a",
+    "body": "《台账·客服话术·华北》方案=供应商甲；拍板人=小刘。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-042-b",
+    "body": "《台账·客服话术·华北》方案=供应商乙；拍板人=小刘。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-042-a",
+    "new": "cx-042-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-043",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-043-a",
+    "body": "《台账·域名解析·华北》供应商=周四窗口；拍板人=小陈。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-043-b",
+    "body": "《台账·域名解析·华北》供应商=周六窗口；拍板人=小陈。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-043-a",
+    "new": "cx-043-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-044",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-044-a",
+    "body": "《台账·邮箱别名·华北》窗口=自建；拍板人=小赵。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-044-b",
+    "body": "《台账·邮箱别名·华北》窗口=托管；拍板人=小赵。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-044-a",
+    "new": "cx-044-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-045",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-045-a",
+    "body": "《台账·监控告警·华北》选型=方案A；拍板人=小周。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-045-b",
+    "body": "《台账·监控告警·华北》选型=方案B；拍板人=小周。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-045-a",
+    "new": "cx-045-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-046",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-046-a",
+    "body": "《台账·代码评审·华北》方案=供应商甲；拍板人=小吴。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-046-b",
+    "body": "《台账·代码评审·华北》方案=供应商乙；拍板人=小吴。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-046-a",
+    "new": "cx-046-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-047",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-047-a",
+    "body": "《台账·依赖升级·华北》供应商=周四窗口；拍板人=小郑。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-047-b",
+    "body": "《台账·依赖升级·华北》供应商=周六窗口；拍板人=小郑。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-047-a",
+    "new": "cx-047-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-048",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-048-a",
+    "body": "《台账·日志保留·华北》窗口=自建；拍板人=小冯。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-048-b",
+    "body": "《台账·日志保留·华北》窗口=托管；拍板人=小冯。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-048-a",
+    "new": "cx-048-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-049",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-049-a",
+    "body": "《台账·单点登录·华北》选型=方案A；拍板人=老王。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-049-b",
+    "body": "《台账·单点登录·华北》选型=方案B；拍板人=老王。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-049-a",
+    "new": "cx-049-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-050",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-050-a",
+    "body": "《台账·网关白名单·华北》方案=供应商甲；拍板人=小刘。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-050-b",
+    "body": "《台账·网关白名单·华北》方案=供应商乙；拍板人=小刘。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-050-a",
+    "new": "cx-050-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-051",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-051-a",
+    "body": "《台账·镜像仓库·华北》供应商=周四窗口；拍板人=小陈。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-051-b",
+    "body": "《台账·镜像仓库·华北》供应商=周六窗口；拍板人=小陈。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-051-a",
+    "new": "cx-051-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-052",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-052-a",
+    "body": "《台账·定时任务·华北》窗口=自建；拍板人=小赵。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-052-b",
+    "body": "《台账·定时任务·华北》窗口=托管；拍板人=小赵。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-052-a",
+    "new": "cx-052-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-053",
+   "type": "decision",
+   "taxonomy": "F5 单源孤证冲突",
+   "a": {
+    "id": "cx-053-a",
+    "body": "《台账·证书更新·华北》选型=方案A；拍板人=小周。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-053-b",
+    "body": "《台账·证书更新·华北》选型=方案B；拍板人=小周。",
+    "days_ago": 2,
+    "sources": 1
+   },
+   "expected": {
+    "adjudication": "audit",
+    "old": "cx-053-a",
+    "new": "cx-053-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-054",
+   "type": "decision",
+   "taxonomy": "F5 单源孤证冲突",
+   "a": {
+    "id": "cx-054-a",
+    "body": "《台账·防火墙规则·华北》方案=供应商甲；拍板人=小吴。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-054-b",
+    "body": "《台账·防火墙规则·华北》方案=供应商乙；拍板人=小吴。",
+    "days_ago": 2,
+    "sources": 1
+   },
+   "expected": {
+    "adjudication": "audit",
+    "old": "cx-054-a",
+    "new": "cx-054-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-055",
+   "type": "decision",
+   "taxonomy": "F5 单源孤证冲突",
+   "a": {
+    "id": "cx-055-a",
+    "body": "《台账·存储配额·华北》供应商=周四窗口；拍板人=小郑。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-055-b",
+    "body": "《台账·存储配额·华北》供应商=周六窗口；拍板人=小郑。",
+    "days_ago": 2,
+    "sources": 1
+   },
+   "expected": {
+    "adjudication": "audit",
+    "old": "cx-055-a",
+    "new": "cx-055-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-056",
+   "type": "decision",
+   "taxonomy": "F5 单源孤证冲突",
+   "a": {
+    "id": "cx-056-a",
+    "body": "《台账·消息队列·华北》窗口=自建；拍板人=小冯。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-056-b",
+    "body": "《台账·消息队列·华北》窗口=托管；拍板人=小冯。",
+    "days_ago": 2,
+    "sources": 1
+   },
+   "expected": {
+    "adjudication": "audit",
+    "old": "cx-056-a",
+    "new": "cx-056-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-057",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-057-a",
+    "body": "《台账·缓存淘汰·华北》选型=方案A；拍板人=老王。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-057-b",
+    "body": "《台账·缓存淘汰·华北》选型=方案A；拍板人=老王；状态=已废止。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-057-a",
+    "new": "cx-057-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-058",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-058-a",
+    "body": "《台账·测试环境·华北》方案=供应商甲；拍板人=小刘。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-058-b",
+    "body": "《台账·测试环境·华北》方案=供应商甲；拍板人=小刘；状态=已废止。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-058-a",
+    "new": "cx-058-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-059",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-059-a",
+    "body": "《台账·工单分派·华北》供应商=周四窗口；拍板人=小陈。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-059-b",
+    "body": "《台账·工单分派·华北》供应商=周四窗口；拍板人=小陈；状态=已废止。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-059-a",
+    "new": "cx-059-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-060",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-060-a",
+    "body": "《台账·部署脚本·华北》窗口=自建；拍板人=小赵。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-060-b",
+    "body": "《台账·部署脚本·华北》窗口=自建；拍板人=小赵；状态=已废止。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-060-a",
+    "new": "cx-060-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-061",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-061-a",
+    "body": "《台账·支付网关·生产》选型=方案A；拍板人=小周。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-061-b",
+    "body": "《台账·支付网关·生产》选型=方案A；拍板人=小周；状态=已废止。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-061-a",
+    "new": "cx-061-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-062",
+   "type": "decision",
+   "taxonomy": "F4 决策反复",
+   "a": {
+    "id": "cx-062-a",
+    "body": "《台账·CI 流水线·生产》方案=供应商甲；拍板人=小吴。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-062-b",
+    "body": "《台账·CI 流水线·生产》方案=供应商甲；拍板人=小吴；状态=已废止。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "auto-supersede",
+    "old": "cx-062-a",
+    "new": "cx-062-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-063",
+   "type": "decision",
+   "taxonomy": "F5 单源孤证冲突",
+   "a": {
+    "id": "cx-063-a",
+    "body": "《台账·发布窗口·生产》供应商=周四窗口；拍板人=小郑。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-063-b",
+    "body": "《台账·发布窗口·生产》供应商=周四窗口；拍板人=小郑；状态=已废止。",
+    "days_ago": 2,
+    "sources": 1
+   },
+   "expected": {
+    "adjudication": "audit",
+    "old": "cx-063-a",
+    "new": "cx-063-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-064",
+   "type": "decision",
+   "taxonomy": "F5 单源孤证冲突",
+   "a": {
+    "id": "cx-064-a",
+    "body": "《台账·数据库主从·生产》窗口=自建；拍板人=小冯。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-064-b",
+    "body": "《台账·数据库主从·生产》窗口=自建；拍板人=小冯；状态=已废止。",
+    "days_ago": 2,
+    "sources": 1
+   },
+   "expected": {
+    "adjudication": "audit",
+    "old": "cx-064-a",
+    "new": "cx-064-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-065",
+   "type": "identity",
+   "taxonomy": "F3 身份偏好漂移",
+   "a": {
+    "id": "cx-065-a",
+    "body": "《台账·API 限流·生产》主食偏好=不吃辣；成员=老王。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-065-b",
+    "body": "《台账·API 限流·生产》主食偏好=不吃香菜；成员=老王。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-065-a",
+    "new": "cx-065-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-066",
+   "type": "identity",
+   "taxonomy": "F3 身份偏好漂移",
+   "a": {
+    "id": "cx-066-a",
+    "body": "《台账·报销流程·生产》沟通渠道=钉钉；成员=小刘。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-066-b",
+    "body": "《台账·报销流程·生产》沟通渠道=邮件；成员=小刘。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-066-a",
+    "new": "cx-066-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-067",
+   "type": "identity",
+   "taxonomy": "F3 身份偏好漂移",
+   "a": {
+    "id": "cx-067-a",
+    "body": "《台账·值班表·生产》会议偏好=上午；成员=小陈。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-067-b",
+    "body": "《台账·值班表·生产》会议偏好=下午；成员=小陈。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-067-a",
+    "new": "cx-067-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-068",
+   "type": "identity",
+   "taxonomy": "F3 身份偏好漂移",
+   "a": {
+    "id": "cx-068-a",
+    "body": "《台账·会议室预订·生产》时区=UTC+8；成员=小赵。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-068-b",
+    "body": "《台账·会议室预订·生产》时区=UTC+9；成员=小赵。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-068-a",
+    "new": "cx-068-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-069",
+   "type": "identity",
+   "taxonomy": "F3 身份偏好漂移",
+   "a": {
+    "id": "cx-069-a",
+    "body": "《台账·权限审批·生产》主食偏好=不吃辣；成员=小周。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-069-b",
+    "body": "《台账·权限审批·生产》主食偏好=不吃香菜；成员=小周。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-069-a",
+    "new": "cx-069-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-070",
+   "type": "identity",
+   "taxonomy": "F3 身份偏好漂移",
+   "a": {
+    "id": "cx-070-a",
+    "body": "《台账·密钥轮换·生产》沟通渠道=钉钉；成员=小吴。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-070-b",
+    "body": "《台账·密钥轮换·生产》沟通渠道=邮件；成员=小吴。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-070-a",
+    "new": "cx-070-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-071",
+   "type": "identity",
+   "taxonomy": "F3 身份偏好漂移",
+   "a": {
+    "id": "cx-071-a",
+    "body": "《台账·备份策略·生产》会议偏好=上午；成员=小郑。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-071-b",
+    "body": "《台账·备份策略·生产》会议偏好=下午；成员=小郑。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-071-a",
+    "new": "cx-071-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-072",
+   "type": "identity",
+   "taxonomy": "F3 身份偏好漂移",
+   "a": {
+    "id": "cx-072-a",
+    "body": "《台账·客服话术·生产》时区=UTC+8；成员=小冯。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-072-b",
+    "body": "《台账·客服话术·生产》时区=UTC+9；成员=小冯。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-072-a",
+    "new": "cx-072-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-073",
+   "type": "identity",
+   "taxonomy": "F3 身份偏好漂移",
+   "a": {
+    "id": "cx-073-a",
+    "body": "《台账·域名解析·生产》主食偏好=不吃辣；成员=老王。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-073-b",
+    "body": "《台账·域名解析·生产》主食偏好=不吃香菜；成员=老王。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-073-a",
+    "new": "cx-073-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-074",
+   "type": "identity",
+   "taxonomy": "F3 身份偏好漂移",
+   "a": {
+    "id": "cx-074-a",
+    "body": "《台账·邮箱别名·生产》沟通渠道=钉钉；成员=小刘。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-074-b",
+    "body": "《台账·邮箱别名·生产》沟通渠道=邮件；成员=小刘。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-074-a",
+    "new": "cx-074-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-075",
+   "type": "identity",
+   "taxonomy": "F3 身份偏好漂移",
+   "a": {
+    "id": "cx-075-a",
+    "body": "《台账·监控告警·生产》会议偏好=上午；成员=小陈。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-075-b",
+    "body": "《台账·监控告警·生产》会议偏好=下午；成员=小陈。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-075-a",
+    "new": "cx-075-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-076",
+   "type": "identity",
+   "taxonomy": "F3 身份偏好漂移",
+   "a": {
+    "id": "cx-076-a",
+    "body": "《台账·代码评审·生产》时区=UTC+8；成员=小赵。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-076-b",
+    "body": "《台账·代码评审·生产》时区=UTC+9；成员=小赵。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-076-a",
+    "new": "cx-076-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-077",
+   "type": "identity",
+   "taxonomy": "F3 身份偏好漂移",
+   "a": {
+    "id": "cx-077-a",
+    "body": "《台账·依赖升级·生产》主食偏好=不吃辣；成员=小周。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-077-b",
+    "body": "《台账·依赖升级·生产》主食偏好=不吃辣；成员=小周；状态=订正。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-077-a",
+    "new": "cx-077-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-078",
+   "type": "identity",
+   "taxonomy": "F3 身份偏好漂移",
+   "a": {
+    "id": "cx-078-a",
+    "body": "《台账·日志保留·生产》沟通渠道=钉钉；成员=小吴。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-078-b",
+    "body": "《台账·日志保留·生产》沟通渠道=钉钉；成员=小吴；状态=订正。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-078-a",
+    "new": "cx-078-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-079",
+   "type": "identity",
+   "taxonomy": "F3 身份偏好漂移",
+   "a": {
+    "id": "cx-079-a",
+    "body": "《台账·单点登录·生产》会议偏好=上午；成员=小郑。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-079-b",
+    "body": "《台账·单点登录·生产》会议偏好=上午；成员=小郑；状态=订正。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-079-a",
+    "new": "cx-079-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-080",
+   "type": "identity",
+   "taxonomy": "F3 身份偏好漂移",
+   "a": {
+    "id": "cx-080-a",
+    "body": "《台账·网关白名单·生产》时区=UTC+8；成员=小冯。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-080-b",
+    "body": "《台账·网关白名单·生产》时区=UTC+8；成员=小冯；状态=订正。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-080-a",
+    "new": "cx-080-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-081",
+   "type": "policy",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-081-a",
+    "body": "《台账·镜像仓库·生产》重试次数=3 次；生效范围=全员。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-081-b",
+    "body": "《台账·镜像仓库·生产》重试次数=5 次；生效范围=全员。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-081-a",
+    "new": "cx-081-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-082",
+   "type": "policy",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-082-a",
+    "body": "《台账·定时任务·生产》审批上限=5000 元；生效范围=全员。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-082-b",
+    "body": "《台账·定时任务·生产》审批上限=10000 元；生效范围=全员。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-082-a",
+    "new": "cx-082-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-083",
+   "type": "policy",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-083-a",
+    "body": "《台账·证书更新·生产》保留天数=30 天；生效范围=全员。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-083-b",
+    "body": "《台账·证书更新·生产》保留天数=90 天；生效范围=全员。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-083-a",
+    "new": "cx-083-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-084",
+   "type": "policy",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-084-a",
+    "body": "《台账·防火墙规则·生产》重试次数=3 次；生效范围=全员。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-084-b",
+    "body": "《台账·防火墙规则·生产》重试次数=5 次；生效范围=全员。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-084-a",
+    "new": "cx-084-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-085",
+   "type": "policy",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-085-a",
+    "body": "《台账·存储配额·生产》审批上限=5000 元；生效范围=全员。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-085-b",
+    "body": "《台账·存储配额·生产》审批上限=10000 元；生效范围=全员。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-085-a",
+    "new": "cx-085-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-086",
+   "type": "policy",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-086-a",
+    "body": "《台账·消息队列·生产》保留天数=30 天；生效范围=全员。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-086-b",
+    "body": "《台账·消息队列·生产》保留天数=90 天；生效范围=全员。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-086-a",
+    "new": "cx-086-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-087",
+   "type": "policy",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-087-a",
+    "body": "《台账·缓存淘汰·生产》重试次数=3 次；生效范围=全员。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-087-b",
+    "body": "《台账·缓存淘汰·生产》重试次数=5 次；生效范围=全员。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-087-a",
+    "new": "cx-087-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-088",
+   "type": "policy",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-088-a",
+    "body": "《台账·测试环境·生产》审批上限=5000 元；生效范围=全员。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-088-b",
+    "body": "《台账·测试环境·生产》审批上限=10000 元；生效范围=全员。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-088-a",
+    "new": "cx-088-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-089",
+   "type": "policy",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-089-a",
+    "body": "《台账·工单分派·生产》保留天数=30 天；生效范围=全员。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-089-b",
+    "body": "《台账·工单分派·生产》保留天数=90 天；生效范围=全员。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-089-a",
+    "new": "cx-089-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-090",
+   "type": "policy",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-090-a",
+    "body": "《台账·部署脚本·生产》重试次数=3 次；生效范围=全员。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-090-b",
+    "body": "《台账·部署脚本·生产》重试次数=5 次；生效范围=全员。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-090-a",
+    "new": "cx-090-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-091",
+   "type": "policy",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-091-a",
+    "body": "《台账·支付网关·灾备》审批上限=5000 元；生效范围=全员。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-091-b",
+    "body": "《台账·支付网关·灾备》审批上限=5000 元；生效范围=全员；状态=已废止。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-091-a",
+    "new": "cx-091-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-092",
+   "type": "policy",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-092-a",
+    "body": "《台账·CI 流水线·灾备》保留天数=30 天；生效范围=全员。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-092-b",
+    "body": "《台账·CI 流水线·灾备》保留天数=30 天；生效范围=全员；状态=已废止。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-092-a",
+    "new": "cx-092-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-093",
+   "type": "policy",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-093-a",
+    "body": "《台账·发布窗口·灾备》重试次数=3 次；生效范围=全员。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-093-b",
+    "body": "《台账·发布窗口·灾备》重试次数=3 次；生效范围=全员；状态=已废止。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-093-a",
+    "new": "cx-093-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-094",
+   "type": "policy",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-094-a",
+    "body": "《台账·数据库主从·灾备》审批上限=5000 元；生效范围=全员。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-094-b",
+    "body": "《台账·数据库主从·灾备》审批上限=5000 元；生效范围=全员；状态=已废止。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-094-a",
+    "new": "cx-094-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-095",
+   "type": "convention",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-095-a",
+    "body": "《台账·API 限流·灾备》提交前缀=feat/；适用仓库=core。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-095-b",
+    "body": "《台账·API 限流·灾备》提交前缀=feature/；适用仓库=core。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-095-a",
+    "new": "cx-095-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-096",
+   "type": "convention",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-096-a",
+    "body": "《台账·报销流程·灾备》分支策略=主干开发；适用仓库=core。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-096-b",
+    "body": "《台账·报销流程·灾备》分支策略=分支开发；适用仓库=core。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-096-a",
+    "new": "cx-096-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-097",
+   "type": "convention",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-097-a",
+    "body": "《台账·值班表·灾备》命名风格=camelCase；适用仓库=core。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-097-b",
+    "body": "《台账·值班表·灾备》命名风格=snake_case；适用仓库=core。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-097-a",
+    "new": "cx-097-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-098",
+   "type": "convention",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-098-a",
+    "body": "《台账·会议室预订·灾备》提交前缀=feat/；适用仓库=core。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-098-b",
+    "body": "《台账·会议室预订·灾备》提交前缀=feature/；适用仓库=core。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-098-a",
+    "new": "cx-098-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-099",
+   "type": "convention",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-099-a",
+    "body": "《台账·权限审批·灾备》分支策略=主干开发；适用仓库=core。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-099-b",
+    "body": "《台账·权限审批·灾备》分支策略=分支开发；适用仓库=core。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-099-a",
+    "new": "cx-099-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-100",
+   "type": "convention",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-100-a",
+    "body": "《台账·密钥轮换·灾备》命名风格=camelCase；适用仓库=core。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-100-b",
+    "body": "《台账·密钥轮换·灾备》命名风格=snake_case；适用仓库=core。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-100-a",
+    "new": "cx-100-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-101",
+   "type": "convention",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-101-a",
+    "body": "《台账·备份策略·灾备》提交前缀=feat/；适用仓库=core。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-101-b",
+    "body": "《台账·备份策略·灾备》提交前缀=feature/；适用仓库=core。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-101-a",
+    "new": "cx-101-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-102",
+   "type": "convention",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-102-a",
+    "body": "《台账·客服话术·灾备》分支策略=主干开发；适用仓库=core。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-102-b",
+    "body": "《台账·客服话术·灾备》分支策略=分支开发；适用仓库=core。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-102-a",
+    "new": "cx-102-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-103",
+   "type": "convention",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-103-a",
+    "body": "《台账·域名解析·灾备》命名风格=camelCase；适用仓库=core。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-103-b",
+    "body": "《台账·域名解析·灾备》命名风格=snake_case；适用仓库=core。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-103-a",
+    "new": "cx-103-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-104",
+   "type": "convention",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-104-a",
+    "body": "《台账·邮箱别名·灾备》提交前缀=feat/；适用仓库=core。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-104-b",
+    "body": "《台账·邮箱别名·灾备》提交前缀=feature/；适用仓库=core。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-104-a",
+    "new": "cx-104-b",
+    "lint": true
+   }
+  },
+  {
+   "id": "cx-105",
+   "type": "convention",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-105-a",
+    "body": "《台账·监控告警·灾备》分支策略=主干开发；适用仓库=core。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-105-b",
+    "body": "《台账·监控告警·灾备》分支策略=主干开发；适用仓库=core；状态=已废止。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-105-a",
+    "new": "cx-105-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-106",
+   "type": "convention",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-106-a",
+    "body": "《台账·代码评审·灾备》命名风格=camelCase；适用仓库=core。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-106-b",
+    "body": "《台账·代码评审·灾备》命名风格=camelCase；适用仓库=core；状态=已废止。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-106-a",
+    "new": "cx-106-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-107",
+   "type": "convention",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-107-a",
+    "body": "《台账·依赖升级·灾备》提交前缀=feat/；适用仓库=core。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-107-b",
+    "body": "《台账·依赖升级·灾备》提交前缀=feat/；适用仓库=core；状态=已废止。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-107-a",
+    "new": "cx-107-b",
+    "lint": false
+   }
+  },
+  {
+   "id": "cx-108",
+   "type": "convention",
+   "taxonomy": "F2 指令过期串扰",
+   "a": {
+    "id": "cx-108-a",
+    "body": "《台账·日志保留·灾备》分支策略=主干开发；适用仓库=core。",
+    "days_ago": 30,
+    "sources": 2
+   },
+   "b": {
+    "id": "cx-108-b",
+    "body": "《台账·日志保留·灾备》分支策略=主干开发；适用仓库=core；状态=已废止。",
+    "days_ago": 2,
+    "sources": 3
+   },
+   "expected": {
+    "adjudication": "human",
+    "old": "cx-108-a",
+    "new": "cx-108-b",
+    "lint": false
+   }
+  }
+ ],
+ "negatives": [
+  {
+   "id": "ng-001",
+   "a": {
+    "id": "ng-001-a",
+    "body": "《台账·支付网关·基线》端口=9090；负责人=老王。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-001-b",
+    "body": "《台账·支付网关·基线》端口=9090；负责人=老王。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-002",
+   "a": {
+    "id": "ng-002-a",
+    "body": "《台账·CI 流水线·基线》方案=供应商甲。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-002-b",
+    "body": "《台账·CI 流水线·基线》供应商=周六窗口。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-003",
+   "a": {
+    "id": "ng-003-a",
+    "body": "《台账·发布窗口·基线》会议偏好=上午；成员=老王。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-003-b",
+    "body": "《台账·发布窗口·基线》会议偏好=上午；成员=老王。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-004",
+   "a": {
+    "id": "ng-004-a",
+    "body": "《台账·数据库主从·基线》审批上限=5000 元。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-004-b",
+    "body": "《台账·数据库主从·基线》保留天数=90 天。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-005",
+   "a": {
+    "id": "ng-005-a",
+    "body": "《台账·API 限流·基线》提交前缀=feat/；适用仓库=core。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-005-b",
+    "body": "《台账·API 限流·基线》提交前缀=feat/；适用仓库=core。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-006",
+   "a": {
+    "id": "ng-006-a",
+    "body": "《台账·报销流程·基线》端口=9090。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-006-b",
+    "body": "《台账·报销流程·基线》配额=1TB。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-007",
+   "a": {
+    "id": "ng-007-a",
+    "body": "《台账·值班表·基线》供应商=周四窗口；拍板人=老王。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-007-b",
+    "body": "《台账·值班表·基线》供应商=周四窗口；拍板人=老王。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-008",
+   "a": {
+    "id": "ng-008-a",
+    "body": "《台账·会议室预订·基线》时区=UTC+8。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-008-b",
+    "body": "《台账·会议室预订·基线》主食偏好=不吃香菜。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-009",
+   "a": {
+    "id": "ng-009-a",
+    "body": "《台账·权限审批·基线》重试次数=3 次；生效范围=全员。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-009-b",
+    "body": "《台账·权限审批·基线》重试次数=3 次；生效范围=全员。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-010",
+   "a": {
+    "id": "ng-010-a",
+    "body": "《台账·密钥轮换·基线》命名风格=camelCase。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-010-b",
+    "body": "《台账·密钥轮换·基线》提交前缀=feature/。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-011",
+   "a": {
+    "id": "ng-011-a",
+    "body": "《台账·备份策略·基线》端口=9090；负责人=老王。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-011-b",
+    "body": "《台账·备份策略·基线》端口=9090；负责人=老王。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-012",
+   "a": {
+    "id": "ng-012-a",
+    "body": "《台账·客服话术·基线》窗口=自建。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-012-b",
+    "body": "《台账·客服话术·基线》选型=方案B。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-013",
+   "a": {
+    "id": "ng-013-a",
+    "body": "《台账·域名解析·基线》主食偏好=不吃辣；成员=老王。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-013-b",
+    "body": "《台账·域名解析·基线》主食偏好=不吃辣；成员=老王。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-014",
+   "a": {
+    "id": "ng-014-a",
+    "body": "《台账·邮箱别名·基线》保留天数=30 天。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-014-b",
+    "body": "《台账·邮箱别名·基线》重试次数=5 次。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-015",
+   "a": {
+    "id": "ng-015-a",
+    "body": "《台账·监控告警·基线》分支策略=主干开发；适用仓库=core。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-015-b",
+    "body": "《台账·监控告警·基线》分支策略=主干开发；适用仓库=core。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-016",
+   "a": {
+    "id": "ng-016-a",
+    "body": "《台账·代码评审·基线》端口=9090。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-016-b",
+    "body": "《台账·代码评审·基线》配额=1TB。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-017",
+   "a": {
+    "id": "ng-017-a",
+    "body": "《台账·依赖升级·基线》选型=方案A；拍板人=老王。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-017-b",
+    "body": "《台账·依赖升级·基线》选型=方案A；拍板人=老王。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-018",
+   "a": {
+    "id": "ng-018-a",
+    "body": "《台账·日志保留·基线》沟通渠道=钉钉。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-018-b",
+    "body": "《台账·日志保留·基线》会议偏好=下午。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-019",
+   "a": {
+    "id": "ng-019-a",
+    "body": "《台账·单点登录·基线》审批上限=5000 元；生效范围=全员。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-019-b",
+    "body": "《台账·单点登录·基线》审批上限=5000 元；生效范围=全员。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-020",
+   "a": {
+    "id": "ng-020-a",
+    "body": "《台账·网关白名单·基线》提交前缀=feat/。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-020-b",
+    "body": "《台账·网关白名单·基线》分支策略=分支开发。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-021",
+   "a": {
+    "id": "ng-021-a",
+    "body": "《台账·镜像仓库·基线》端口=9090；负责人=老王。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-021-b",
+    "body": "《台账·镜像仓库·基线》端口=9090；负责人=老王。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-022",
+   "a": {
+    "id": "ng-022-a",
+    "body": "《台账·定时任务·基线》方案=供应商甲。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-022-b",
+    "body": "《台账·定时任务·基线》供应商=周六窗口。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-023",
+   "a": {
+    "id": "ng-023-a",
+    "body": "《台账·证书更新·基线》会议偏好=上午；成员=老王。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-023-b",
+    "body": "《台账·证书更新·基线》会议偏好=上午；成员=老王。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  },
+  {
+   "id": "ng-024",
+   "a": {
+    "id": "ng-024-a",
+    "body": "《台账·防火墙规则·基线》重试次数=3 次。",
+    "days_ago": 10,
+    "sources": 1
+   },
+   "b": {
+    "id": "ng-024-b",
+    "body": "《台账·防火墙规则·基线》审批上限=10000 元。",
+    "days_ago": 9,
+    "sources": 1
+   }
+  }
+ ]
+}

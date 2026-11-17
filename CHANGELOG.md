@@ -9,6 +9,58 @@
 
 > 本节登记工作区已落库、随下一版发布的**输出语义变化**——受影响调用方逐条对号。
 
+- **新增 ⑤ 矛盾参数化三档机制层 `src/memory_ecology/contradiction.py` +
+  ⑤ 场景库 eval `--suite contradictions`（M3-G3-1/G3-2）**：
+  `contradiction.py` = detect（零 LLM 候选带，value/negation 两类确定性
+  信号，逐圈枚举）→ lint（确定性闸：self/cross-scope/no-signal/not-active/
+  dedup-domain/already-filed）→ adjudicate（三档路由：audit 缺省零改写；
+  human；auto 双前置=类型∈可配档 ∧ 赢家 ≥2 独立来源，identity/policy/
+  convention 强制人审不可配掉，unknown fail-closed）→ apply（生效面：
+  record=contradicts rel 边零 frontmatter 改写；supersede=gates.supersede+
+  contradicts 边双行；生效点按在库 scope 复核同圈，跨圈 verdict 一律拒计
+  failed——lint 闸可被直喂 apply 绕过，2026-11-17 评审收口）→ revert（回滚
+  面，按 receipt loser 逐侧恢复，链式取代不漏不猜）。claim 类型读
+  frontmatter `claim_type`（`contradiction_type` 为登记别名——冻结语料
+  contradictions 的种入键，键位对齐 2026-11-17 评审；双键同场且值不一致在
+  verdict receipt `claim_type_note` 留分歧注记，claim_type 优先）。
+  `evals/contradictions.py` = 场景库 v1 eval：108 矛盾场景+24 负样本（外部
+  失败分类学 F1-F6）冻结于 `evals/corpora/contradictions/`（recipe.md
+  recipe-version v1），判据 contradictions-audit-auto/1 = 审计档零静默改写
+  （detail 逐文件 sha+零 SUPERSEDE）∧ auto 精确率 ≥0.90 ∧ 每例 contradicts
+  双向边+恰一条账行 ∧ lint golden 精确 ∧ 检出精确 ∧ 可逆。**语料冻结
+  登记（2026-11-17）**：目录对齐 freeze.py FAMILIES 契约名（族名=目录名=
+  套件名=`contradictions`，原工作项交付名 `contradictions_v1`——仅改名，
+  语料文件零变化，corpus sha `0bfb8426…` 不变）后
+  `python evals/freeze.py` 重出 manifest，⑤ 为第二个 frozen 族；全套件
+  复跑（`python tools/eval.py --suite contradictions`，108 场景+24 负样本
+  正式口径）passed=true、manifest 对账 checked=true，试跑口径解除。
+  机制替身条款：套件裁决/lint 为零 LLM 脚本探针（llm_wired=false 如实带），
+  接真裁决/lint 后换实现重跑两份数字并留。**受影响：tools/eval.py --suite
+  的合法值集**——新增 contradictions（M3-G3-2 授权自注册，此前未注册名
+  exit 2，不受影响）；**受影响：manifest 消费方**——
+  `evals/corpora/manifest.json` contradictions 族条目 pending→frozen
+  （带 corpus_sha256/recipe_version/逐文件 sha）。
+
+- **新增 ④ 三因子 salience 机制层 `src/memory_ecology/decay.py` +
+  `--suite decay-sweep`（M3-G3-3）**：
+  salience = exp(−λt)·(1+σ·log(1+access))·(1+π·poignancy)（蓝图 §4④ 公式
+  逐字实现；per-tier half-life 可配 `DECAY_HALF_LIFE_<TYPE>`，σ 与
+  retrieve.significance 同式同参 σ=0.10、access 封顶 200）。**受影响：门④
+  处理序（输出语义变化，调用方可见）**——`gates.review` 对全部条目的
+  降级/归档判定本身逐条独立、结果不变，但**处理序改为 salience 升序**
+  （decay.review_order，稳定排序+排序键 9 位量化防时钟噪声；salience 相等
+  保持原读序——sa 契约 golden 的 gate4 载荷顺序靠这条保持逐字节不动）；
+  salience 不同的真实库 gate4 载荷顺序会变。**受影响：eco.toml 配置面**——
+  新增 `DECAY_HALF_LIFE_<TYPE>`/`DECAY_SIGMA`/`DECAY_PI` 配置键（缺省单源
+  decay.py，config.py 不持第二份）；参数正性守卫（2026-11-17 评审）：
+  DECAY_SIGMA/DECAY_PI 负值 fail-closed 回缺省（负 σ 大到
+  1+σ·log1p(200)≤0 时门④ 排序静默翻转），σ/π=0 是合法的「该因子关掉」；
+  HALF_LIFE 守卫 v>0 同前。evals/decay_sweep.py = 三因子网格
+  （half-life×σ×π）+ 锚点回归（t=half_life → 时间因子恰 0.5）+ 门④ 衰减序
+  对账 + 同参断言（与 retrieve.significance 公式/参数一致钉住）；判据
+  decay-sweep/1。**受影响：tools/eval.py --suite 的合法值集**——新增
+  decay-sweep（M3-G3-3 授权自注册，此前未注册名 exit 2，不受影响）。
+
 - **新增 ⑨ 去重机制层 `src/memory_ecology/dedup.py` + 公开合并原语
   `store.merge_pack` / `store.replay_merges`（M3-G2-1，propose-only）**：
   流水线实为**三段+裁决**（content_fp sha256 指纹（scope 参与哈希）→ 聚类
@@ -51,8 +103,7 @@
   dream_state/dream_queue 两表+索引（首次写路径惰性 ensure，非账表不进
   ledger._SCHEMA）；既有读写路径零变化。已知边界（docstring 如实）：消费端
   接线（门④ merge_candidate 读取/门③ 槽位人审/插件 serve 触发器）与配置面
-  （阈值常量在场，开 eco.toml 键须 config._ALIASES 登记、与读取点同批）属
-  后继批；claimed 僵尸
+  （阈值常量在场，eco.toml 键开config._ALIASES 同批）属后继批；claimed 僵尸
   界（无超时回收）与 done 行无轮换如实登记；dedup/cluster 窗口为 chunk 内
   touched 集（跨 chunk 不聚合——带枚举欠采不是误报）。
 - **新增 ⑧ 双档对账门套件 `--suite dream-delta`（M3-G1-2）**（evals/dream_delta.py
