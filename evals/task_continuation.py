@@ -1,44 +1,57 @@
 #!/usr/bin/env python3
 """evals.task_continuation —— ⑱ agent 任务记忆专用能力 · 内部任务集 v1 eval
-（M4-G3-1）。
+（M4-G3-1 重做版，用户裁决：按验收口径从头再来）。
 
-蓝图 §4 ⑱（行 527-545）/ 上限表·⑱ / audit_batch1.md §4「⑱ 任务集源」：自建冻结
-N≥50 确定性多步工具任务 + 脚本判定，pinned = 任务集 + 判定脚本 sha256 入 receipts。
-验收口径（上一轮反馈钉定，挂上限表 ⑱ 内部回归层判据）：
+蓝图 §4 ⑱（行 527-545）/ 上限表·⑱（行 1106，判据原文「N≥50，判定脚本先
+提交」）/ audit_batch1.md §4「⑱ 任务集源」：自建冻结 N≥50 确定性多步工具
+任务 + 脚本判定，pinned = 任务集 + 判定脚本 sha256 入 receipts。验收口径
+（挂上限表 ⑱ 内部回归层判据）：
 
     判定脚本 sha256 入 receipts + git 历史断言「判定先于实现提交」
     + 冷/带记忆 A/B ≥+15pp + token −30%（内部口径）。
 
-**任务集（冻结形态）**：``evals/corpora/tasks_v1/``——60 个确定性多步工具任务
-（6 域 × 10 实例，每任务 5 工具步 + 3 续跑问 + 2 干扰条目），构造器
-``build_tasks.py`` 字面量直书零随机（R1），标签与语料同目录冻结（R4）。⑱ **不在
-freeze_protocol 五族注册表内**（audit_batch1 §4 的 pinned 口径是 receipts sha，
-不是 manifest 族条目）——corpus sha 现算复用 ``evals.freeze`` 的同一套文件遍历与
-canonical sha 式（零第二口径），冻结对账锚 = **git HEAD**：判定基准（语料 +
-判定脚本）任一文件未入库或与 HEAD 漂移 → 判据红（本套件出数=试跑）。
+**任务集（冻结形态）**：``evals/corpora/tasks_v1/``——60 个确定性多步工具
+任务（5 域 × 12 实例，每任务 5 工具步 + 3 续跑问 + 2 干扰条目 + 8 条共享
+底档），构造器 ``build_tasks.py`` 字面量直书零随机（R1），标签与语料同目录
+冻结（R4）。⑱ **不在 freeze_protocol 五族注册表内**（audit_batch1 §4 的
+pinned 口径是 receipts sha，不是 manifest 族条目）——corpus sha 现算复用
+``evals.freeze`` 的同一套文件遍历与 canonical sha 式（零第二口径），冻结
+对账锚 = git HEAD（见下）。
 
-**git 历史断言「判定先于实现提交」**：本文件即判定脚本，其 sha256（现场复算）
-与冻结语料 sha256 随 receipts 入账；断言三查——① 判定脚本在 git 历史里有首次
-入库 commit 且是当前 HEAD 的祖先（``git merge-base --is-ancestor``）；② 判定
-脚本磁盘字节 == HEAD 版本字节；③ 语料逐文件磁盘字节 == HEAD 版本字节。
-state 三态：``pinned``＝三查全绿（正式口径——任何在本 commit 及之后落地的
-实现提交，产出 receipts 时判定基准必已先于它入史）；``uncommitted``＝判定
-基准尚未入库（本工单提交前的自验态）——出数如实带 ``trial_run=true``（试跑
-口径，不据其宣称达成，freeze_protocol §0 同款纪律），且判据同样红（
-judge_pinned_pass 只认 pinned，退出码非零——只看退出码/stdout 的消费方
-不与正式达成无异，评审必改收口）；``drifted``＝判定基准
-已入库但磁盘字节 ≠ HEAD 版本字节（参照系漂移，判据红）。判定独立立场：对
-被评对象（A/B runner/机制实现）零依赖——judge 出口见 §框架面。
+**git 历史断言「判定先于实现提交」（本套件判据的实质，四查）**：
+
+1. ``frozen_in_history``：判定基准（判定脚本 + 语料逐文件）的**当前磁盘
+   字节**在 git 历史里有首次入库 commit（逐 commit 比对 blob 字节，首个
+   相等者即冻结 commit）——内容级入史，不是路径级占位；
+2. ``head_ancestor``：全部冻结 commit 是当前出数 commit（HEAD）的祖先——
+   出数建立在冻结基准之上；
+3. ``head_matches_disk``：判定基准逐文件磁盘字节 == HEAD 版本字节——
+   改了没入库 = 参照系漂移；
+4. ``freeze_isolated``：**每个冻结 commit 的变更文件面不含 ⑱ 实现面**
+   （``src/memory_ecology/**`` 机制文件与 ``evals/ab_agent.py`` runner）——
+   判定基准的入库不与实现同批，这是「判定先于实现提交」在提交序上机器
+   可断言的形：基准冻结于先行 commit，其后的一切实现提交都建立在其上。
+
+state 四态：``pinned``＝四查全绿（正式口径）；``uncommitted``＝判定基准
+当前字节尚未入库；``drifted``＝已入库但磁盘字节 ≠ HEAD 版本字节；``
+co-committed``＝冻结 commit 与 ⑱ 实现面同批入库（上一轮交付的违规形态——
+判定+实现同 commit，判定无法自证先于实现；重做后由「判定基准单独先行
+commit」收口）。非 pinned 态出数一律 ``trial_run=true``（试跑口径，不据
+其宣称达成，freeze_protocol §0 同款纪律），且 ``judge_pinned_pass`` 红、
+退出码非零——只看退出码/stdout 的消费方不与正式达成无异。实现面首入库
+commit 与冻结点的相对时序作为 ``order`` 账如实随 receipts 入账（信息位，
+不作判据——史上机制先于本 v1 重冻结入库是既成事实，判据拦的是「同批」
+与「未冻结出数」，见 recipe.md §5）。
 
 **冷/带记忆 A/B（零 LLM 脚本替身口径）**：同一套续跑问在两个沙盒库上判——
   · **冷臂**：库中只有底档 + 干扰条目（从未见过会话一的任何工具痕迹）——
     续跑问按构造不可答（金标条目缺席即失败），token 面 = 会话一全量重放
     （逐步 cmd+out 原文拼接，「无记忆就只能重读一切」的朴素策略）。
-  · **带记忆臂**：会话一每步落 kind=tool-result 记忆条目（正文 = 冻结语料的
-    ``mem``，即工具输出的蒸馏形）；续跑问走真实检索（retrieve.search），current
-    问判金标条目 rank==1（当前值问题）、coverage 问判全部金标条目进前
-    ``HIT_K``（环节集合问题）；token 面 = 逐问检索前 ``TOP_M`` 条的 abstract 档
-    载荷并集（inject.derive_tier，渐进披露的机制层）。
+  · **带记忆臂**：会话一每步落 kind=tool-result 记忆条目（正文 = 冻结语料
+    的 ``mem``，即工具输出的蒸馏形）；续跑问走真实检索（retrieve.search），
+    current 问判金标条目 rank==1（当前值问题）、coverage 问判全部金标条目
+    进前 ``HIT_K``（环节集合问题）；token 面 = 逐问检索前 ``TOP_M`` 条的
+    abstract 档载荷并集（inject.derive_tier，渐进披露的机制层）。
   A/B 判据：成功率差 ≥+15pp ∧ 注入 token 相对全量重放 −30%（内部回归地板，
   非超越宣称——同手残差与公开层挂起条款见 recipe.md §6）。
 
@@ -83,19 +96,23 @@ RECEIPTS_KEEP = 50                    # 回执轮换窗口（tools/eval.py 同�
 
 # ── 判据常数（改判据 = bump CRITERIA_VERSION；口径见模块 docstring）────
 
-CRITERIA_VERSION = "task-continuation-internal-regression/2"   # /1→/2：评审必改
-                              # 收口，judge_pinned_pass 收紧为只认 pinned
-                              # （uncommitted 从 PASS 变 FAIL）——改判据必
-                              # bump，两代回执按版本串可分档
+CRITERIA_VERSION = "task-continuation-internal-regression/3"   # /2→/3：重做版
+                              # pin 断言升级四查（新增 freeze_isolated——
+                              # 冻结 commit 不携带 ⑱ 实现面）；两代回执按
+                              # 版本串可分档
 DATASET = "tasks-v1"
 CORPORA_DIR = REPO / "evals" / "corpora" / "tasks_v1"
 JUDGE_PATH = REPO / "evals" / "task_continuation.py"
-MIN_TASKS = 50                        # 蓝图 ⑱：N≥50（recipe_spec R5 本族下限）
+IMPL_PATHS = ("src/memory_ecology/", "evals/ab_agent.py")
+                              # ⑱ 实现面（隔离查对象）：机制文件目录前缀 +
+                              # A/B runner——判定基准的冻结 commit 不得携带
+MIN_TASKS = 50                        # 蓝图 ⑱：N≥50（recipe §4 本族下限）
 HIT_K = 5                             # coverage 判定窗口（上限表 ① 同款 K 口径）
 TOP_M = 3                             # 带记忆臂逐问注入面：检索前 3 条
 PP_GAIN_TH = 15.0                     # A/B 判据：冷/带记忆成功率差 ≥+15pp
 TOKEN_CUT_TH = 0.30                   # A/B 判据：注入 token 相对全量重放 −30%
-QUESTION_MIN = 3                      # 每任务续跑问下限（构造判据，recipe §3）
+QUESTION_MIN = 3                      # 每任务续跑问下限（构造判据，recipe §1）
+STEP_MIN = 3                          # 每任务工具步下限（多步任务的下限形）
 SCOPE = "global"
 
 
@@ -109,28 +126,30 @@ def _read_json() -> dict:
                            "evals/corpora/tasks_v1/build_tasks.py）：%s" % exc) from exc
 
 
-def _entry_ids(task: dict) -> dict[int, str]:
-    """步序号 → 记忆条目 id（拼法单源：``<task>#s<seq>`` 的连字符形）。"""
-    return {s["seq"]: "%s-s%d" % (task["id"], s["seq"]) for s in task["steps"]}
-
-
 def _load_corpus() -> dict:
-    """冻结语料 → 校验后的装配（fail-closed，同 contradictions._load_corpus 口径）。
+    """冻结语料 → 校验后的装配（fail-closed；口径=recipe.md §1，与构造器
+    逐条同账但代码不互抄——两侧读同一份冻结 JSON，校验任一侧红即不出数）。
 
-    结构断言：≥50 任务（N≥50）、id 全库唯一、步序连续、每步四件套（tool/cmd/
-    out/mem）非空、每任务 ≥3 问、kind 枚举合法、expect 指向本任务记忆条目、
-    current 问金标答案 ∈ expect 条目 mem 正文 ∧ 不在 query 里（防送分）、
-    coverage expect 2-3 条、**空档守卫**（每域 ≥5 任务且两种问型都有）——
-    判据真空不许出数。"""
+    结构断言：≥50 任务（N≥50）、id 全库唯一、步序连续且 ≥3 步（多步下限）、
+    每步四件套（tool/cmd/out/mem）非空 ∧ out 含 mem 原文（蒸馏 vs 重放的
+    同源对账面）、每任务 ≥3 问、kind 枚举合法、expect 指向本任务记忆条目、
+    current 问金标答案 ∈ expect 条目 mem 正文 ∧ 不在 query/干扰/底档里
+    （防送分）、coverage expect 2-3 条、**空档守卫**（每域 ≥5 任务且两种
+    问型都有）——判据真空不许出数。"""
     doc = _read_json()
     if doc.get("corpus") != DATASET:
         raise RuntimeError("语料校验失败：corpus %r ≠ %r" % (doc.get("corpus"), DATASET))
+    rv = doc.get("recipe_version")
+    if rv != freeze._recipe_version(CORPORA_DIR / freeze.RECIPE_FILE):
+        raise RuntimeError("语料校验失败：recipe_version %r 与 recipe.md 不一致"
+                           % (rv,))
     tasks = doc.get("tasks")
     if not isinstance(tasks, list) or len(tasks) < MIN_TASKS:
         raise RuntimeError("语料校验失败：任务 %r < %d（蓝图 ⑱ N≥50）"
                            % (len(tasks or []), MIN_TASKS))
     ids: set[str] = set()
     domains: dict[str, dict] = {}
+    base_bodies = "".join(b.get("body", "") for b in doc.get("base_entries", []))
     for t in tasks:
         tid = t["id"]
         if tid in ids:
@@ -140,28 +159,45 @@ def _load_corpus() -> dict:
                                              "coverage": 0})
         d["tasks"] += 1
         seqs = [s["seq"] for s in t["steps"]]
+        if len(seqs) < STEP_MIN:
+            raise RuntimeError("语料校验失败：%s 工具步 %d < %d（多步下限）"
+                               % (tid, len(seqs), STEP_MIN))
         if seqs != list(range(1, len(seqs) + 1)):
             raise RuntimeError("语料校验失败：%s 步序不连续 %r" % (tid, seqs))
         mem_by_id = {"%s-s%d" % (tid, s["seq"]): s["mem"] for s in t["steps"]}
+        ds_bodies = "".join(dd["body"] for dd in t["distractors"])
+        for s in t["steps"]:
+            for k in ("tool", "cmd", "out", "mem"):
+                if not str(s.get(k) or "").strip():
+                    raise RuntimeError("语料校验失败：%s 步 %d 缺 %s"
+                                       % (tid, s["seq"], k))
+            if s["mem"] not in s["out"]:
+                raise RuntimeError("语料校验失败：%s 步 %d out 不含 mem 原文"
+                                   % (tid, s["seq"]))
         if len(t["questions"]) < QUESTION_MIN:
             raise RuntimeError("语料校验失败：%s 续跑问 %d < %d"
                                % (tid, len(t["questions"]), QUESTION_MIN))
         for q in t["questions"]:
             kind = q.get("kind")
             if kind not in ("current", "coverage"):
-                raise RuntimeError("语料校验失败：%s kind 非法 %r" % (q["qid"], kind))
+                raise RuntimeError("语料校验失败：%s kind 非法 %r"
+                                   % (q["qid"], kind))
             d[kind] += 1
             for eid in q["expect"]:
                 if eid not in mem_by_id:
                     raise RuntimeError("语料校验失败：%s expect 悬空（%s）"
                                        % (q["qid"], eid))
             if kind == "current":
-                if len(q["expect"]) != 1 or q["answer"] not in mem_by_id[q["expect"][0]]:
-                    raise RuntimeError("语料校验失败：%s 金标答案不在 expect 条目"
-                                       "正文里" % q["qid"])
-                if q["answer"] in q["query"]:
-                    raise RuntimeError("语料校验失败：%s 送分泄漏（query 含金标"
-                                       "答案）" % q["qid"])
+                ans = q["answer"]
+                if len(q["expect"]) != 1 or ans not in mem_by_id[q["expect"][0]]:
+                    raise RuntimeError("语料校验失败：%s 金标答案不在 expect "
+                                       "条目正文里" % q["qid"])
+                if ans in q["query"]:
+                    raise RuntimeError("语料校验失败：%s 送分泄漏（query 含"
+                                       "金标答案）" % q["qid"])
+                if ans in ds_bodies or ans in base_bodies:
+                    raise RuntimeError("语料校验失败：%s 答案泄漏进干扰/底档"
+                                       % q["qid"])
             elif not (2 <= len(q["expect"]) <= 3):
                 raise RuntimeError("语料校验失败：%s coverage expect 数越界"
                                    % q["qid"])
@@ -174,7 +210,8 @@ def _load_corpus() -> dict:
             ids.add(entry["id"])
     for name, d in domains.items():
         if d["tasks"] < 5 or d["current"] < 2 or d["coverage"] < 1:
-            raise RuntimeError("语料校验失败：空档守卫失守（%s：%r）" % (name, d))
+            raise RuntimeError("语料校验失败：空档守卫失守（%s：%r）"
+                               % (name, d))
     return {"doc": doc, "tasks": tasks, "base": doc["base_entries"],
             "vacuity": domains}
 
@@ -194,77 +231,124 @@ def judge_sha256() -> str:
     return hashlib.sha256(JUDGE_PATH.read_bytes()).hexdigest()
 
 
-# ── git 历史断言「判定先于实现提交」────────────────────────────────────
+# ── git 历史断言「判定先于实现提交」（四查；口径见模块 docstring）────────
 
 def _git(args: list[str]) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", str(REPO)] + args,
                           capture_output=True, check=False, timeout=30)
 
 
-def _git_blob_sha(rev_path: str) -> str | None:
-    """HEAD:<path> 的磁盘形字节 sha256；路径不在 HEAD（未入库）→ None。"""
-    r = _git(["show", "HEAD:%s" % rev_path])
+def _blob_sha256(rev_path: str) -> str | None:
+    """<rev>:<path> 的字节 sha256；路径不在该 rev → None。"""
+    r = _git(["show", rev_path])
     if r.returncode != 0:
         return None
     return hashlib.sha256(r.stdout).hexdigest()
 
 
-def _judge_pin() -> dict:
-    """git 历史断言（验收口径：判定先于实现提交）。三查全绿 → state="pinned"：
+def _freeze_commit(rel: str, disk_sha: str) -> tuple[str | None, str | None]:
+    """当前磁盘字节在 git 历史里的首次入库 commit（内容级：逐 commit 比对
+    blob 字节，首个相等者即冻结 commit）；从未入库 → (None, None)。"""
+    r = _git(["log", "--reverse", "--format=%H%x09%ct", "--", rel])
+    for line in r.stdout.decode("utf-8", "replace").strip().splitlines():
+        if "\t" not in line:
+            continue
+        c, ts = line.split("\t", 1)
+        if _blob_sha256("%s:%s" % (c, rel)) == disk_sha:
+            return c, ts
+    return None, None
 
-    1. committed：判定脚本在 git 历史里有首次入库 commit（--diff-filter=A，
-       --reverse 取最早）；committed=False 即「判定未入史」——此时出数只能是
-       试跑，判据红（不许拿未冻结的判定基准宣称达成）。
-    2. head_ancestor：首次入库 commit 是当前 HEAD 的祖先（当前出数 commit
-       建立在判定基准之上——判定先于本次出数实现）。
-    3. head_matches_disk / corpus_head_matches_disk：判定脚本与语料逐文件
-       磁盘字节 == HEAD 版本字节（判定基准被改未入库 = 参照系漂移，红）。
-    """
+
+def _changed_files(commit: str) -> set[str]:
+    """commit 的变更文件面（仓库相对路径集）。"""
+    r = _git(["show", "--name-only", "--format=", commit])
+    return {l.strip() for l in r.stdout.decode("utf-8", "replace").splitlines()
+            if l.strip()}
+
+
+def _is_impl_path(p: str) -> bool:
+    return p.startswith(IMPL_PATHS[0]) or p == IMPL_PATHS[1]
+
+
+def _commit_utc(ts: str | None) -> str | None:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(ts))) \
+        if ts else None
+
+
+def _judge_pin() -> dict:
+    """判定基准 pin 四查（口径=模块 docstring；recipe.md §5 同一账）。
+
+    返回账含：逐文件冻结 commit（judge/corpus）、四查布尔、state 四态
+    （pinned/uncommitted/drifted/co-committed）、实现面首入库 commit 的
+    order 对照（信息位）。state=pinned 才是正式出数口径。"""
     jsha = judge_sha256()
-    first = _git(["log", "--reverse", "--diff-filter=A",
-                  "--format=%H%x09%ct", "--", "evals/task_continuation.py"])
-    first_line = first.stdout.decode("utf-8", "replace").strip().splitlines()
-    first_line = [l for l in first_line if l.strip()]
-    committed = bool(first_line)
-    first_commit = first_line[0].split("\t")[0] if committed else None
-    first_utc = None
-    if committed:
-        ts = int(first_line[0].split("\t")[1])
-        first_utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
-    anc = _git(["merge-base", "--is-ancestor", first_commit, "HEAD"]) \
-        if committed else None
-    corpus = freeze._walk_corpus(CORPORA_DIR)
-    corpus_ok = all(
-        _git_blob_sha("evals/corpora/tasks_v1/%s" % f["path"]) == f["sha256"]
-        for f in corpus)
-    head_match = _git_blob_sha("evals/task_continuation.py") == jsha
-    checks = {"committed": committed, "head_ancestor": bool(anc is not None
-                                                            and anc.returncode == 0),
-              "head_matches_disk": head_match,
-              "corpus_head_matches_disk": corpus_ok}
-    if not committed:
-        state, why = "uncommitted", "判定基准（判定脚本+语料）尚未入库（git " \
-                                    "历史无首次 commit）——出数=试跑口径" \
-                                    "（trial_run=true，不据其宣称达成）"
-    elif not (checks["head_ancestor"] and head_match and corpus_ok):
+    baseline = {"evals/task_continuation.py": jsha}
+    for f in freeze._walk_corpus(CORPORA_DIR):
+        baseline["evals/corpora/tasks_v1/%s" % f["path"]] = f["sha256"]
+    freezes: dict[str, str | None] = {}
+    freezes_utc: dict[str, str | None] = {}
+    for rel, sha in sorted(baseline.items()):
+        c, ts = _freeze_commit(rel, sha)
+        freezes[rel] = c
+        freezes_utc[rel] = _commit_utc(ts)
+    found = [c for c in freezes.values() if c]
+    impl_first_r = _git(["log", "--reverse", "--diff-filter=A",
+                         "--format=%H%x09%ct", "--", IMPL_PATHS[1]])
+    lines = [l for l in impl_first_r.stdout.decode("utf-8", "replace")
+             .strip().splitlines() if l.strip()]
+    impl_first = lines[0].split("\t")[0] if lines else None
+    checks = {
+        "frozen_in_history": bool(found) and len(found) == len(baseline),
+        "head_ancestor": all(
+            _git(["merge-base", "--is-ancestor", c, "HEAD"]).returncode == 0
+            for c in found),
+        "head_matches_disk": all(
+            _blob_sha256("HEAD:%s" % rel) == sha
+            for rel, sha in sorted(baseline.items())),
+        "freeze_isolated": all(
+            not any(_is_impl_path(p) for p in _changed_files(c))
+            for c in found),
+    }
+    if not checks["frozen_in_history"]:
+        state = "uncommitted"
+        why = ("判定基准（判定脚本+语料逐文件）当前字节尚未全部入库（git "
+               "历史无对应冻结 commit）——出数=试跑口径")
+    elif not (checks["head_matches_disk"] and checks["head_ancestor"]):
         state = "drifted"
         why = "判定基准与 HEAD 漂移：%s" % ", ".join(
             k for k, v in checks.items() if not v)
+    elif not checks["freeze_isolated"]:
+        state = "co-committed"
+        why = ("判定基准冻结 commit 与 ⑱ 实现面同批入库——判定无法自证先于"
+               "实现（重做口径收口项）：判定基准须单独先行 commit")
     else:
         state, why = "pinned", ""
     return {"judge_sha256": jsha, "judge_path": "evals/task_continuation.py",
-            "corpus_sha256_checked": len(corpus),
-            "first_commit": first_commit, "first_commit_utc": first_utc,
-            "state": state, "why": why, **checks}
+            "baseline_files": len(baseline),
+            "freeze_commits": freezes, "freeze_commits_utc": freezes_utc,
+            "first_commit": freezes["evals/task_continuation.py"],
+            "first_commit_utc": freezes_utc["evals/task_continuation.py"],
+            "state": state, "why": why, "checks": checks,
+            "order": {
+                "impl_surface": "src/memory_ecology/** + evals/ab_agent.py",
+                "impl_first_commit": impl_first,
+                "impl_first_utc": _commit_utc(
+                    lines[0].split("\t")[1]) if lines else None,
+                "note": "信息位（不作判据）：⑱ 实现面首入库 commit 与判定"
+                        "基准冻结点的相对时序如实入账；判据拦的是「冻结与"
+                        "实现同批」与「未冻结出数」（checks.freeze_isolated "
+                        "/ state），机制早于本 v1 重冻结入库是既成历史，"
+                        "recipe.md §5",
+            }}
 
 
-# ── 框架面（判定独立出口；M4-G3-2 的 A/B runner 归一后从这里借判定）────
+# ── 框架面（判定独立出口；A/B runner（evals.ab_agent）从这里借判定）────
 
 def judge_hit(q: dict, ids: list[str], hit_k: int = HIT_K) -> dict:
     """单问判定（纯函数，零 store/沙盒依赖，可被 A/B runner 复用）：
     current=金标条目 rank==1；coverage=全部金标条目进前 hit_k。
 
-    这是本套件判定口径的**唯一执行体**——M4-G3-2（evals.ab_agent）归一后应
+    这是本套件判定口径的**唯一执行体**——A/B runner（M4-G3-2 归一后）应
     改调本入口取判定，不自建第二套名次判据（双源必漂移）。"""
     kind = q["kind"]
     if kind == "current":
@@ -280,8 +364,8 @@ def judge_hit(q: dict, ids: list[str], hit_k: int = HIT_K) -> dict:
 # ── 种入与两臂（替身答题者 = 检索；判定 = 名次）────────────────────────
 
 def _seed(root: Path, eid: str, body: str, kind: str, now: float) -> None:
-    """条目 → detail 文件（生产形态 frontmatter；contradictions._seed 同款，
-    kind 过门① 词汇表——tool-result 是 M4 注册的原生 kind）。"""
+    """条目 → detail 文件（生产形态 frontmatter；kind 过门① 词汇表——
+    tool-result 是 M4 注册的原生 kind）。"""
     fm = harness_judge.entry_fm(eid, SCOPE, body,
                                 created=time.strftime(
                                     "%Y-%m-%dT%H:%M:%S", time.gmtime(now)),
@@ -292,7 +376,7 @@ def _seed(root: Path, eid: str, body: str, kind: str, now: float) -> None:
 
 
 def _load_items(root: Path) -> list[dict]:
-    """detail → 条目行形（contradictions._load_items 同款 id/kind 补形）。"""
+    """detail → 条目行形（id/kind 补形，检索宇宙的事实源）。"""
     items = store.load_detail(root / "memories" / "detail")
     for it in items:
         it.setdefault("id", (it.get("fm") or {}).get("id") or it.get("name") or "")
@@ -323,7 +407,7 @@ def _run_arm(root: Path, tasks: list[dict], base: list[dict], arm: str) -> dict:
 
     warm 臂种入会话一记忆（tool-result 条目 + 干扰 + 底档）；cold 臂只种干扰
     与底档（库里有记忆、但从没见过本会话——续跑问按构造不可答）。"""
-    rr = rootmod.init_root(root)
+    rootmod.init_root(root)
     now = time.time()
     for b in base:
         _seed(root, b["id"], b["body"], "semantic", now)
@@ -377,7 +461,7 @@ def _run_arm(root: Path, tasks: list[dict], base: list[dict], arm: str) -> dict:
             "sandbox_root": str(root)}
 
 
-# ── run（分发契约同 evals.contradictions.run / evals.dedup.run）────────
+# ── run（分发契约同 evals.contradictions.run / evals.dream_delta.run）──
 
 def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
     """⑱ 内部任务集 v1 eval 的编程入口（外部套件分发契约）。
@@ -415,11 +499,10 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
                "rank": r["rank"], "expect": r["expect"]}
               for r in warm["rows"] if not r["correct"]]
 
-    # 判据（挂上限表 ⑱ 内部回归层判据；阈值常数见上）。judge_pinned 的语义
-    # （评审必改收口）：正式口径只认 pinned（三查全绿）；uncommitted=判定
-    # 基准尚未入库——出数如实带 trial_run=true 但判据同样红（fail-closed：
-    # 只看退出码/stdout 的消费方读到的就是失败，不与正式达成无异）；
-    # drifted（判定基准入库后被改、磁盘≠HEAD）红，此点无争议。
+    # 判据（挂上限表 ⑱ 内部回归层判据；阈值常数见上）。正式口径只认 pinned
+    # （四查全绿）；uncommitted/drifted/co-committed 的出数如实带
+    # trial_run=true 但判据同样红（fail-closed：只看退出码/stdout 的消费方
+    # 读到的就是失败，不与正式达成无异）。
     criteria = {
         "version": CRITERIA_VERSION,
         "corpus_min_pass": len(tasks) >= MIN_TASKS,
@@ -428,6 +511,8 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         "token_reduction_pass": cut is not None and cut >= TOKEN_CUT_TH,
         "token_reduction_threshold": TOKEN_CUT_TH,
         "judge_pinned_pass": pin["state"] == "pinned",
+        "judge_freeze_isolated_pass": bool(
+            pin["checks"]["freeze_isolated"]),
         "judge_pin_state": pin["state"],
         "judge_pin_why": pin["why"],
         "judge_pin_first_commit": pin["first_commit"],
@@ -449,26 +534,27 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
                              if k.endswith("_pass"))
 
     notes = (
-        "⑱ agent 任务记忆专用能力 · 内部任务集 v1（M4-G3-1，%s）：N=%d 确定性"
-        "多步工具任务（6 域 × 10 实例，每任务 5 工具步 + 3 续跑问 + 2 干扰），"
-        "冻结于 evals/corpora/tasks_v1/（build_tasks.py 字面量直书零随机，"
-        "recipe_version=%s，corpus sha=%s…，judge sha256=%s…）。冷/带记忆 A/B"
-        "（零 LLM 脚本替身）：冷臂库中只有底档+干扰（续跑问按构造不可答），"
-        "token 面=会话一全量重放（逐步 cmd+out 原文）；带记忆臂逐步 tool-result "
-        "记忆 + 真实检索（current=rank1 / coverage=前 %d 全归位），token 面="
-        "逐问检索前 %d 条的 abstract 档载荷并集（inject.derive_tier 单源）。"
-        "判据（挂上限表 ⑱ 内部回归层）：A/B ≥+%.0fpp ∧ 注入 token −%.0f%% ∧ "
-        "N≥%d ∧ git 历史断言「判定先于实现提交」（pin=%s——判定脚本与语料逐"
-        "文件磁盘字节 == HEAD 版本字节，drifted 即红；uncommitted=试跑口径，"
-        "达成宣称只认 pinned 态 receipts）。检索 backend=%s"
-        "（实跑自证）；token 记账=chars//2（inject 同一把尺）。limit=%s"
-        "（任务数切片；None=全量 %d）。"
+        "⑱ agent 任务记忆专用能力 · 内部任务集 v1（M4-G3-1 重做版，%s）：N=%d "
+        "确定性多步工具任务（5 域 × 12 实例，每任务 5 工具步 + 3 续跑问 + 2 "
+        "干扰），冻结于 evals/corpora/tasks_v1/（build_tasks.py 字面量直书零"
+        "随机，recipe_version=%s，corpus sha=%s…，judge sha256=%s…）。冷/带"
+        "记忆 A/B（零 LLM 脚本替身）：冷臂库中只有底档+干扰（续跑问按构造不"
+        "可答），token 面=会话一全量重放（逐步 cmd+out 原文）；带记忆臂逐步 "
+        "tool-result 记忆 + 真实检索（current=rank1 / coverage=前 %d 全归位），"
+        "token 面=逐问检索前 %d 条的 abstract 档载荷并集（inject.derive_tier "
+        "单源）。判据（挂上限表 ⑱ 内部回归层）：A/B ≥+%.0fpp ∧ 注入 token "
+        "−%.0f%% ∧ N≥%d ∧ git 历史断言「判定先于实现提交」（pin 四查=%s——"
+        "内容级冻结 commit 入史 ∧ HEAD 祖先 ∧ 磁盘字节==HEAD ∧ 冻结 commit "
+        "不携带 ⑱ 实现面；uncommitted/drifted/co-committed=试跑口径，达成"
+        "宣称只认 pinned 态 receipts）。检索 backend=%s（实跑自证）；token "
+        "记账=chars//%d（inject 同一把尺）。limit=%s（任务数切片；None=全量 "
+        "%d）。"
         % (CRITERIA_VERSION, len(tasks), recipe_version, live_sha[:12],
            pin["judge_sha256"][:12], HIT_K, TOP_M, PP_GAIN_TH,
            TOKEN_CUT_TH * 100, MIN_TASKS,
            pin["state"],
-           "+".join(warm["backends"]) or "（账失守）", limit,
-           len(corpus["tasks"])))
+           "+".join(warm["backends"]) or "（账失守）", inject.TOKEN_CHARS,
+           limit, len(corpus["tasks"])))
 
     mode = harness_judge.mode_from_rows(warm["rows"], cold["rows"]) \
         or "task-continuation:script-probe/1"
@@ -489,7 +575,7 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         "cold_ms_median": cold["ms_median"],
     }
     record["criteria"] = criteria
-    record["judge"] = pin                          # 判定脚本 sha256 + git 历史断言账
+    record["judge"] = pin            # 判定脚本 sha256 + git 历史断言四查账
     record["trial_run"] = pin["state"] != "pinned"  # 试跑口径标注（达成宣称只认 pinned）
     record["caliber"] = "internal-regression"       # 内部口径标注（超越主张挂起条款）
     record["corpus_sha256"] = live_sha
@@ -519,12 +605,11 @@ def render_markdown(record: dict) -> str:
 
 def _prune_receipts(d: Path, keep: int) -> int:
     """回执轮换：d 下 receipts-<本套件前缀>-*.json 按 mtime 只留最近 keep 份，
-    返回删除数（tools/eval.py:202-216 / evals/contradictions.py 同款口径——
-    tools 非 package、跨目录单源 import 不成立，执行体以口径注释对账，改动
-    必须同步；排序按 mtime 不按文件名）。glob 收窄到本套件前缀（评审必改）：
-    宽配 receipts-*.json 时共享的 receipts/ 目录是同一个 50 窗，别套件跑满
-    会把本族 pinned 回执一起删（gitignored 审计物，删了即无对账凭据）；
-    收窄后互不相犯。其余文件绝不触碰。"""
+    返回删除数（tools/eval.py 同款口径——tools 非 package、跨目录单源 import
+    不成立，执行体以口径注释对账，改动必须同步；排序按 mtime 不按文件名）。
+    glob 收窄到本套件前缀：宽配 receipts-*.json 时共享的 receipts/ 目录是
+    同一个 50 窗，别套件跑满会把本族 pinned 回执一起删（gitignored 审计物，
+    删了即无对账凭据）；收窄后互不相犯。其余文件绝不触碰。"""
     files = sorted(d.glob("receipts-task-continuation-*.json"),
                    key=lambda p: p.stat().st_mtime)
     stale = files[:max(len(files) - keep, 0)]
@@ -575,7 +660,7 @@ def main() -> int:
              record["judge"]["judge_sha256"][:12]))
     print(render_markdown(record))
     print("  判据（%s）：A/B 增益 %s pp（阈 ≥%.0f）%s ｜ token 压缩 %s（阈 ≥%.0f%%）"
-          "%s ｜ N≥%d %s ｜ 判定先于实现（git 历史断言）%s（%s）"
+          "%s ｜ N≥%d %s ｜ 判定先于实现（git 历史四查）%s（%s）"
           % (c["version"],
              "-" if record["metrics"]["ab_gain_pp"] is None
              else "%.2f" % record["metrics"]["ab_gain_pp"],
@@ -587,7 +672,7 @@ def main() -> int:
              "✓" if c["token_reduction_pass"] else "✗",
              MIN_TASKS, "✓" if c["corpus_min_pass"] else "✗",
              "✓" if c["judge_pinned_pass"] else "✗（%s）" % c["judge_pin_state"],
-             c["judge_pin_why"] or "判定基准已入史且未漂移"))
+             c["judge_pin_why"] or "判定基准已入史且未漂移（冻结 commit 不携带实现面）"))
     print("  判定 %s（llm_wired=%s） ｜ 判据 %s"
           % (c["adjudicator"]["name"], c["adjudicator"]["llm_wired"],
              "PASS" if c["passed"] else "FAIL"))
