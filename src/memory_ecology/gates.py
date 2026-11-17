@@ -35,6 +35,10 @@ import json
 from pathlib import Path
 
 from . import config, decay, ledger, paths, retrieve, similarity, store
+from . import kinds   # noqa: F401 —— 门① 词汇表注册点（M4-G1-2，蓝图 ⑫
+# 「tool-trace=门① kind」）：import 即完成原生 kind 注册（tool-result 进 store
+# 词汇表），import 副作用保证注册先于门① 任何 norm_type 调用（机制与已知
+# 边界见 kinds 模块 docstring）。
 
 # ── 门① 写入整合 ─────────────────────────────────────────────────────
 

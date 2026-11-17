@@ -64,7 +64,13 @@ ACTIONS = {
     "sys": ("init", "pack.install", "pack.enable", "pack.disable",
             "gate1.pending-read-failed", "prune", "gate.lock-blocked",
             "gate.lock-stale-cleared", "gate.lock-degraded",
-            "circle.attach", "circle.detach", "circles.write"),
+            "circle.attach", "circle.detach", "circles.write",
+            # Handoff 四步（M4-G1-1，蓝图⑱「四步全落 rel+账本」）：每步一行
+            # sys 账，subject_id=任务 id、target=执行会话；步间唯一性与顺序
+            # 由 ux_ledger_handoff_step 唯一索引 + handoff._land 的前驱检查
+            # 承担（Report 是账行+rel 边的只读投影，无第二真相源）。
+            "handoff.contract", "handoff.prepare", "handoff.ack",
+            "handoff.outcome"),
 }
 
 # CHECK 一条式：每个账门一个 (gate, action∈枚举) 析取支——未知 (gate, action)
@@ -185,6 +191,16 @@ _INDEXES = [
     # 旧 ix_event_ts（event 表）随五账一形取消——last_event 走统一表的
     # (gate, ts) 索引；老库上残留的旧索引无害，不做删索引的隐式升级。
     "CREATE INDEX IF NOT EXISTS ix_ledger_events_gate_ts ON ledger_events(gate, ts)",
+    # Handoff 四步的唯一约束（M4-G1-1，蓝图⑱「claim 唯一性=ledger 唯一约束
+    # +proclock」的账本半边）：每任务每步至多一行，第二步 INSERT 即
+    # IntegrityError——跨进程同样成立（SQLite 唯一索引是库级裁判，不是
+    # check-then-act 的进程内约定；proclock 那半边属 claim-once 原语工作项）。
+    # 部分索引只罩 handoff 四动作，其余 sys 账行不受影响；IF NOT EXISTS 随
+    # open_rw 在老库上补建（老库 CHECK 世代冻结、本就落不进这些 kind，索引
+    # 只是在位不生效——handoff 模块 docstring 登记这条世代边界）。
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_ledger_handoff_step "
+    "ON ledger_events(subject_id, action) WHERE gate='sys' AND action IN "
+    "('handoff.contract','handoff.prepare','handoff.ack','handoff.outcome')",
 ]
 
 # hit 汇总表（v3.4.2 · 热点 hit_stats_groupby_growth）：目录排序/检索加权/四门的
