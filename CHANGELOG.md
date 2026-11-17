@@ -9,6 +9,26 @@
 
 > 本节登记工作区已落库、随下一版发布的**输出语义变化**——受影响调用方逐条对号。
 
+- **新增 ⑨ 去重机制层 `src/memory_ecology/dedup.py` + 公开合并原语
+  `store.merge_pack` / `store.replay_merges`（M3-G2-1，propose-only）**：
+  流水线实为**三段+裁决**（content_fp sha256 指纹（scope 参与哈希）→ 聚类
+  分档 vec/core → adjudicate 逐成员裁决 create/update/fold；裁决器可插拔，
+  llm 回调缺席走脚本替身）——`dedup.candidate_band` 是独立候选带枚举原语、
+  **run() 不调用**（2026-11-16 评审登记，不冒充流水线段位）。`apply()` 仅
+  fold 生效（走生产 gates.supersede），生效点按在库 scope 复核 member/
+  canonical 同圈（跨圈裁决一律拒并计入 failed，不静默）；update 裁决本批
+  记 skipped（单事务两段式合并生效挂后继批）。**受影响（读库调用方可见的
+  结构变化）**：跑过 merge_pack（建表）/replay_merges（探测）的库新增
+  `merge_stage` 暂存表（DDL store.py `_MERGE_STAGE_SCHEMA`，幂等自建）；
+  **受影响：tools/eval.py --suite 的合法值集**——新增 dedup（此前未注册名
+  exit 2，不受影响；tools/eval.py `_EXTERNAL_SUITE_MODULES` 注册行
+  "dedup"→evals.dedup，M3-G2-1 授权自注册）。**接线义务（显式验收条目）**：
+  replay_merges 当前零生产调用点——接线批必须把它挂进启动/reconcile（与
+  replay_pending 对账同位）后 merge_pack 才许上生产调用链。已知安全收口
+  （2026-11-16 评审）：`_safe_entry_name` 拒 `:`（Windows 盘符相对路径
+  绕道逐盘 cwd 越出记忆根，实测 root 在 D:、name="C:evil" 落盘
+  C:\\…\\Temp\\…\\evil.md）。
+
 - **新增 ㊱ 变更影响分析套件 `--suite blast` / `--suite blast-radius`（M2-G3-1）**
   （src/memory_ecology/impact.py + evals/blast.py 新文件 + tools/eval.py
   `_EXTERNAL_SUITE_MODULES` 注册两行）：edit 下游闭包五层（记忆→技能→物化
