@@ -133,14 +133,19 @@ def hit_in_top(ids: list[str], gold: set[str], k: int = HIT_K) -> bool:
 def commit_probe() -> dict:
     """仓库 commit（sha + 脏区标记）——与 tools/eval.py _commit 同口径的独立实现
     （tools 不是包，不 import；两边都只调 git rev-parse/status，语义漂移面为零）。
-    git 不可得 → RuntimeError（commit 是 schema 必填，fail-fast 不让 N 题白跑）。"""
+    git 不可得 → RuntimeError（commit 是 schema 必填，fail-fast 不让 N 题白跑）。
+    显式 encoding="utf-8"（run_tests.py 子进程同款）：GBK locale 主机上含中文
+    脏路径的 git status 输出按缺省码页解码即 UnicodeDecodeError——stdout 变
+    None 被误报成「git 不可得」，13 个 eval 套件的 fail-fast 出口一起炸。"""
     try:
         sha = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"],
                              capture_output=True, text=True, check=True,
-                             timeout=30).stdout.strip()
+                             timeout=30,
+                             encoding="utf-8", errors="replace").stdout.strip()
         dirty = bool(subprocess.run(["git", "-C", str(REPO), "status", "--porcelain"],
                                     capture_output=True, text=True, check=True,
-                                    timeout=30).stdout.strip())
+                                    timeout=30,
+                                    encoding="utf-8", errors="replace").stdout.strip())
         return {"sha": sha, "dirty": dirty}
     except Exception as exc:  # noqa: BLE001 - why 带回给 fail-fast 报真实原因
         raise RuntimeError("git 不可得，receipts 必填字段 commit 无法填：%s"

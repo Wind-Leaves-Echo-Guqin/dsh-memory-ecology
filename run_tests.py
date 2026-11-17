@@ -4,6 +4,10 @@
 分组（与交付物一一对应）：
   1. core         tests/test_core.py          核心：四门/圈/包/数据安全
   2. plugin       plugin/test_plugin.mjs      插件：目录稳定/fail-open/多圈/渲染一致
+     （已知 flake 形态，2026-11-17 评审登记：T11 `gate 1` 曾在全量门内一次
+      失败、隔离复跑两遍均绿（-k plugin 与 node test_plugin.mjs 30/30），
+      判环境性抖动非回归——复现时先隔离复跑本组，绿即按 flake 处理，
+      别当回归追。）
   3. compat       tests/test_compat.py        与旧 Hermes 线数据面的兼容/只读挂载
   4. sa-contract  tests/test_sa_contract.py   sa 兼容契约：no-role 基线逐字节重放（必绿，M0-G3-3）
   5. regress      tests/test_regressions.py   回归（含多生态圈）
@@ -29,6 +33,10 @@
   23. serve        tests/test_serve.py         eco serve 常驻薄壳：壳开销/协议 e2e/仅绑回环（M1-G3-1）
   24. inject-tiers tests/test_inject_tiers.py  注入两通道：V4 前缀封存/预算路由/四档披露（M1-G3-2）
   25. recipe       tests/test_recipe.py        检索配方：解析矩阵/参数面还原/解释账（M1-G3-3）
+  26. handoff      tests/test_handoff.py       跨会话交接协议：四步 e2e/claim-once/只读投影（M4-G1）
+  27. coord        tests/test_coord.py         协调四原语四场景套：互斥恰一/送达/接管/崩溃回收（M4-G2-1）
+  28. tool-surface tests/test_tool_surface.py  工具面 ≤15 口径：三张面表互钉+--help golden（M4-G2-3）
+  29. freeze-check evals/freeze.py --check    真实树冻结对账：manifest ↔ 磁盘语料逐字节（M4-G3 评审收口）
 
 用法：
     python run_tests.py                    # 全量
@@ -121,6 +129,13 @@ GROUPS = [
     ("serve", [PY, str(REPO / "tests" / "test_serve.py")], REPO, 300),
     ("inject-tiers", [PY, str(REPO / "tests" / "test_inject_tiers.py")], REPO, 300),
     ("recipe", [PY, str(REPO / "tests" / "test_recipe.py")], REPO, 300),
+    # M4 协调原语契约（M4-G1/G2）：handoff 四步 claim-once、coord 四原语
+    # 四场景套、工具面 ≤15 三张面表互钉与 --help golden 只有这三套能拦——
+    # 不注册进来，python run_tests.py 拦不住（与上方 r4-*/eval-* 条目同款
+    # 理由：契约测试必须入组，全量门才拦得住）。
+    ("handoff", [PY, str(REPO / "tests" / "test_handoff.py")], REPO, 300),
+    ("coord", [PY, str(REPO / "tests" / "test_coord.py")], REPO, 300),
+    ("tool-surface", [PY, str(REPO / "tests" / "test_tool_surface.py")], REPO, 300),
     ("equiv", [PY, str(REPO / "tests" / "test_scanner_equivalence.py")], REPO, 300),
     ("concurrency", [PY, str(REPO / "tests" / "test_concurrency.py")], REPO, 300),
     ("stability", [PY, str(REPO / "tests" / "test_stability.py")], REPO, 900),
@@ -136,6 +151,11 @@ GROUPS = [
     ("eval-harness", [PY, str(REPO / "tests" / "test_eval_harness.py")], REPO, 300),
     # 冻结协议契约（M0-G2-3）：manifest 装配/幂等/漂移判据只有这套能拦。
     ("eval-freeze", [PY, str(REPO / "tests" / "test_freeze_manifest.py")], REPO, 300),
+    # 真实树冻结对账（M4-G3 评审必改）：test_freeze_manifest 只在临时目录测
+    # 协议机制，真实树的 manifest ↔ 磁盘语料漂移（曾因 CRLF 磁盘字节上算出
+    # 的旧 manifest 自提交起即假）只有 --check 对真实 corpora/ 跑才拦得住——
+    # 不注册进来，全量门照样绿（与上方 eval-* 条目同款理由）。
+    ("freeze-check", [PY, str(REPO / "evals" / "freeze.py"), "--check"], REPO, 120),
     # 二批 pinned + 回写队列断言（M0-G2-2）：--check 离线，UNAVAILABLE ↔
     # writeback_queue.jsonl ↔ audit_batch2.md ↔ evals/receipts.DATASETS
     # 四处一致性漂移必红。exit 2=数据未下载（新克隆先跑一次下载）同样拦——

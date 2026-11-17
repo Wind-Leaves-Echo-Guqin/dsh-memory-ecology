@@ -179,12 +179,18 @@ def _commit() -> dict:
     10 题白跑后才报「缺必填字段 commit」），sha 为 null 直接 exit 1。
     """
     try:
+        # 显式 encoding="utf-8"（run_tests.py 子进程同款）：GBK locale 主机上
+        # 含非 ASCII 脏路径的 git status 输出按缺省码页解码即
+        # UnicodeDecodeError→误报「git 不可得」（harness_judge.commit_probe
+        # 同坑同修，评审必改；core.quotepath=false 下原始 UTF-8 直出）。
         sha = subprocess.run(
             ["git", "-C", str(REPO), "rev-parse", "HEAD"],
-            capture_output=True, text=True, check=True, timeout=30).stdout.strip()
+            capture_output=True, text=True, check=True, timeout=30,
+            encoding="utf-8", errors="replace").stdout.strip()
         dirty = bool(subprocess.run(
             ["git", "-C", str(REPO), "status", "--porcelain"],
-            capture_output=True, text=True, check=True, timeout=30).stdout.strip())
+            capture_output=True, text=True, check=True, timeout=30,
+            encoding="utf-8", errors="replace").stdout.strip())
         return {"sha": sha, "dirty": dirty}
     except Exception as exc:  # noqa: BLE001 - why 带回给 fail-fast 报真实原因
         return {"sha": None, "dirty": None, "why": str(exc)[:120]}
@@ -199,15 +205,20 @@ def _platform() -> dict:
     }
 
 
-def _prune_receipts(d: Path, keep: int) -> int:
-    """回执轮换（RECEIPTS_KEEP）：d 下 receipts-*.json 按 mtime 只留最近 keep 份。
+def _prune_receipts(d: Path, keep: int, prefix: str) -> int:
+    """回执轮换（RECEIPTS_KEEP）：d 下 receipts-<prefix>-*.json 按 mtime 只留
+    最近 keep 份。
 
-    只碰 receipts-*.json——与 .gitignore 同一通配，入库留痕（writeback_queue.jsonl）
-    与样张（sample-*.json）不在匹配内、绝不触碰；排序按 mtime 不按文件名——
-    文件名以套件名开头（receipts-all-…/receipts-smoke-…），字典序≠时间序。
+    glob 收窄到本套件前缀（评审必改）：宽配 receipts-*.json 时多套件共用的
+    receipts/ 目录是同一个 50 窗，任一套件跑满即连其他套件（含冻结基准的
+    pinned 回执，gitignored 审计物）一起按 mtime 删掉——删了即无对账凭据。
+    收窄后各套件窗口互不相犯。入库留痕（writeback_queue.jsonl）与样张
+    （sample-*.json）不在匹配内、绝不触碰；排序按 mtime 不按文件名——文件名
+    以套件名开头（receipts-all-…/receipts-smoke-…），字典序≠时间序。
     返回删除数。
     """
-    files = sorted(d.glob("receipts-*.json"), key=lambda p: p.stat().st_mtime)
+    files = sorted(d.glob("receipts-%s-*.json" % prefix),
+                   key=lambda p: p.stat().st_mtime)
     stale = files[:max(len(files) - keep, 0)]
     for old in stale:
         old.unlink()
@@ -261,6 +272,14 @@ _EXTERNAL_SUITE_MODULES = {
                               # --suite contradictions；M3-G3-2 授权自注册——
                               # 同 G1-2/G2-1/G3-3「谁家的套件谁注册」先例，
                               # 模块同名，无别名回退）
+    "task-continuation": "task_continuation",   # ⑱ agent 任务记忆内部任务集 v1
+                              # （registry ⑱ 命令=--suite task-continuation；
+                              # M4-G3-1 授权自注册，M4-G3-2 并行注册的同名行经
+                              # 仲裁撤下归一——套件名属冻结判定基准持有方，
+                              # evals/task_continuation.py=任务集+判定脚本单源；
+                              # A/B runner（evals.ab_agent）改由判定脚本出口取
+                              # 判定，不自建第二套。套件名连字符→模块名下划线，
+                              # 无别名回退）
 }
 
 
@@ -324,12 +343,24 @@ def _run_external(mods: dict, a: argparse.Namespace) -> int:
             print("❌ 套件 %s 失败：%s" % (name, exc), file=sys.stderr)
             ok = False
             continue
+        # 判据账回读（评审必改）：套件抛异常只盖「运行失败」；判据 FAIL
+        # （criteria.passed is False，如 pin=uncommitted/drifted、阈值未达）
+        # 曾经照样打「完成」并 exit 0——官方分发路静默绿，只看退出码的消费方
+        # 读起来与正式达成无异。回执里明确判 false 才置败（无 criteria 账的
+        # 套件不误伤——账在不在由各套件契约自管）。
+        criteria = summary.get("criteria") or {}
+        if criteria.get("passed") is False:
+            print("❌ 套件 %s 判据 FAIL：%s" % (
+                name, criteria.get("version", "（无版本串）")), file=sys.stderr)
+            ok = False
+            continue
         scores = " ".join("%s=%s" % (k, v) for k, v in (summary.get("scores")
                                                         or {}).items())
         print("== %s 完成：%s（%s）" % (name, scores,
                                         summary.get("receipts_path", "")))
     try:
-        pruned = _prune_receipts(out_dir, RECEIPTS_KEEP)
+        pruned = sum(_prune_receipts(out_dir, RECEIPTS_KEEP, name)
+                     for name in mods)   # 逐套件前缀轮换（glob 收窄，评审必改）
     except OSError as exc:
         print("⚠ receipts 轮换失败（不影响本次回执）：%s" % exc, file=sys.stderr)
     else:
@@ -534,7 +565,7 @@ def main() -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     paths.write_atomic(out, json.dumps(receipts, ensure_ascii=False, indent=2))
     try:
-        pruned = _prune_receipts(out.parent, RECEIPTS_KEEP)
+        pruned = _prune_receipts(out.parent, RECEIPTS_KEEP, "-".join(suites))
     except OSError as exc:
         # 轮换是记账杂务，失败不许作废一次已成功的评测与回执——提示即走。
         print("⚠ receipts 轮换失败（不影响本次回执）：%s" % exc, file=sys.stderr)

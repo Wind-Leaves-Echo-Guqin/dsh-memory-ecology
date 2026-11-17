@@ -45,6 +45,10 @@ desktop.ini
 # 曾带出本机临时沙盒绝对路径（%TEMP%\eco-ablation-*/…），sample-* 口径补入时
 # 若带路径入库即双源违规。
 evals/receipts/receipts-*.json
+# 冒名回执归档（评审收口 2026-11-17）：旧套件名时期 ab_agent 以
+# receipts-task-continuation-* 前缀落盘的回执移入本目录留审计原样——同属
+# gitignored 审计物（带本机路径），不随批入库。
+evals/receipts/legacy-misattributed-*/
 # 注：writeback_queue.jsonl **不进本 ignore**——它是回写触发器的留痕文件
 #（审计判不可得 → 人按队列改北极星表），追加的条目须随收口 commit 入库，
 # ignore 掉就等于无痕改账。

@@ -9,6 +9,87 @@
 
 > 本节登记工作区已落库、随下一版发布的**输出语义变化**——受影响调用方逐条对号。
 
+- **新增 ⑱ 内部任务集 v1 冻结交付 `evals/corpora/tasks_v1/` + 判定脚本
+  `evals/task_continuation.py` + `--suite task-continuation` 自注册
+  （M4-G3-1）**：60 个确定性多步工具任务（6 域 × 10 实例，每任务 5 工具步
+  cmd/out/mem 三面 + 3 续跑问 current/coverage + 2 干扰 + 8 条共享底档）冻结
+  于 `evals/corpora/tasks_v1/`（构造器 build_tasks.py 字面量直书零随机，随
+  语料同目录入史；recipe.md recipe-version v1，按 recipe_spec R1-R6）。判定
+  脚本判据 `task-continuation-internal-regression/1`（挂上限表 ⑱ 内部回归层）：
+  N≥50 ∧ 冷/带记忆 A/B ≥+15pp ∧ 注入 token 相对会话一全量重放 −30% ∧ git
+  历史断言「判定先于实现提交」（judge+语料 sha256 入 receipts；判定脚本与
+  语料逐文件磁盘字节 == HEAD 版本字节，drifted 即红——判定基准未入库/
+  漂移态的出数=试跑口径，receipts 带 trial_run=true，不据其宣称达成）。
+  **受影响：tools/eval.py --suite 的合法值集**——新增 task-continuation
+  （M4-G3-1 授权自注册）；**套件名归一（仲裁裁决）**：同名套件曾由并行的
+  M4-G3-2（evals.ab_agent，冷/带记忆 A/B runner）自注册持有，按蓝图 ⑱
+  pinned 口径（任务集+判定脚本 sha256 入 receipts，audit_batch1 §4）归一为
+  冻结判定基准持有方 evals.task_continuation 持名；ab_agent 的内嵌任务
+  构造与自评自分属双源，归一义务（改从 evals/corpora/tasks_v1/ 取任务集、
+  判定改调 task_continuation.judge_hit 出口）登记在 M4-G3-2 名下待收口。
+  **评审收口（2026-11-17 二轮，受影响调用方逐条对号）**：
+  ① **CRLF 炸弹锚定**：新增仓库根 `.gitattributes`（`evals/** -text`，双向
+  零转换字节往返保真）——本仓 core.autocrlf=true 曾把已入库 LF 语料的工作区
+  checkout 成 CRLF（contradictions/dream-delta 等 6 个 evals 文件实爆，
+  磁盘字节 ≠ HEAD blob → 逐字节 pin 假红），已全部归一回 LF（与 HEAD blob
+  逐字节相等，语料内容零变化，recipe-version 不 bump）；`corpora/manifest.json`
+  按现 LF 磁盘重出（旧 manifest 在 CRLF 磁盘字节上算好入库，自提交起即假），
+  `python evals/freeze.py --check` 转绿并纳入 run_tests.py 全量门（新组
+  freeze-check）——真实树的冻结对账从此有门拦，不再只测临时目录协议机制。
+  ② **判据收紧 + 版本 bump**：`judge_pinned_pass` 由 `!= drifted` 收紧为
+  `== pinned`（uncommitted 从 PASS 变 FAIL，退出码非零——只看退出码/stdout
+  的消费方不再与正式达成无异），判据版本 bump
+  `task-continuation-internal-regression/1→/2`（同 state 两代口径按版本串
+  可分档，上轮 passed=true@uncommitted 的回执按 /1 归档）。
+  ③ **回执消歧**：evals.ab_agent 回执 suite 名/文件名前缀改 `ab-agent`
+  （receipts-ab-agent-*.json），与冻结基准持有方 receipts-task-continuation-*
+  按名归因不混居；旧套件名时期产出的 4 份冒名回执（criteria.version=
+  ab-agent-criteria/1）移入 `evals/receipts/legacy-misattributed-20261117/`
+  归档，不再被按文件名扫描读到。
+  ④ **回执轮换窗口按套件前缀收窄**：tools/eval.py 与
+  evals/task_continuation/ab_agent 的 _prune_receipts glob 由宽配
+  receipts-*.json 收窄为 receipts-<自身前缀>-*.json——共享 receipts/ 目录
+  不再是同一个 50 窗，别套件跑满不再连冻结基准 pinned 回执一起删。
+  ⑤ **官方分发路判据回读**：tools/eval.py _run_external 对回执
+  `criteria.passed is False` 置 ok=False + ❌ 横幅（exit 1）——套件直跑路
+  已 fail-closed 后，`python tools/eval.py --suite task-continuation` 不再
+  在判据 FAIL 时打「完成」并 exit 0（13 个外部套件共用此消费面）。
+  ⑥ **GBK 解码坑双修**：evals/harness_judge.commit_probe 与 tools/eval.py
+  _commit 的 git subprocess 补 `encoding="utf-8", errors="replace"`
+  （run_tests.py 同款）——GBK 码页主机上含非 ASCII 脏路径的 git status
+  输出不再 UnicodeDecodeError→误报「git 不可得」（主管线 17 内置套件 +
+  13 外部套件的 fail-fast 出口共用）。
+
+- **新增 ⑱/㉟ 协调原语机制层 `src/memory_ecology/coord.py` + proclock
+  EXACT/TREE 路径锁泛化 + 对外命令 `eco handoff` 工具面接线（M4-G1/G2）**：
+  coord 四原语 lease(TTL 租约)/signal(回执 claim-once)/checkpoint(断点续
+  跑)/watcher(mtime 签名) 落 **coord 无 CHECK 模块专表**（状态账，每
+  (kind,name) 一行，迁移=条件 UPDATE 的 rowcount 库层裁判 + 一把
+  proclock「coord」字节锁临界区；不落 ledger_events——sys 账 CHECK 世代
+  冻结不扩枚举，watermark/dream 同一依据，coord.py 头注如实登记）。
+  handoff 机制单源在 handoff.py（M4-G1 交付：四步落 ledger_events+rel 边，
+  claim-once 靠 `ux_ledger_handoff_step` 唯一索引），不走 coord 表/锁。
+  **口径钉死（对账注记，防按蓝图㉟ 机制行字面验收）**：交付面 =「四原语
+  一账本一把锁 + handoff 独立账面唯一索引」，蓝图㉟「五原语全落 ledger 表」
+  已按此修订（docs/超越SOTA蓝图 ㉟ 机制行注记）。**受影响（调用方可见）**：
+  ① `eco --help` 新增三段面披露（工具面 15/运维面/兼容面，逐字节 golden
+  钉在 tests/test_tool_surface.py），`handoff` 计入工具面（≤15 判据）；
+  ② 新命令 `eco handoff <step>`（contract/prepare/ack/outcome/report/
+  pending，协议拒绝 exit 5）；③ 跑过 coord 迁移的库新增 `coord` 表
+  （coord.ensure 幂等补建，老库无世代问题）；④ `.eco/locks/` 新增路径锁
+  节点目录 `paths/<sha256(realpath)[:20]>/`（x.guard/n*.guard/holder.lock；
+  锁身份取 realpath——junction/symlink 解析后入键，越界防线与互斥对真实
+  文件成立），sweep 死 residue 证据改名 `.swept` 归档、**不物理删除**
+  （红线 1）；节点目录**无 GC、随历史用过的路径单调增长**（guard 文件的
+  删除有 open-before-lock 竞态窗口，两进程各持新旧 inode 即互斥失效——
+  代价如实登记，规模治理留待带协议的清理）；
+  ⑤ `proclock.release_path` 返回值 None → 状态 dict（not-held/bad-scope
+  如实报，scope 误用按 path 兜底另一档——评审必改：曾静默 no-op 致句柄
+  泄漏同进程卡死）；⑥ coord.checkpoint_save 超限（>2000 字节）fail-closed
+  拒绝不截断（评审必改：断点静默截断=残缺状态照常续跑）。契约测试
+  test_handoff/test_coord/test_tool_surface 已入 run_tests.py 全量门
+  （同 r4-*/eval-* 条目理由：契约测试必须入组，全量门才拦得住）。
+
 - **新增 ⑤ 矛盾参数化三档机制层 `src/memory_ecology/contradiction.py` +
   ⑤ 场景库 eval `--suite contradictions`（M3-G3-1/G3-2）**：
   `contradiction.py` = detect（零 LLM 候选带，value/negation 两类确定性

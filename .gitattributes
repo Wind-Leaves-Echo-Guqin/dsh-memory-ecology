@@ -1,0 +1,7 @@
+# CRLF 炸弹收口（评审必改，2026-11-17）：本仓 core.autocrlf=true，无锚定时
+# 任何 checkout/switch/stash/clone 会把 LF 工作区翻成 CRLF——evals/ 的判定
+# 基准（task_continuation._judge_pin 的 head_matches_disk /
+# corpus_head_matches_disk 与 evals/datasets/ 的 pinned sha256）全部按磁盘
+# 字节对账，行尾改写即假红/假绿。-text = 双向零转换，字节往返保真（对
+# pinned 下载语料同样必要：sha256 pin 不许任何行尾归一）。
+evals/** -text
