@@ -109,6 +109,12 @@ IMPL_PATHS = ("src/memory_ecology/", "evals/ab_agent.py")
 MIN_TASKS = 50                        # 蓝图 ⑱：N≥50（recipe §4 本族下限）
 HIT_K = 5                             # coverage 判定窗口（上限表 ① 同款 K 口径）
 TOP_M = 3                             # 带记忆臂逐问注入面：检索前 3 条
+RETRIEVE_LIMIT = 8                    # 逐问检索窗：名次判定（judge_hit coverage
+                                      # 前 HIT_K）与注入面（前 TOP_M）在同一
+                                      # 窗口上取数——A/B runner（evals/
+                                      # ab_agent.py）单源引用本常数，改窗两套
+                                      # 回执仍可对账（评审必改：曾双字面量，
+                                      # tc 侧改窗 ab_agent 静默漂移）
 PP_GAIN_TH = 15.0                     # A/B 判据：冷/带记忆成功率差 ≥+15pp
 TOKEN_CUT_TH = 0.30                   # A/B 判据：注入 token 相对全量重放 −30%
 QUESTION_MIN = 3                      # 每任务续跑问下限（构造判据，recipe §1）
@@ -433,7 +439,8 @@ def _run_arm(root: Path, tasks: list[dict], base: list[dict], arm: str) -> dict:
         for q in t["questions"]:
             t0 = time.perf_counter()
             meta: dict = {}   # 通道账出口（retrieve.search 契约）：档位逐问自证
-            results = retrieve.search(items, q["query"], limit=8, meta=meta)
+            results = retrieve.search(items, q["query"], limit=RETRIEVE_LIMIT,
+                                      meta=meta)
             ms = (time.perf_counter() - t0) * 1000.0
             ids = [r["id"] for r in results]
             verdict = judge_hit(q, ids)          # 判定单源（框架面出口）
@@ -556,8 +563,11 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
            "+".join(warm["backends"]) or "（账失守）", inject.TOKEN_CHARS,
            limit, len(corpus["tasks"])))
 
-    mode = harness_judge.mode_from_rows(warm["rows"], cold["rows"]) \
-        or "task-continuation:script-probe/1"
+    # 回执 mode 实跑自证：逐问通道账推导（harness_judge.mode_from_rows 单源，
+    # 两臂同账）；全空 → 空串，由契约校验拦下（mode 必填非空）——不设具名
+    # 回退：合成非空 mode 会把检索通道失守的运行放行成「回执照常发布」，
+    # fail-closed 出口失守（评审必改，ab_agent 同款收口）。
+    mode = harness_judge.mode_from_rows(warm["rows"], cold["rows"])
     record = harness_judge.base_record(
         suite="task-continuation", dataset=DATASET,
         dataset_version="tasks-v1/%s" % recipe_version,
