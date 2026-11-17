@@ -16,7 +16,9 @@
   修复（对 Trail-Code 只报告的超越；impact.run 一体面）。闭包零新存储，全部
   从既有账面派生（rel 四类记忆边无向 BFS / TYPES 技能词汇 / materialize
   scope 索引反向查 / inject_event 激活账 / corroborates+激活行的挂载会话）。
-  判据 blast-closure/1：闭包 golden ∧ 报告 golden 逐字节 ∧ 宇宙外 id
+  判据 blast-closure/2（/1 时声明圈不在沙盒语料、「局部编辑只重物化本圈视图」
+  判据真空——2026-11-16 评审补 circles.json 声明空圈钉子，materialize 显式
+  scopes 不再被声明圈放大）：闭包 golden ∧ 报告 golden 逐字节 ∧ 宇宙外 id
   fail-honest ∧ 重物化 e2e（编辑→报告→重物化→catalog 已变断言）∧ 局部编辑
   只重物化本圈视图 ∧ index.json 清单守护；不成立回执如实带 passed=false
   （直跑 exit 1）。**命名不一致登记**：registry ㊱ 正名命令=`--suite
@@ -34,6 +36,107 @@
   海题 Δrecall@5 ≥+50pp ∧ 对照组非劣 ∧ 通道探测/setup 全绿；不成立回执如实
   带 passed=false（直跑 exit 1）。**受影响：tools/eval.py --suite 的合法值集**
   ——新增 sea-ablation（此前未注册名 exit 2，不受影响）。
+
+- **新命令 `eco memory-trace`：条目来龙去脉谱系面 + `--suite multihop` 注册
+  （M2-G2-2，R9 §3.2 / 蓝图 §4③ ③）**（src/memory_ecology/cli.py
+  `cmd_memory_trace` + `sub.add_parser("memory-trace", aliases=
+  ("memory_trace",))` + `_DISPATCH` 双键；evals/multihop.py 新文件；
+  tools/eval.py `_EXTERNAL_SUITE_MODULES` 增 `"multihop": "multihop"` 注册行
+  ——注册随 6ab8676 落，与 blast/sea-ablation 注册同类）：memory-trace 输出
+  一个条目的上游来源链（up）+ 下游影响面（down），方向对读 rel 五边
+  （superseded_by src=旧/dst=新、derived_from src=新/dst=来源，ident 落在
+  哪端 other 就是对端）；数据单源=rel.trace，**只读观测零写、不进 hit 账**
+  （谱系查看不是检索命中）。id/name 双身份合并去重（superseded_by 的 src
+  存文件名而条目面可能只认 fm.id，单查漏边——store.items_true_at 同款
+  纪律）；rel 表不在场 → 空边返回但出 `rel_available=false` + `reason` 旗
+  （fail-open 空值与「真没有谱系」两种形态可分）。`--limit`=单身份边数上限
+  （默认 200，双身份合并去重后至多 2×limit）。multihop 套件=③ 双对照 eval
+  （graph-deep vs dense vs BM25-only 三流同窗口，hit@1 主轴：vs dense
+  ≥+7pp ∧ vs BM25-only ≥+10pp 两对照同时成立 + 时点断言 + 默认模式延迟
+  不破；语料 multihop-synth/2 字面量冻结 sha256 入回执；`--limit`=任务表
+  切片，正式口径恒跑全任务表）。**受影响：CLI 使用方**——新增子命令（既有
+  命令零变化）；**受影响：tools/eval.py --suite 的合法值集**——新增
+  multihop（此前未注册名 exit 2，不受影响）。
+- **新增引擎侧两级图检索原语：hop 局部扩张 / deep PPR（M2-G2-1，蓝图 §4③ /
+  上限表 ③ 延迟判据）**（src/memory_ecology/graphsearch.py 新文件）：一级
+  `hop()` 默认路径——从查询种子沿 rel 边走 HOP_DEPTH 层邻域扩张
+  （HOP_EDGE_CAP 封顶），全图迭代**结构上不在场**（「默认路径上不做 PPR
+  全图迭代」的本体防线，测试钉住 hop 调用链摸不到 `_ppr_scores`）；二级
+  `deep()`=graph-deep 配方（opt-in 专属）Personalized PageRank 幂迭代——
+  deadline 硬闸（PPR_DEADLINE_MS=300）**只约束迭代段**，超闸返回已扩散的
+  部分排名 + `deadline_hit` 旗，闸前的种子提取（O(items) 全扫）与装载建
+  邻接（PPR_MAX_EDGES 有界、闸前不可中断）不在硬闸管辖——<300ms 不是端到
+  端机械保证，端到端口径=「迭代段硬闸 + 装载有界」的组合（2026-11-16 评审
+  收口降档）。查询种子缓存配方专属：只有 deep 读写（(词面, 圈, 语料指纹)
+  → 种子集，FIFO 有界），hop 调用前后缓存零变化（测试钉住）；语料指纹含
+  条目集与条目内容变形（等量重写也失配重算）。边界如实：import 零副作用
+  （不注册检索通道、不改引擎旋钮，后继接线以通道契约签名挂入）；图在宇宙
+  内闭合（rel 边端点经条目别名表映射，映射不到的外点舍弃）；五边同权双向
+  （v1）且 invalid_at 非空的失效边不走（RESTORE 回滚后的取代关系不再扩散）；
+  读侧 fail-open（连接打不开/rel 表不在场/查询失败 → 空排名 + LAST.reason，
+  绝不抛）。**受影响：无**——本批纯新增原语，引擎通道/CLI 均未接线，无
+  既有调用方。
+- **新增 rel 双时态关系图（M2-G1-1，蓝图 §4③ 五边 valid_at/invalid_at）**
+  （src/memory_ecology/rel.py 新文件）：**账本的物化视图，不是第二真相源**
+  ——边的唯一事实源=ledger_events 既有动作账行，gates 动作零改动，产边两
+  只手：`ensure()` 把 AFTER INSERT 触发器建进 eco.db（触发器随库文件持久，
+  此后任何进程落 SUPERSEDE/RESTORE/REFER 账行都自动产边，含不 import 本
+  模块的旧版代码/裸 SQL 写方）+ `replay()` 从账行重放重建有账行的两类边
+  superseded_by/corroborates（对触发器缺席期写入的存量补齐 + 「重放→逐位
+  一致」验收判据本体；手工三类边无账行，replay 原位保留不抹）。触发器 SQL
+  版与 Python 解析版是同一套口径的两份执行体（改动必须两边同步，重放一致
+  性断言钉住——hit_agg「触发器增量 + 回退聚合」同款）。双时态三列语义钉
+  死：ts=记账时间（transaction time）、valid_at=有效时间起点（superseded_by
+  取 supersede 的 invalid_from——「端口上周就换了，今天才记」两类时间分离
+  可查）、invalid_at=有效时间终点（''=仍然成立；由 RESTORE 落，回滚日之后
+  时点查询重新判真）；true_at 只走有效时间轴，记账时间绝不混入判据。五边
+  KINDS（superseded_by/corroborates/derived_from/merged_into/contradicts）
+  只在 Python 侧校验不烘 CHECK（ledger CHECK 世代教训不重演）。**接线边界
+  如实**：ensure()/replay() 的生产常驻调用点（reconcile 尾部/root.connect）
+  不在本项文件清单——先原语后接线（同 WritePipeline 节奏），对库跑过一次
+  ensure 后即永久具备自动产边能力。**受影响：读库结构的调用方**——跑过
+  ensure 的库新增 rel 表 + 触发器；其余既有读写路径零变化（纯新增面）。
+- **新增记忆海原语面（M2-G1-2，R9 记忆海 / 蓝图 §7）**（src/memory_ecology/
+  sea.py 新文件）：海面=同一 store 的投影，**零并行存储**——海条目就是
+  detail frontmatter 格式（R9 拍板 #2 新枚举 `status: sea`），住
+  `memories/sea/<scope>/<yyyy-mm>/` 树（拍板 #1 新建，不改造 archive/）；
+  入海（sink）/提回（bring_up）是**移动不是复制**（单一副本随之换位），账
+  走 eco.db 既有 gate4 枚举（dormant→demote / archived→archive / 提回→
+  bring_back），不新增动作枚举、不动 ledger.py；本模块零建表（eco.db 整个
+  不在场海照样可读可检——「sea 内容皆账本/FS 派生」正面判据钉住）。**海里
+  默认不进上下文**：catalog 物化永不包含海条目（status: sea ≠ active，
+  root.items() 只读 detail 树，海条目根本不进 catalog universe）；进上下文
+  唯一通道=显式检索命中 + hit 计账（唤醒）。检索单源：海检索走 recipe
+  （默认配方名 sea）→ retrieve.search 混合引擎（不另立海专用路径、不建
+  sea_embedding 表）。面归属 `is_sea` 双钉缺一不可（status: sea ∧ 文件位于
+  memories/sea/ 树下；只改 frontmatter 不挪位的「假海」与只挪位不改状态的
+  「漏网」都不算海，fail-closed 隐身，漂移态经 search 账 drifted 计数可见）。
+  **受影响：消费条目树/catalog 的调用方**——memories/sea/ 出现新目录树与
+  新 status 枚举 sea；catalog 输出不含海条目（原过滤语义照常，海不进
+  universe）。已知边界（docstring 如实）：门④ 第三去向与 `eco sea` CLI、
+  海宇宙进 mem_fts 词面索引、「唤醒 N 次提回」的 N 判定与自动触发属后继
+  接线（词面通道对海宇宙「咨询了但宇宙过滤后为零」如实出账，实际排序由
+  scan 通道承担）。
+- **store.py 新增段：items_true_at 时点条目宇宙 + one_line 自由文本收口
+  （M2-G1 配套）**（src/memory_ecology/store.py）：① `items_true_at(items,
+  conn, at)`——detail 行宇宙中在时点 at（YYYY-MM-DD）事实仍成立的子集，
+  判据单源=rel.true_at 有效时间轴（superseded_by 边：旧事实从 invalid_from
+  起不成立、RESTORE 回滚后恢复）；rel 表不在场/连接打不开 → **原样返回**
+  （fail-open——派生索引缺席不缩小可见宇宙，绝不因图数据缺失把条目判假）；
+  条目身份 **id/name 双查**（superseded_by 的 src 是文件名，单查 fm.id 会在
+  id≠文件名时漏边、被取代条目留在宇宙）。**受影响：采用本原语做时点查询
+  的消费方**——条目宇宙按 `at` 收窄（被取代且未回滚的条目出宇宙），属显式
+  选择的查询语义变化；不调用则可见宇宙零变化（本批纯原语，生产接线随后继
+  批次）。② `one_line(value, cap=80)`——自由文本收口成单行安全标量（\r\n
+  与控制字符剥净、空白折叠、截断）：dump_frontmatter 逐行拼接、parse 后后
+  键覆盖前键，reason 带 \n 即 frontmatter 键注入——'scope: global' 可把圈
+  内条目越权放宽（2026-11-16 评审实测跨圈泄漏）；凡写进 frontmatter/账行
+  note 的自由文本必须先过这里，全被剥净 → ""（调用方决定回退值）。
+  **受影响：直接写 frontmatter/账行 note 的调用方**——自由文本不再原样落
+  盘（换行/控制字符被剥）；本仓生产写点已接线：sea 的 sink/bring_up reason
+  与 gates 的 supersede `reason`/`invalid_from` 都过此收口（6ab8676：
+  invalid_from 另做 YYYY-MM-DD 日期形校验，垃圾入参显式拒绝
+  bad-invalid-from）。
 
 - **检索扩展通道出境自滤机制化 + no-terms 早退出旗（M1-G2-4 接线前收口）**
   （src/memory_ecology/retrieve.py `_channel_scope_guard`/`_call_channel`/

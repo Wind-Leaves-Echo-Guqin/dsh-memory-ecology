@@ -761,7 +761,11 @@ def materialize(root, limit: int = CATALOG_DEFAULT, budget_chars: int = 0,
     """把每个圈的目录写成 `.eco/catalog/<scope>.json` + `index.json`。
 
     每个圈用自己的预算（`circles.json` 的 budget_chars / catalog_limit）。
-    `scopes=None` → 全部 detail 里出现过的圈 + global。
+    `scopes=None` → 全部 detail 里出现过的圈 + global + 配置里声明的圈（哪怕
+    暂时没有条目——GUI 要显示"空圈"而不是"圈不存在"）；显式传 `scopes` 是
+    调用方的精确请求（impact.rematerialize 只重物化受影响视图），**不**被
+    声明圈放大（2026-11-16 评审：无条件追加会把未受影响的声明圈一并重写，
+    报告"已重物化视图"虚增）。
     """
     items = root.items()
     conn = root.connect_ro()
@@ -778,11 +782,11 @@ def materialize(root, limit: int = CATALOG_DEFAULT, budget_chars: int = 0,
             sc = it.get("scope") or "global"
             if sc != "global" and sc not in scopes:
                 scopes.append(sc)
-    # 配置里声明的圈也要物化（哪怕暂时没有条目——GUI 要显示"空圈"而不是"圈不存在"）
-    for c in store.load_circles(root.path).get("circles", []):
-        cid = store.norm_scope(c.get("id"))
-        if cid not in scopes:
-            scopes.append(cid)
+        # 配置里声明的圈也要物化（同 docstring：只属于默认全量物化语义）
+        for c in store.load_circles(root.path).get("circles", []):
+            cid = store.norm_scope(c.get("id"))
+            if cid not in scopes:
+                scopes.append(cid)
 
     out_dir = root.catalog_dir
     out_dir.mkdir(parents=True, exist_ok=True)
