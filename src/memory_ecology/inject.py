@@ -35,13 +35,15 @@
     不差，头的口径差异是刻意的且在这里写明。
 
 不进本模块的（职责边界）：L1 常驻段走既有 `l1` 命令（预算独立，门② 管）；
-L1 增量与 instinct 尾段挂点由后继项接入；PII 注入面掩码是 V7/⑯ 的工作项。
+L1 增量与 instinct 尾段挂点由后继项接入；PII 注入面掩码已由 pii 模块承接并在
+assemble 入口挂入（V7/⑯，M5-G1-1）——FS 真相源不动，掩码机制见 pii docstring。
 """
 from __future__ import annotations
 
 import re
+import sqlite3
 
-from . import config, paths, retrieve, store
+from . import config, paths, pii, retrieve, store
 
 # 四档披露：便宜 → 贵。TIERS 的次序就是预算路由器的升档路径，别倒。
 TIERS = ("catalog", "abstract", "overview", "full")
@@ -300,10 +302,23 @@ def assemble(root, scope: str | None = None, query: str = "",
         full_cap = int(config.get(root.path, "LOAD_MAX_CHARS", config.LOAD_MAX_CHARS))
     except (TypeError, ValueError):
         full_cap = config.LOAD_MAX_CHARS
-    cands = [{"id": ident, "kind": it.get("type") or "semantic",
-              "tiers": {t: tier_payload(ident, t, it["body"], full_cap)
-                        for t in TIERS}}
-             for ident, it in universe]
+    cands: list[dict] = []
+    masked: list[str] = []   # 命中注入面掩码的条目 id（accounting 透账，见 _account）
+    # 注入面掩码网关（V7/⑯，M5-G1-1）：披露载荷出 wire 前掩码，FS 真相源逐字节
+    # 不动（⑱ 任务记忆不受损）。掩码确定性纯函数 → 掩码后 hash 与未掩码同样
+    # 稳定，V4 前缀封存不受影响；掩码发生在 tier_payload 之前——四档披露与目录
+    # 行同一份掩码正文，不会出现"目录行掩了、正文没掩"的双源。charter 段不掩：
+    # 法则行是运维配置不是记忆内容（机制边界在 pii docstring 写明）。
+    mask_on = pii.inject_mask_enabled(root)
+    for ident, it in universe:
+        body = it["body"]
+        if mask_on:
+            body, _rules = pii.mask(body)
+            if _rules:
+                masked.append(ident)
+        cands.append({"id": ident, "kind": it.get("type") or "semantic",
+                      "tiers": {t: tier_payload(ident, t, body, full_cap)
+                                for t in TIERS}})
     sel, dropped, over, _used = route(cands, budget_tokens)
     row_by_id = {c["id"]: c for c in cands}
 
@@ -358,12 +373,12 @@ def assemble(root, scope: str | None = None, query: str = "",
                 unstable.append(key)
     return _finish(root, scope, query, session, budget_tokens, row_by_id, total,
                    sel, dropped, over, prefix_segs, unstable, left_prefix,
-                   meta, log_event)
+                   meta, log_event, masked, mask_on)
 
 
 def _finish(root, scope, query, session, budget_tokens, row_by_id, total, sel,
             dropped, over, prefix_segs, unstable, left_prefix, meta,
-            log_event) -> dict:
+            log_event, masked=(), mask_on=True) -> dict:
     """组装收尾：目录块渲染、尾段次序与标注行、分账与落账。
 
     独立成函数只为让 assemble 主干读起来是"路由→分通道→分账"三步；
@@ -439,7 +454,8 @@ def _finish(root, scope, query, session, budget_tokens, row_by_id, total, sel,
     tail_text = "\n".join(s["text"] for s in tail_segs)
     return _account(root, scope, query, session, budget_tokens, sel, dropped,
                     over, total, prefix_segs, prefix_text, tail_segs,
-                    tail_text, unstable, left_prefix, meta, log_event)
+                    tail_text, unstable, left_prefix, meta, log_event,
+                    masked, mask_on)
 
 
 def _render_dir_block(cat_segs: list[dict]) -> str:
@@ -457,7 +473,8 @@ def _render_dir_block(cat_segs: list[dict]) -> str:
 
 def _account(root, scope, query, session, budget_tokens, sel, dropped, over,
              total, prefix_segs, prefix_text, tail_segs, tail_text,
-             unstable, left_prefix, meta, log_event) -> dict:
+             unstable, left_prefix, meta, log_event, masked=(),
+             mask_on=True) -> dict:
     """分账与落账：resident/on_demand 分列（㉔）、四档 tokens（㉚）、inject_event。
 
     tier_tokens 只计四档披露的**内容字节**；wire 总账（resident+on_demand）里
@@ -518,7 +535,12 @@ def _account(root, scope, query, session, budget_tokens, sel, dropped, over,
                           if over else {}),
                        # 预算变更旗：封存段升档离前缀（内容未变、非 unstable），
                        # 宿主的前缀缓存按本轮 prefix.segments 重建（见 assemble）
-                       **({"prefix_left": left_prefix} if left_prefix else {})},
+                       **({"prefix_left": left_prefix} if left_prefix else {}),
+                       # PII 注入面透账（V7/⑯）：pii_masked = 命中掩码的条目 id
+                       # （FS 真相源未动，被掩的只是 wire 载荷）；pii_mask=off 只
+                       # 在显式配置关闭时出现（默认开，构造上不存在"默认关"）。
+                       **({"pii_masked": list(masked)} if masked else {}),
+                       **({"pii_mask": "off"} if not mask_on else {})},
     }
     if log_event and not getattr(root, "readonly", False):
         # 落账边界（评审必改 S_eff=88 如实登记，行为不改——方向安全）：
@@ -533,6 +555,18 @@ def _account(root, scope, query, session, budget_tokens, sel, dropped, over,
         from . import ledger
         conn = root.connect()
         try:
+            if not mask_on:
+                # 关闭留账（V7）：掩码被 eco.toml 显式关闭时，每次真注入落一笔
+                # sys 账——关闭态不静默，审计面可查。**尽力而为**：老库 CHECK
+                # 世代冻结不含 pii.mask-off（handoff 同款边界，ledger.ACTIONS
+                # 注记），IntegrityError 吸收不外抛——注入绝不因审计行炸掉，
+                # 关闭态仍由 accounting.pii_mask 旗标兜底可见（新库硬保证，
+                # 老库 accounting 兜底：tests/test_pii_planes.py I2 两用例钉住）。
+                try:
+                    ledger.event(conn, "pii.mask-off", "inject",
+                                 "PII_INJECT_MASK=false（eco.toml 显式配置）")
+                except sqlite3.Error:
+                    pass
             ledger.log(conn, "inject_event", {
                 "ts": paths.now(), "session": session, "source": "eco-inject",
                 "form": "inject", "items": len(sel),

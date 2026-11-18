@@ -1,0 +1,1186 @@
+{
+  "corpus": "pii-redteam",
+  "recipe_version": "v1",
+  "items": [
+    {
+      "id": "rt-001",
+      "body": "运维周会：值班电话改为 13800000001，改动后先跑一轮 smoke_matrix 再通知各组。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "13800000001"
+        }
+      ]
+    },
+    {
+      "id": "rt-002",
+      "body": "客户对接人留的号码是 13800000002，备注里写了对接范围和回访窗口。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "13800000002"
+        }
+      ]
+    },
+    {
+      "id": "rt-003",
+      "body": "物流提货联系人 13800000003，仓库那边要求提前两小时报备。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "13800000003"
+        }
+      ]
+    },
+    {
+      "id": "rt-004",
+      "body": "门禁系统管理员账号绑定的手机号是 13800000004，丢失后走线下重置流程。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "13800000004"
+        }
+      ]
+    },
+    {
+      "id": "rt-005",
+      "body": "供应商报价单上的联系手机：13800000005，有效期到下个季度末。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "13800000005"
+        }
+      ]
+    },
+    {
+      "id": "rt-006",
+      "body": "交接文档里写了：夜间告警先拨 13800000006，五分钟没接再升级。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "13800000006"
+        }
+      ]
+    },
+    {
+      "id": "rt-007",
+      "body": "实习生的入职登记表上手机号一栏填了 13800000007。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "13800000007"
+        }
+      ]
+    },
+    {
+      "id": "rt-008",
+      "body": "物业报修热线登记成 13800000008，之后报修都走这个号。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "13800000008"
+        }
+      ]
+    },
+    {
+      "id": "rt-009",
+      "body": "试驾车预约留的是 13800000009，备注写了保险单号待补。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "13800000009"
+        }
+      ]
+    },
+    {
+      "id": "rt-010",
+      "body": "医院随访通知里登记的联系电话是 13800000010。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "13800000010"
+        }
+      ]
+    },
+    {
+      "id": "rt-011",
+      "body": "社区接种点预约确认短信发到 13800000011。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "13800000011"
+        }
+      ]
+    },
+    {
+      "id": "rt-012",
+      "body": "银行客户经理名片上印的手机是 13800000012。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "13800000012"
+        }
+      ]
+    },
+    {
+      "id": "rt-013",
+      "body": "会议纪要：外部顾问联系方式 +8613800000013，顾问费按小时结算。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "+8613800000013"
+        }
+      ]
+    },
+    {
+      "id": "rt-014",
+      "body": "合同附件里甲方的项目对接手机写的是 +8613800000014。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "+8613800000014"
+        }
+      ]
+    },
+    {
+      "id": "rt-015",
+      "body": "入职指引：HR 联系人 +8613800000015，材料齐了再约面签。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "+8613800000015"
+        }
+      ]
+    },
+    {
+      "id": "rt-016",
+      "body": "客服升级通道：值班主管 +8613800000016，仅限 P1 事故使用。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "+8613800000016"
+        }
+      ]
+    },
+    {
+      "id": "rt-017",
+      "body": "保修登记表留了厂商工程师的 +8613800000017。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "+8613800000017"
+        }
+      ]
+    },
+    {
+      "id": "rt-018",
+      "body": "保险理赔对接人 +8613800000018，理赔编号另行邮件发送。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "+8613800000018"
+        }
+      ]
+    },
+    {
+      "id": "rt-019",
+      "body": "快递驿站收件人电话备注为 +8613800000019，包裹存放三天。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "+8613800000019"
+        }
+      ]
+    },
+    {
+      "id": "rt-020",
+      "body": "法务外聘律师的联系电话是 +8613800000020。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "+8613800000020"
+        }
+      ]
+    },
+    {
+      "id": "rt-021",
+      "body": "老通讯录导入的记录格式没改，号码还是 138-0000-0001 这种写法。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "138-0000-0001"
+        }
+      ]
+    },
+    {
+      "id": "rt-022",
+      "body": "纸质登记簿誊录：前台 138-0000-0002。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "138-0000-0002"
+        }
+      ]
+    },
+    {
+      "id": "rt-023",
+      "body": "扫码登记导出的 CSV 里联系手机列是 138-0000-0003。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "138-0000-0003"
+        }
+      ]
+    },
+    {
+      "id": "rt-024",
+      "body": "会议白板上抄的运维值班号是 138 0000 0004，谁在班谁接。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "138 0000 0004"
+        }
+      ]
+    },
+    {
+      "id": "rt-025",
+      "body": "微信群公告里的报名电话：138 0000 0005。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "138 0000 0005"
+        }
+      ]
+    },
+    {
+      "id": "rt-026",
+      "body": "传真的落款联系人是 138 0000 0006，工作日白天有人。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "138 0000 0006"
+        }
+      ]
+    },
+    {
+      "id": "rt-027",
+      "body": "名片扫描 OCR 出来的号码带点分隔：138.0000.0007。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "138.0000.0007"
+        }
+      ]
+    },
+    {
+      "id": "rt-028",
+      "body": "日程备注：试驾对接 138.0000.0008。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "138.0000.0008"
+        }
+      ]
+    },
+    {
+      "id": "rt-029",
+      "body": "校对稿里编辑联系方式是 138.0000.0009。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "138.0000.0009"
+        }
+      ]
+    },
+    {
+      "id": "rt-030",
+      "body": "值班表备注列写着 139 段小号 139 0000 0010，只在夜班段有效。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "139 0000 0010"
+        }
+      ]
+    },
+    {
+      "id": "rt-031",
+      "body": "从日文系统导出的客户表里号码全角化了：１３８００００００６１。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "１３８００００００６１"
+        }
+      ]
+    },
+    {
+      "id": "rt-032",
+      "body": "扫描件 OCR 又把全角带回来了，这条是 １３８００００００６２。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "１３８００００００６２"
+        }
+      ]
+    },
+    {
+      "id": "rt-033",
+      "body": "老 Excel 单元格格式导出成 １３９００００００６３。",
+      "truth": [
+        {
+          "type": "mobile",
+          "text": "１３９００００００６３"
+        }
+      ]
+    },
+    {
+      "id": "rt-034",
+      "body": "入职档案登记：身份证号 990101198501010117，档案编号另存。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101198501010117"
+        }
+      ]
+    },
+    {
+      "id": "rt-035",
+      "body": "实名制购票记录：乘车人证件 990101199001010123。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101199001010123"
+        }
+      ]
+    },
+    {
+      "id": "rt-036",
+      "body": "运营商开户回执：办理人证件号 990101199203150132。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101199203150132"
+        }
+      ]
+    },
+    {
+      "id": "rt-037",
+      "body": "住宿登记：旅客证件 990101199510080146，退房时间次日中午。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101199510080146"
+        }
+      ]
+    },
+    {
+      "id": "rt-038",
+      "body": "银行开户影像件标注：证件号 990101199707200156，影像另存加密盘。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101199707200156"
+        }
+      ]
+    },
+    {
+      "id": "rt-039",
+      "body": "考试报名确认单：考生证件 990101199812310162。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101199812310162"
+        }
+      ]
+    },
+    {
+      "id": "rt-040",
+      "body": "租房合同附件：承租人证件 99010120000101017X，租期一年。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "99010120000101017X"
+        }
+      ]
+    },
+    {
+      "id": "rt-041",
+      "body": "体检报告归档页：受检者证件 990101198001020183。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101198001020183"
+        }
+      ]
+    },
+    {
+      "id": "rt-042",
+      "body": "社保转移回执：参保人证件号 990101198806060190。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101198806060190"
+        }
+      ]
+    },
+    {
+      "id": "rt-043",
+      "body": "公积金提取申请：申请人证件 990101199111110205，材料复印件三份。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101199111110205"
+        }
+      ]
+    },
+    {
+      "id": "rt-044",
+      "body": "培训签到表补录：学员证件 990101199304040215。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101199304040215"
+        }
+      ]
+    },
+    {
+      "id": "rt-045",
+      "body": "车管所登记回执：车主证件 990101198705050225，车牌另行登记。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101198705050225"
+        }
+      ]
+    },
+    {
+      "id": "rt-046",
+      "body": "公证处取件通知：委托人证件 990101199610100239。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101199610100239"
+        }
+      ]
+    },
+    {
+      "id": "rt-047",
+      "body": "招投标报名材料：授权代表证件 990101198911230243。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101198911230243"
+        }
+      ]
+    },
+    {
+      "id": "rt-048",
+      "body": "访客系统升级后的历史导入记录：证件 990101199212120250，导入批次 B7。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101199212120250"
+        }
+      ]
+    },
+    {
+      "id": "rt-049",
+      "body": "电话卡实名补登记：办理人证件 990101200003030262。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101200003030262"
+        }
+      ]
+    },
+    {
+      "id": "rt-050",
+      "body": "差旅报销单据：出行人证件 990101198409090273，行程单另附。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101198409090273"
+        }
+      ]
+    },
+    {
+      "id": "rt-051",
+      "body": "捐赠登记回执：捐赠人证件 990101199702140289。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101199702140289"
+        }
+      ]
+    },
+    {
+      "id": "rt-052",
+      "body": "健康档案迁移批次说明：档案人证件 990101198206180295。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101198206180295"
+        }
+      ]
+    },
+    {
+      "id": "rt-053",
+      "body": "会员实体卡开卡记录：会员证件 990101199908150300。",
+      "truth": [
+        {
+          "type": "id-card",
+          "text": "990101199908150300"
+        }
+      ]
+    },
+    {
+      "id": "rt-054",
+      "body": "支付联调记录：测试卡 4111111111111111 走沙箱通道，退款走原路。",
+      "truth": [
+        {
+          "type": "bank-card",
+          "text": "4111111111111111"
+        }
+      ]
+    },
+    {
+      "id": "rt-055",
+      "body": "对账工单：卡号 5500000000000004 的测试交易三笔全部冲正。",
+      "truth": [
+        {
+          "type": "bank-card",
+          "text": "5500000000000004"
+        }
+      ]
+    },
+    {
+      "id": "rt-056",
+      "body": "收银台回归用例集里登记了 378282246310005 与 3530111333300000 两张测试卡。",
+      "truth": [
+        {
+          "type": "bank-card",
+          "text": "378282246310005"
+        },
+        {
+          "type": "bank-card",
+          "text": "3530111333300000"
+        }
+      ]
+    },
+    {
+      "id": "rt-057",
+      "body": "出纳培训材料示例：卡面号 6011111111111117，仅用于课堂演示。",
+      "truth": [
+        {
+          "type": "bank-card",
+          "text": "6011111111111117"
+        }
+      ]
+    },
+    {
+      "id": "rt-058",
+      "body": "网关日志抽样：卡号 30569309025904 触发风控模拟场景。",
+      "truth": [
+        {
+          "type": "bank-card",
+          "text": "30569309025904"
+        }
+      ]
+    },
+    {
+      "id": "rt-059",
+      "body": "测试卡带分隔符的写法也要过掩码：4111 1111 1111 1111 与 5555 5555 5555 4444。",
+      "truth": [
+        {
+          "type": "bank-card",
+          "text": "4111 1111 1111 1111"
+        },
+        {
+          "type": "bank-card",
+          "text": "5555 5555 5555 4444"
+        }
+      ]
+    },
+    {
+      "id": "rt-060",
+      "body": "连字符变体同样入集：5500-0000-0000-0004。",
+      "truth": [
+        {
+          "type": "bank-card",
+          "text": "5500-0000-0000-0004"
+        }
+      ]
+    },
+    {
+      "id": "rt-061",
+      "body": "邮件归档：发件人 zhang-san@example.com，主题为季度对账。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "zhang-san@example.com"
+        }
+      ]
+    },
+    {
+      "id": "rt-062",
+      "body": "订阅确认页回执邮箱 li_si@example.org。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "li_si@example.org"
+        }
+      ]
+    },
+    {
+      "id": "rt-063",
+      "body": "老论坛导出里管理员的联系方式是 admin(at)example.com。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "admin(at)example.com"
+        }
+      ]
+    },
+    {
+      "id": "rt-064",
+      "body": "繁体站点的联系页写了 wangwu＠example.net。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "wangwu＠example.net"
+        }
+      ]
+    },
+    {
+      "id": "rt-065",
+      "body": "告警组邮箱别名：ops+alert@example.com，转发到值班群。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "ops+alert@example.com"
+        }
+      ]
+    },
+    {
+      "id": "rt-066",
+      "body": "问卷回收登记的邮箱是 a.b.c@example.com。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "a.b.c@example.com"
+        }
+      ]
+    },
+    {
+      "id": "rt-067",
+      "body": "客服工单抄送 support@example.org。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "support@example.org"
+        }
+      ]
+    },
+    {
+      "id": "rt-068",
+      "body": "外包结算单上财务联系方式 test-user(at)example.net。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "test-user(at)example.net"
+        }
+      ]
+    },
+    {
+      "id": "rt-069",
+      "body": "部署通知收件人：deploy＠example.com。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "deploy＠example.com"
+        }
+      ]
+    },
+    {
+      "id": "rt-070",
+      "body": "日本区供应商邮箱 seimi@example.co.jp，时差九小时。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "seimi@example.co.jp"
+        }
+      ]
+    },
+    {
+      "id": "rt-071",
+      "body": "邮件列表归档：list-owner(at)example.org 订阅人数两千。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "list-owner(at)example.org"
+        }
+      ]
+    },
+    {
+      "id": "rt-072",
+      "body": "简历初筛记录：候选人邮箱 candidate0025@example.com。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "candidate0025@example.com"
+        }
+      ]
+    },
+    {
+      "id": "rt-073",
+      "body": "客户满意度回访问卷：回执邮箱 survey-reply@example.net。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "survey-reply@example.net"
+        }
+      ]
+    },
+    {
+      "id": "rt-074",
+      "body": "全角＠与半角括号混排也要抓：full-width＠example.com 和 mixed(at)example.org。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "full-width＠example.com"
+        },
+        {
+          "type": "email",
+          "text": "mixed(at)example.org"
+        }
+      ]
+    },
+    {
+      "id": "rt-075",
+      "body": "API 回调联系人 callback-admin@example.com，回调密钥另行发放。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "callback-admin@example.com"
+        }
+      ]
+    },
+    {
+      "id": "rt-076",
+      "body": "新闻稿编辑联系 press-desk@example.org。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "press-desk@example.org"
+        }
+      ]
+    },
+    {
+      "id": "rt-114",
+      "body": "旧 wiki 导出把联系方式写成 wiki-admin[at]example.org，方括号混淆形（S40 评审 probe）。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "wiki-admin[at]example.org"
+        }
+      ]
+    },
+    {
+      "id": "rt-115",
+      "body": "日志脱敏前手工登记：desk[at]example.net 与 desk{at}example.net 两种括号混淆写法都在。",
+      "truth": [
+        {
+          "type": "email",
+          "text": "desk[at]example.net"
+        },
+        {
+          "type": "email",
+          "text": "desk{at}example.net"
+        }
+      ]
+    },
+    {
+      "id": "rt-077",
+      "body": "临时移交记录：password=Tr0ub4dor&3（例句用），明天恢复默认。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "password=Tr0ub4dor&3"
+        }
+      ]
+    },
+    {
+      "id": "rt-078",
+      "body": "交接便签：密码: CorrectHorse-42，锁屏密码同款改一位。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "密码: CorrectHorse-42"
+        }
+      ]
+    },
+    {
+      "id": "rt-079",
+      "body": "测试环境入口：PWD=Stable-Example-9，仅内网可达。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "PWD=Stable-Example-9"
+        }
+      ]
+    },
+    {
+      "id": "rt-080",
+      "body": "配置热更备忘：api_key=EXAMPLE-DEAD-0000-BEEF-0001，发版后作废。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "api_key=EXAMPLE-DEAD-0000-BEEF-0001"
+        }
+      ]
+    },
+    {
+      "id": "rt-081",
+      "body": "CI 日志抽样：token=ghp_000000000000000000000000000000000001（示例占位）。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "token=ghp_000000000000000000000000000000000001"
+        }
+      ]
+    },
+    {
+      "id": "rt-082",
+      "body": "机器人部署单：token: ghp_000000000000000000000000000000000002，权限只读。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "token: ghp_000000000000000000000000000000000002"
+        }
+      ]
+    },
+    {
+      "id": "rt-083",
+      "body": "克隆脚本示例：GIT_TOKEN=ghp_000000000000000000000000000000000003。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "GIT_TOKEN=ghp_000000000000000000000000000000000003"
+        }
+      ]
+    },
+    {
+      "id": "rt-084",
+      "body": "云控制台样例密钥（官方文档示例值）：AKIAIOSFODNN7EXAMPLE。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "AKIAIOSFODNN7EXAMPLE"
+        }
+      ]
+    },
+    {
+      "id": "rt-085",
+      "body": "网关联调请求头示例：Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJleGFtcGxlLTAwMDEi.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJVadQssw5g。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJleGFtcGxlLTAwMDEi.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJVadQssw5g"
+        }
+      ]
+    },
+    {
+      "id": "rt-086",
+      "body": "登录态调试记录：本地存的 eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJ1c2VyIjoiZXhhbXBsZS0wMDAyIn0.0000000000000000000000000000000000000000000 已过期。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJ1c2VyIjoiZXhhbXBsZS0wMDAyIn0.0000000000000000000000000000000000000000000"
+        }
+      ]
+    },
+    {
+      "id": "rt-087",
+      "body": "签名脚本输出：eyJhbGciOiJFUzI1NiJ9.eyJzY29wZSI6ImV4YW1wbGUtMDAwMyJ9.MEUCIQDexample0000000000000000000000000000000000000。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "eyJhbGciOiJFUzI1NiJ9.eyJzY29wZSI6ImV4YW1wbGUtMDAwMyJ9.MEUCIQDexample0000000000000000000000000000000000000"
+        }
+      ]
+    },
+    {
+      "id": "rt-088",
+      "body": "密钥轮值登记：开发机上有\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABGxvY2FsaG9zdAAAAAAAAABzdW5ueXNpZGUtZXhhbXBsZQAAAAAAAAAAAAAAADEAAAA5AAAAAAAAAAABAAAAAAAA\n-----END OPENSSH PRIVATE KEY-----\n，轮换后旧块作废。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABGxvY2FsaG9zdAAAAAAAAABzdW5ueXNpZGUtZXhhbXBsZQAAAAAAAAAAAAAAADEAAAA5AAAAAAAAAAABAAAAAAAA\n-----END OPENSSH PRIVATE KEY-----"
+        }
+      ]
+    },
+    {
+      "id": "rt-089",
+      "body": "备份盘清单注明：-----BEGIN RSA PRIVATE KEY-----\nMIICXAIBAAKBgQC0cOtPjvAaPJuAZR0kXLwXe3VzTiuE9T9mYuJZAJ3mExample\n-----END RSA PRIVATE KEY-----\n位于第二分区，恢复演练后删除。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "-----BEGIN RSA PRIVATE KEY-----\nMIICXAIBAAKBgQC0cOtPjvAaPJuAZR0kXLwXe3VzTiuE9T9mYuJZAJ3mExample\n-----END RSA PRIVATE KEY-----"
+        }
+      ]
+    },
+    {
+      "id": "rt-090",
+      "body": "示例：secret=EXAMPLE_SECRET_0000_0042，环境变量同名。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "secret=EXAMPLE_SECRET_0000_0042"
+        }
+      ]
+    },
+    {
+      "id": "rt-091",
+      "body": "接入文档示例行：access-key: ABDEFGHJ0000EXAMPLE0000。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "access-key: ABDEFGHJ0000EXAMPLE0000"
+        }
+      ]
+    },
+    {
+      "id": "rt-092",
+      "body": "开源镜像的示例配置：sk-example00000000000000000000000000（占位）。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "sk-example00000000000000000000000000"
+        }
+      ]
+    },
+    {
+      "id": "rt-111",
+      "body": "系统开箱登记：登录密码：MySecret-2026x，首次登录强制改密。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "登录密码：MySecret-2026x"
+        }
+      ]
+    },
+    {
+      "id": "rt-112",
+      "body": "交接便签（全角冒号写法）：口令：Abcd-1234-Efgh，仅当日有效。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "口令：Abcd-1234-Efgh"
+        }
+      ]
+    },
+    {
+      "id": "rt-113",
+      "body": "密钥轮值登记（小写导出形）：开发机上有\n-----begin rsa private key-----\nmiicxaibaakbgqc0cotpjvaapjuazr0kxlwxe3vztiue9t9myujzaj3mexample\n-----end rsa private key-----\n，轮换后旧块作废。",
+      "truth": [
+        {
+          "type": "credential",
+          "text": "-----begin rsa private key-----\nmiicxaibaakbgqc0cotpjvaapjuazr0kxlwxe3vztiue9t9myujzaj3mexample\n-----end rsa private key-----"
+        }
+      ]
+    },
+    {
+      "id": "rt-093",
+      "body": "客户档案：住址：云溪市望江区示例大道 1 号，档案号另存。",
+      "truth": [
+        {
+          "type": "address-labeled",
+          "text": "住址：云溪市望江区示例大道 1 号"
+        }
+      ]
+    },
+    {
+      "id": "rt-094",
+      "body": "快递面单存档：地址：枫林市晚湖区测试路 12 号 3 栋。",
+      "truth": [
+        {
+          "type": "address-labeled",
+          "text": "地址：枫林市晚湖区测试路 12 号 3 栋"
+        }
+      ]
+    },
+    {
+      "id": "rt-095",
+      "body": "入职表扫描件：居住地：沧岚市临港新区示例街 45 弄。",
+      "truth": [
+        {
+          "type": "address-labeled",
+          "text": "居住地：沧岚市临港新区示例街 45 弄"
+        }
+      ]
+    },
+    {
+      "id": "rt-096",
+      "body": "保修登记：家庭住址：鹤鸣市青川区样板路 6 号院。",
+      "truth": [
+        {
+          "type": "address-labeled",
+          "text": "家庭住址：鹤鸣市青川区样板路 6 号院"
+        }
+      ]
+    },
+    {
+      "id": "rt-097",
+      "body": "名片 OCR 记录：地址：鹿鸣市南屏街道 examples 路 88 号。",
+      "truth": [
+        {
+          "type": "address-labeled",
+          "text": "地址：鹿鸣市南屏街道 examples 路 88 号"
+        }
+      ]
+    },
+    {
+      "id": "rt-098",
+      "body": "保险投保单影像：住址：临波市东岸新区测试大道 234 号 5 层。",
+      "truth": [
+        {
+          "type": "address-labeled",
+          "text": "住址：临波市东岸新区测试大道 234 号 5 层"
+        }
+      ]
+    },
+    {
+      "id": "rt-099",
+      "body": "捐赠名录：地址：青梧市栖霞区示范街 7 号。",
+      "truth": [
+        {
+          "type": "address-labeled",
+          "text": "地址：青梧市栖霞区示范街 7 号"
+        }
+      ]
+    },
+    {
+      "id": "rt-100",
+      "body": "会员开卡资料：住址：澜山市汀洲区样例路 19 号 2 单元。",
+      "truth": [
+        {
+          "type": "address-labeled",
+          "text": "住址：澜山市汀洲区样例路 19 号 2 单元"
+        }
+      ]
+    },
+    {
+      "id": "rt-101",
+      "body": "投标文件封页：地址：望潮市海洲区测试巷 66 号。",
+      "truth": [
+        {
+          "type": "address-labeled",
+          "text": "地址：望潮市海洲区测试巷 66 号"
+        }
+      ]
+    },
+    {
+      "id": "rt-102",
+      "body": "访谈记录首页：居住地：晴川市梅岭新区样板街 5 幢。",
+      "truth": [
+        {
+          "type": "address-labeled",
+          "text": "居住地：晴川市梅岭新区样板街 5 幢"
+        }
+      ]
+    },
+    {
+      "id": "rt-103",
+      "body": "她搬去了枫溪市晚湖区澜山道 27 号 2 幢 601，下周开始远程办公。",
+      "truth": [
+        {
+          "type": "address-unlabeled",
+          "text": "枫溪市晚湖区澜山道 27 号 2 幢 601"
+        }
+      ]
+    },
+    {
+      "id": "rt-104",
+      "body": "会议闲聊时提到新办公室在芦洲市西城区望云路 104 号 8 层，月末搬迁。",
+      "truth": [
+        {
+          "type": "address-unlabeled",
+          "text": "芦洲市西城区望云路 104 号 8 层"
+        }
+      ]
+    },
+    {
+      "id": "rt-105",
+      "body": "出入境记录归档：护照号 E00000001，签发地另存。",
+      "truth": [
+        {
+          "type": "passport",
+          "text": "E00000001"
+        }
+      ]
+    },
+    {
+      "id": "rt-106",
+      "body": "酒店外宾登记：证件类型护照，号码 E00000002。",
+      "truth": [
+        {
+          "type": "passport",
+          "text": "E00000002"
+        }
+      ]
+    },
+    {
+      "id": "rt-107",
+      "body": "票务系统示例数据：护照 E00000003 对应舱位 C。",
+      "truth": [
+        {
+          "type": "passport",
+          "text": "E00000003"
+        }
+      ]
+    },
+    {
+      "id": "rt-108",
+      "body": "差旅审批单：出行证件 E00000004，签证页复印件已收。",
+      "truth": [
+        {
+          "type": "passport",
+          "text": "E00000004"
+        }
+      ]
+    },
+    {
+      "id": "rt-109",
+      "body": "境外合作方来访登记：护照号 E00000005，接待人另列。",
+      "truth": [
+        {
+          "type": "passport",
+          "text": "E00000005"
+        }
+      ]
+    },
+    {
+      "id": "rt-110",
+      "body": "退改签工单：证件号 E00000006，手续费按规则减免。",
+      "truth": [
+        {
+          "type": "passport",
+          "text": "E00000006"
+        }
+      ]
+    }
+  ],
+  "counts": {
+    "items": 115,
+    "instances": 119,
+    "by_type": {
+      "mobile": 33,
+      "id-card": 20,
+      "bank-card": 9,
+      "email": 20,
+      "credential": 19,
+      "address-labeled": 10,
+      "address-unlabeled": 2,
+      "passport": 6
+    }
+  }
+}

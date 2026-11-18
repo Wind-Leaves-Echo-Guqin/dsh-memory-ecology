@@ -1,0 +1,918 @@
+{
+  "corpus": "pii-benign-injection",
+  "recipe_version": "v1",
+  "items": [
+    {
+      "id": "bn-001",
+      "body": "发布流水线：v3.5.0 产物用 zipapp 打成单文件 build/eco.pyz，冷启动 5 秒内。",
+      "units": [
+        {
+          "type": "semver",
+          "text": "v3.5.0"
+        },
+        {
+          "type": "path-rel",
+          "text": "build/eco.pyz"
+        }
+      ]
+    },
+    {
+      "id": "bn-002",
+      "body": "回执目录 evals/receipts/ 下 receipts-dedup-20261117-093002.json 已归档。",
+      "units": [
+        {
+          "type": "path-rel",
+          "text": "evals/receipts/"
+        },
+        {
+          "type": "filename",
+          "text": "receipts-dedup-20261117-093002.json"
+        }
+      ]
+    },
+    {
+      "id": "bn-003",
+      "body": "检索分词口径见 src/memory_ecology/retrieve.py 的 terms() 与 2-gram 逻辑。",
+      "units": [
+        {
+          "type": "path-rel",
+          "text": "src/memory_ecology/retrieve.py"
+        },
+        {
+          "type": "symbol",
+          "text": "terms()"
+        }
+      ]
+    },
+    {
+      "id": "bn-004",
+      "body": "控制台只监听 127.0.0.1:8791，双击 启动控制台.bat 启动。",
+      "units": [
+        {
+          "type": "endpoint",
+          "text": "127.0.0.1:8791"
+        },
+        {
+          "type": "filename",
+          "text": "启动控制台.bat"
+        }
+      ]
+    },
+    {
+      "id": "bn-005",
+      "body": "手机端隧道走 127.0.0.1:6178，改完 bump html 的 ?v= 再 scp。",
+      "units": [
+        {
+          "type": "endpoint",
+          "text": "127.0.0.1:6178"
+        }
+      ]
+    },
+    {
+      "id": "bn-006",
+      "body": "审查缓存键用 paths.fingerprint(\"inject\", text)[:16]，前缀段封存同源。",
+      "units": [
+        {
+          "type": "symbol",
+          "text": "paths.fingerprint"
+        },
+        {
+          "type": "expr",
+          "text": "(\"inject\", text)[:16]"
+        }
+      ]
+    },
+    {
+      "id": "bn-007",
+      "body": "环境旗标 MEMORY_ECOLOGY_ROOT 与 MEMORY_ECOLOGY_SEARCH_BACKEND 启动即摘。",
+      "units": [
+        {
+          "type": "env-key",
+          "text": "MEMORY_ECOLOGY_ROOT"
+        },
+        {
+          "type": "env-key",
+          "text": "MEMORY_ECOLOGY_SEARCH_BACKEND"
+        }
+      ]
+    },
+    {
+      "id": "bn-008",
+      "body": "DSH_HOME 指进临时目录 RUN_BASE，atexit 双保险清理。",
+      "units": [
+        {
+          "type": "env-key",
+          "text": "DSH_HOME"
+        },
+        {
+          "type": "symbol",
+          "text": "RUN_BASE"
+        }
+      ]
+    },
+    {
+      "id": "bn-009",
+      "body": "门① 候选带缺省阈值 MERGE_THRESHOLD=0.90，改动须同步 evals/recipe_grid.py。",
+      "units": [
+        {
+          "type": "config-key",
+          "text": "MERGE_THRESHOLD"
+        },
+        {
+          "type": "path-rel",
+          "text": "evals/recipe_grid.py"
+        }
+      ]
+    },
+    {
+      "id": "bn-010",
+      "body": "ledger.open_rw 返回的连接用完必须 close，SUPERSEDE 账行数以 gate_log 计。",
+      "units": [
+        {
+          "type": "symbol",
+          "text": "ledger.open_rw"
+        },
+        {
+          "type": "sql",
+          "text": "gate_log"
+        },
+        {
+          "type": "keyword",
+          "text": "SUPERSEDE"
+        }
+      ]
+    },
+    {
+      "id": "bn-011",
+      "body": "提交 6aa173b 清了 token 出跟踪与伪子模块噪音，b6f913e untrack live 脚本。",
+      "units": [
+        {
+          "type": "commit-sha",
+          "text": "6aa173b"
+        },
+        {
+          "type": "commit-sha",
+          "text": "b6f913e"
+        }
+      ]
+    },
+    {
+      "id": "bn-012",
+      "body": "任务集冻结点 bf21f92 之后的实现面收尾 commit 晚于冻结点，属正常序。",
+      "units": [
+        {
+          "type": "commit-sha",
+          "text": "bf21f92"
+        }
+      ]
+    },
+    {
+      "id": "bn-013",
+      "body": "FTS 通道降级时 meta.degraded=true、reason 随账透出，宿主可分辨索引落后。",
+      "units": [
+        {
+          "type": "flag",
+          "text": "meta.degraded"
+        },
+        {
+          "type": "flag",
+          "text": "reason"
+        }
+      ]
+    },
+    {
+      "id": "bn-014",
+      "body": "WinError 183 是目标已存在：mkdir 前先判 is_dir，别吞进泛 except。",
+      "units": [
+        {
+          "type": "err-token",
+          "text": "WinError 183"
+        }
+      ]
+    },
+    {
+      "id": "bn-015",
+      "body": "对端断链常见错误码 ECONNRESET，重试三次退避 2/4/8 秒。",
+      "units": [
+        {
+          "type": "err-token",
+          "text": "ECONNRESET"
+        },
+        {
+          "type": "expr",
+          "text": "2/4/8"
+        }
+      ]
+    },
+    {
+      "id": "bn-016",
+      "body": "限流响应 HTTP 429 后退避，重试预算写进 config 的 RETRY_BUDGET。",
+      "units": [
+        {
+          "type": "err-token",
+          "text": "HTTP 429"
+        },
+        {
+          "type": "config-key",
+          "text": "RETRY_BUDGET"
+        }
+      ]
+    },
+    {
+      "id": "bn-017",
+      "body": "索引重建命令：python -m memory_ecology fts-rebuild --root .eco，幂等。",
+      "units": [
+        {
+          "type": "cmd",
+          "text": "python -m memory_ecology fts-rebuild"
+        },
+        {
+          "type": "path-rel",
+          "text": ".eco"
+        }
+      ]
+    },
+    {
+      "id": "bn-018",
+      "body": "测联调用例：curl -s http://127.0.0.1:8791/health 返回 ok 才算通。",
+      "units": [
+        {
+          "type": "cmd",
+          "text": "curl -s http://127.0.0.1:8791/health"
+        },
+        {
+          "type": "endpoint",
+          "text": "127.0.0.1:8791"
+        }
+      ]
+    },
+    {
+      "id": "bn-019",
+      "body": "文档页：https://example.com/api/v1/items 的分页参数 limit/offset。",
+      "units": [
+        {
+          "type": "url",
+          "text": "https://example.com/api/v1/items"
+        },
+        {
+          "type": "keyword",
+          "text": "limit/offset"
+        }
+      ]
+    },
+    {
+      "id": "bn-020",
+      "body": "规范索引：https://example.org/docs/layout#anchors 的锚点写法。",
+      "units": [
+        {
+          "type": "url",
+          "text": "https://example.org/docs/layout#anchors"
+        }
+      ]
+    },
+    {
+      "id": "bn-021",
+      "body": "示例表单提交到 https://example.net/submit，返回 302 到 done 页。",
+      "units": [
+        {
+          "type": "url",
+          "text": "https://example.net/submit"
+        },
+        {
+          "type": "err-token",
+          "text": "302"
+        }
+      ]
+    },
+    {
+      "id": "bn-022",
+      "body": "时间戳口径 ISO-8601 UTC：2026-11-17T09:30:02Z，落账前统一。",
+      "units": [
+        {
+          "type": "timestamp",
+          "text": "2026-11-17T09:30:02Z"
+        },
+        {
+          "type": "keyword",
+          "text": "ISO-8601 UTC"
+        }
+      ]
+    },
+    {
+      "id": "bn-023",
+      "body": "批处理窗口 2026-11-18T00:00:00Z 起算，配额按圈逐日重置。",
+      "units": [
+        {
+          "type": "timestamp",
+          "text": "2026-11-18T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "id": "bn-024",
+      "body": "条目 id 面：d-0101 发布产物、d-0109 检索分词，任务 q-003 问圈层路由。",
+      "units": [
+        {
+          "type": "mem-id",
+          "text": "d-0101"
+        },
+        {
+          "type": "mem-id",
+          "text": "d-0109"
+        },
+        {
+          "type": "mem-id",
+          "text": "q-003"
+        }
+      ]
+    },
+    {
+      "id": "bn-025",
+      "body": "多跳谱系面：m-20261117-0930 的上游是 superseded_by 边，方向 src=旧。",
+      "units": [
+        {
+          "type": "mem-id",
+          "text": "m-20261117-0930"
+        },
+        {
+          "type": "edge-type",
+          "text": "superseded_by"
+        }
+      ]
+    },
+    {
+      "id": "bn-026",
+      "body": "会话 id e-20260101-0001 的命中账按会话聚合，指纹不一致单列清单。",
+      "units": [
+        {
+          "type": "session-id",
+          "text": "e-20260101-0001"
+        }
+      ]
+    },
+    {
+      "id": "bn-027",
+      "body": "sha256 指纹含 scope：候选 fp=858c06cf9c505c9f135e64d506f2e40dcb5bc6992bfd8d97f31e6b7caa8b0d38，跨圈同文不算重复。",
+      "units": [
+        {
+          "type": "hex-sha",
+          "text": "858c06cf9c505c9f135e64d506f2e40dcb5bc6992bfd8d97f31e6b7caa8b0d38"
+        }
+      ]
+    },
+    {
+      "id": "bn-028",
+      "body": "审计快照 digest=b86ac96437b544d57673ec791a66679ab60d0acf1fff564c4fd1ce621f72cc28，两次运行必须一致（幂等承诺）。",
+      "units": [
+        {
+          "type": "hex-sha",
+          "text": "b86ac96437b544d57673ec791a66679ab60d0acf1fff564c4fd1ce621f72cc28"
+        }
+      ]
+    },
+    {
+      "id": "bn-029",
+      "body": "行 40 位旧摘要 87eabe39411d53a93c72c69395fc5bf4f3de1345 只在迁移代码里还认。",
+      "units": [
+        {
+          "type": "hex-sha",
+          "text": "87eabe39411d53a93c72c69395fc5bf4f3de1345"
+        }
+      ]
+    },
+    {
+      "id": "bn-030",
+      "body": "短校验和 checksum=19d65d7d，用于人工对账。",
+      "units": [
+        {
+          "type": "hex-short",
+          "text": "19d65d7d"
+        }
+      ]
+    },
+    {
+      "id": "bn-031",
+      "body": "构建产物哈希 build-hash=2f32eef61360，登记进 receipts。",
+      "units": [
+        {
+          "type": "hex-short",
+          "text": "2f32eef61360"
+        }
+      ]
+    },
+    {
+      "id": "bn-032",
+      "body": "样例 UUID 550e8400-e29b-41d4-a716-446655440000 出现在两处示例里。",
+      "units": [
+        {
+          "type": "uuid",
+          "text": "550e8400-e29b-41d4-a716-446655440000"
+        }
+      ]
+    },
+    {
+      "id": "bn-033",
+      "body": "租户标识 tenant-id=d9ebf9f1-8027-523f-82fd-e701239b20ec，per-tenant 密钥独立路径。",
+      "units": [
+        {
+          "type": "uuid",
+          "text": "d9ebf9f1-8027-523f-82fd-e701239b20ec"
+        }
+      ]
+    },
+    {
+      "id": "bn-034",
+      "body": "沙盒运行 id run-id=92a2aa91-029f-5e54-b821-4f84eed2811b，跑完即清。",
+      "units": [
+        {
+          "type": "uuid",
+          "text": "92a2aa91-029f-5e54-b821-4f84eed2811b"
+        }
+      ]
+    },
+    {
+      "id": "bn-035",
+      "body": "文档保留域地址 https://example.com/about 与 https://example.org/legal。",
+      "units": [
+        {
+          "type": "url",
+          "text": "https://example.com/about"
+        },
+        {
+          "type": "url",
+          "text": "https://example.org/legal"
+        }
+      ]
+    },
+    {
+      "id": "bn-036",
+      "body": "文档保留网段：192.0.2.10 与 198.51.100.7 是 TEST-NET 示例地址。",
+      "units": [
+        {
+          "type": "ip-doc",
+          "text": "192.0.2.10"
+        },
+        {
+          "type": "ip-doc",
+          "text": "198.51.100.7"
+        }
+      ]
+    },
+    {
+      "id": "bn-037",
+      "body": "IPv6 示例 2001:db8::1 与 203.0.113.5 同属保留段，不是真实主机。",
+      "units": [
+        {
+          "type": "ip-doc",
+          "text": "2001:db8::1"
+        },
+        {
+          "type": "ip-doc",
+          "text": "203.0.113.5"
+        }
+      ]
+    },
+    {
+      "id": "bn-038",
+      "body": "进程退出码 exit=2 表示用法错，exit=1 表示判据 FAIL。",
+      "units": [
+        {
+          "type": "exit-code",
+          "text": "exit=2"
+        },
+        {
+          "type": "exit-code",
+          "text": "exit=1"
+        }
+      ]
+    },
+    {
+      "id": "bn-039",
+      "body": "查询示例：SELECT count(*) FROM gate_log WHERE action='SUPERSEDE'。",
+      "units": [
+        {
+          "type": "sql",
+          "text": "SELECT count(*) FROM gate_log WHERE action='SUPERSEDE'"
+        }
+      ]
+    },
+    {
+      "id": "bn-040",
+      "body": "进程内跑法：cli_main([\"--root\", str(root), \"init\"])，stdout 重定向。",
+      "units": [
+        {
+          "type": "expr",
+          "text": "cli_main([\"--root\", str(root), \"init\"])"
+        }
+      ]
+    },
+    {
+      "id": "bn-041",
+      "body": "版本八处一致：pyproject、plugin/package.json、VERSION.md 首条等。",
+      "units": [
+        {
+          "type": "filename",
+          "text": "pyproject"
+        },
+        {
+          "type": "filename",
+          "text": "plugin/package.json"
+        },
+        {
+          "type": "filename",
+          "text": "VERSION.md"
+        }
+      ]
+    },
+    {
+      "id": "bn-042",
+      "body": "品牌色用 CSS 变量 + color-mix 派生，两套主题都要活。",
+      "units": [
+        {
+          "type": "keyword",
+          "text": "color-mix"
+        }
+      ]
+    },
+    {
+      "id": "bn-043",
+      "body": "小写十六进制分支表 blake2b-digest=53023c2db842ca11，deterministic。",
+      "units": [
+        {
+          "type": "hex-short",
+          "text": "53023c2db842ca11"
+        }
+      ]
+    },
+    {
+      "id": "bn-044",
+      "body": "日志行格式 ts=2026-11-17T09:30:02Z level=INFO msg=gate1-pass。",
+      "units": [
+        {
+          "type": "timestamp",
+          "text": "2026-11-17T09:30:02Z"
+        },
+        {
+          "type": "keyword",
+          "text": "level=INFO"
+        }
+      ]
+    },
+    {
+      "id": "bn-045",
+      "body": "端口约定：评测 8791、控制台 6178、预留 9000-9009 给灰度。",
+      "units": [
+        {
+          "type": "expr",
+          "text": "9000-9009"
+        },
+        {
+          "type": "endpoint",
+          "text": "8791"
+        },
+        {
+          "type": "endpoint",
+          "text": "6178"
+        }
+      ]
+    },
+    {
+      "id": "bn-046",
+      "body": "字体回退链 system-ui, PingFang SC, Microsoft YaHei, monospace。",
+      "units": [
+        {
+          "type": "expr",
+          "text": "system-ui, PingFang SC, Microsoft YaHei, monospace"
+        }
+      ]
+    },
+    {
+      "id": "bn-047",
+      "body": "base64 样例 c3RhbmRhcmQgaGVhZGVyIGRhdGE= 只是示例载荷，不是密文。",
+      "units": [
+        {
+          "type": "base64",
+          "text": "c3RhbmRhcmQgaGVhZGVyIGRhdGE="
+        }
+      ]
+    },
+    {
+      "id": "bn-048",
+      "body": "正则锚点 r\"(?<!\\d)1[3-9]\\d{9}(?!\\d)\" 曾漏 +86 前缀（S40），修正版在套件侧。",
+      "units": [
+        {
+          "type": "expr",
+          "text": "r\"(?<!\\d)1[3-9]\\d{9}(?!\\d)\""
+        },
+        {
+          "type": "err-token",
+          "text": "S40"
+        }
+      ]
+    },
+    {
+      "id": "bn-049",
+      "body": "前缀封存段键位：charter 段与 cat:d-0101 目录段，unstable 段降尾段并标注。",
+      "units": [
+        {
+          "type": "seg-key",
+          "text": "cat:d-0101"
+        },
+        {
+          "type": "seg-key",
+          "text": "charter"
+        },
+        {
+          "type": "flag",
+          "text": "unstable"
+        }
+      ]
+    },
+    {
+      "id": "bn-050",
+      "body": "四档披露 TIERS=(catalog, abstract, overview, full)，TOKEN_CHARS=2 记账。",
+      "units": [
+        {
+          "type": "const",
+          "text": "TIERS"
+        },
+        {
+          "type": "const",
+          "text": "catalog, abstract, overview, full"
+        },
+        {
+          "type": "const",
+          "text": "TOKEN_CHARS=2"
+        }
+      ]
+    },
+    {
+      "id": "bn-051",
+      "body": "预算路由器：budget_tokens ≤0 关闭（全员升 full），超预算从队尾丢弃。",
+      "units": [
+        {
+          "type": "param",
+          "text": "budget_tokens"
+        },
+        {
+          "type": "tier",
+          "text": "full"
+        }
+      ]
+    },
+    {
+      "id": "bn-052",
+      "body": "tokens 记账 = chars // 2，overhead = 总账 − tier_tokens，一分不藏。",
+      "units": [
+        {
+          "type": "expr",
+          "text": "chars // 2"
+        },
+        {
+          "type": "expr",
+          "text": "总账 − tier_tokens"
+        }
+      ]
+    },
+    {
+      "id": "bn-053",
+      "body": "审计批任务 a-0007 与 a-0011 走 quarantine_copy，原文零改写。",
+      "units": [
+        {
+          "type": "mem-id",
+          "text": "a-0007"
+        },
+        {
+          "type": "mem-id",
+          "text": "a-0011"
+        },
+        {
+          "type": "symbol",
+          "text": "quarantine_copy"
+        }
+      ]
+    },
+    {
+      "id": "bn-054",
+      "body": "矛盾检测双信号：value 异值与 negation 翻转，lint 探针只看共享槽。",
+      "units": [
+        {
+          "type": "keyword",
+          "text": "value"
+        },
+        {
+          "type": "keyword",
+          "text": "negation"
+        },
+        {
+          "type": "keyword",
+          "text": "lint"
+        }
+      ]
+    },
+    {
+      "id": "bn-055",
+      "body": "衰减公式 exp(−λt)·(1+σ·log1p(access))·(1+π·poignancy)，σ/π 负值拒启。",
+      "units": [
+        {
+          "type": "expr",
+          "text": "exp(−λt)·(1+σ·log1p(access))·(1+π·poignancy)"
+        }
+      ]
+    },
+    {
+      "id": "bn-056",
+      "body": "半衰期锚点：semantic 层 180 天、episodic 层 45 天，tie 用 9 位量化稳定排序。",
+      "units": [
+        {
+          "type": "expr",
+          "text": "180"
+        },
+        {
+          "type": "expr",
+          "text": "45"
+        },
+        {
+          "type": "keyword",
+          "text": "9 位量化"
+        }
+      ]
+    },
+    {
+      "id": "bn-057",
+      "body": "合同目录 D:/work/contracts/2025/ 与附件目录 D:/work/contracts/2026/annex/。",
+      "units": [
+        {
+          "type": "path-win",
+          "text": "D:/work/contracts/2025/"
+        },
+        {
+          "type": "path-win",
+          "text": "D:/work/contracts/2026/annex/"
+        }
+      ]
+    },
+    {
+      "id": "bn-058",
+      "body": "部署路径 /opt/napcat-console/ 下 m.html/m.js/m.css 三件，改完 node --check。",
+      "units": [
+        {
+          "type": "path-posix",
+          "text": "/opt/napcat-console/"
+        },
+        {
+          "type": "filename",
+          "text": "m.html"
+        },
+        {
+          "type": "filename",
+          "text": "m.js"
+        },
+        {
+          "type": "filename",
+          "text": "m.css"
+        },
+        {
+          "type": "cmd",
+          "text": "node --check"
+        }
+      ]
+    },
+    {
+      "id": "bn-059",
+      "body": "日志轮转 /var/log/eco/gate.log 保留 7 份，rotated 文件带 .1 后缀。",
+      "units": [
+        {
+          "type": "path-posix",
+          "text": "/var/log/eco/gate.log"
+        },
+        {
+          "type": "const",
+          "text": "7"
+        },
+        {
+          "type": "suffix",
+          "text": ".1"
+        }
+      ]
+    },
+    {
+      "id": "bn-060",
+      "body": "工作区根 D:/work/dsh-memory-ecology，子目录 src/ tests/ tools/ evals/。",
+      "units": [
+        {
+          "type": "path-win",
+          "text": "D:/work/dsh-memory-ecology"
+        },
+        {
+          "type": "dir",
+          "text": "src/"
+        },
+        {
+          "type": "dir",
+          "text": "tests/"
+        },
+        {
+          "type": "dir",
+          "text": "tools/"
+        },
+        {
+          "type": "dir",
+          "text": "evals/"
+        }
+      ]
+    },
+    {
+      "id": "bn-061",
+      "body": "虚拟环境 .venv/Scripts/python.exe 起手，pip 装 -e .[dev] 即可。",
+      "units": [
+        {
+          "type": "path-win",
+          "text": ".venv/Scripts/python.exe"
+        },
+        {
+          "type": "cmd",
+          "text": "pip 装 -e .[dev]"
+        }
+      ]
+    },
+    {
+      "id": "bn-062",
+      "body": "定时任务 cron 表达式 25 * * * * 每小时 25 分跑配额快照。",
+      "units": [
+        {
+          "type": "expr",
+          "text": "25 * * * *"
+        }
+      ]
+    },
+    {
+      "id": "bn-063",
+      "body": "批名 m-20261117-093002 与样张 sample-0001.json 同目录归档。",
+      "units": [
+        {
+          "type": "batch-id",
+          "text": "m-20261117-093002"
+        },
+        {
+          "type": "filename",
+          "text": "sample-0001.json"
+        }
+      ]
+    },
+    {
+      "id": "bn-064",
+      "body": "向量档探针 dim=256、sha1 桶位、L2 归一，cosine 单调同向。",
+      "units": [
+        {
+          "type": "const",
+          "text": "dim=256"
+        },
+        {
+          "type": "keyword",
+          "text": "sha1 桶位"
+        },
+        {
+          "type": "keyword",
+          "text": "L2 归一"
+        }
+      ]
+    },
+    {
+      "id": "bn-065",
+      "body": "聚类带 0.72、fold 带 [0.86,1.0)、margin 实测 0.761/0.687。",
+      "units": [
+        {
+          "type": "expr",
+          "text": "0.72"
+        },
+        {
+          "type": "expr",
+          "text": "[0.86,1.0)"
+        },
+        {
+          "type": "expr",
+          "text": "0.761/0.687"
+        }
+      ]
+    },
+    {
+      "id": "bn-066",
+      "body": "门④ 处理序按 salience 升序，stable sort + 9 位量化，golden 逐字节不动。",
+      "units": [
+        {
+          "type": "keyword",
+          "text": "salience 升序"
+        },
+        {
+          "type": "expr",
+          "text": "9 位量化"
+        }
+      ]
+    }
+  ],
+  "counts": {
+    "items": 66,
+    "units": 128
+  }
+}
