@@ -15,6 +15,8 @@
   I2 注入面 · 关闭需显式配置留账   eco.toml 显式 false → 载荷原样 + sys 账
               pii.mask-off（默认开由构造保证：不配置即开）
   I3 注入面 · V4 前缀稳定   掩码确定性 → seal→manifest 复组装前缀逐字节不动
+  I4 search 掩码口径去重   掩码开/关两向的 L1/detail 同文去重探针（cli 旗标
+              传播 + 去重键统一掩码口径）+ vault×quarantine 密文形态交叉钉
 
 **不冒充评测**：红队 recall ≥0.98 / 误掩码 ≤5% / 精确率三指标属 evals/pii
 工作项（冻结语料 + recipe），本文件用合成语料钉机制行为下限。
@@ -36,7 +38,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(REPO / "src"))
 
-from memory_ecology import gates, inject, ledger, paths, pii, retrieve, store  # noqa: E402
+from memory_ecology import gates, inject, keyring, ledger, paths, pii, retrieve, store  # noqa: E402
 from memory_ecology import root as rootmod                           # noqa: E402
 from memory_ecology import cli                                       # noqa: E402
 from memory_ecology.cli import main as cli_main                      # noqa: E402
@@ -258,6 +260,55 @@ class TestQuarantineAccounting(Base):
         self.assertEqual(len(self.quarantine_files()), 1)
         self.assertEqual(len(self.ledger_rows("gate1", "QUARANTINE")), 1)
 
+    def test_ledger_unavailable_flag_surfaces_at_wiring_points(self):
+        """QUARANTINE 审计账行没写成（pii.write_reject 的 fail-open 收账 →
+        receipt.ledger=unavailable）→ 三个接线点必须现身旗标，不静默吞
+        （评审必改 2026-11-21）：①store 管线回执 ledger_unavailable ②CLI
+        deposit 同款 ③gate1 报告 pii_ledger_unavailable 聚合候选名。隔离
+        文件照常写成（拒收与留账是两件事），缺口只在旗标不炸主流程。"""
+        import sqlite3
+        from unittest import mock
+        aws = "AKIA" + "IOSFODNN7EXAMPL3"   # aws-access-key 规则（PEM/GH 之外第三凭据）
+        # ① store 管线 deposit 回执
+        pipe = store.WritePipeline(self.root_path)
+        try:
+            with mock.patch("memory_ecology.ledger.gate_log",
+                            side_effect=sqlite3.OperationalError("db locked")):
+                r = pipe.deposit("global", "semantic", PEM, "s1")
+        finally:
+            pipe.close()
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["error"], "pii-credential-reject")
+        self.assertTrue(r.get("ledger_unavailable"), r)
+        self.assertTrue(r.get("quarantined"), "隔离副本照常写成（拒收先于留账）")
+        self.assertEqual(self.ledger_rows("gate1", "QUARANTINE"), [])
+        # ② CLI deposit 同款（不同凭据避开指纹短路——短路路径无账可写）
+        with mock.patch("memory_ecology.ledger.gate_log",
+                        side_effect=sqlite3.OperationalError("db locked")):
+            r2 = cli._DISPATCH["deposit"](self.root, SimpleNamespace(
+                text=GH_TOKEN, session="s2", kind="semantic", scope="global"))
+        self.assertFalse(r2["ok"])
+        self.assertEqual(r2["error"], "pii-credential-reject")
+        self.assertTrue(r2.get("ledger_unavailable"), r2)
+        # ③ gate1 报告聚合（只让 QUARANTINE 账行落败，ADD 照常——整门不炸）
+        self.write_candidate("cand-ledger-gap.md", [aws])
+        real_gate_log = ledger.gate_log
+
+        def flaky(conn, action, target, note=""):
+            if action == "QUARANTINE":
+                raise sqlite3.OperationalError("db locked")
+            return real_gate_log(conn, action, target, note)
+
+        with mock.patch("memory_ecology.ledger.gate_log", flaky):
+            out = gates.integrate(self.root, archive=False)
+        self.assertEqual(out.get("pii_rejected"), 1)
+        self.assertEqual(out.get("pii_ledger_unavailable"),
+                         ["cand-ledger-gap.md"], out)
+        self.assertEqual(out.get("pii_ledger_unavailable_total"), 1,
+                         "截断账：total 键与列表同现（评审必改 2026-11-21）")
+        self.assertEqual(len(self.quarantine_files()), 3)
+        self.assertNotIn(aws, str(out))   # 报告不回显凭据本体
+
     def test_integrate_quarantine_error_reported(self):
         """隔离写失败缺口聚合进 out 报告（2026-11-18 二轮评审必改）：三无状态
         （内容没进库/隔离文件没写成/账行没落）下调用方必须能区分「已隔离留账」
@@ -271,6 +322,8 @@ class TestQuarantineAccounting(Base):
         self.assertEqual(out.get("pii_rejected"), 1)
         errs = out.get("pii_quarantine_errors")
         self.assertEqual(len(errs), 1)
+        self.assertEqual(out.get("pii_quarantine_errors_total"), 1,
+                         "截断账：total 键与列表同现（评审必改 2026-11-21）")
         self.assertIn("cand-e.md", errs[0])
         self.assertIn("No space left", errs[0])
         self.assertNotIn(PEM, str(out))               # 报告不回显凭据本体
@@ -304,6 +357,37 @@ class TestQuarantineAccounting(Base):
         finally:
             pipe.close()
         self.assertEqual(rows, ["干净条目三"])
+
+    def test_probe_transient_error_flags_success_receipt(self):
+        """拒收探针被瞬态 sqlite 错误打中（robustness 评审必改 2026-11-21）：
+        放行照旧（探针 fail-open 是 pii 面契约；连接真坏时下方 INSERT 落
+        ledger-unavailable，内容不进管线），但 ok:True 回执必须带
+        pii_reject_probe_unavailable 旗标——「探针没跑成」的缺口不许在成功
+        回执上无痕（与 ledger_unavailable 同款「缺口必须现身不静默吞」纪律；
+        gates.integrate 同点未包 try、炸响 fail-loud，无此面）。健康路径回执
+        逐字节不含该键（既有管线 golden 不动）。"""
+        import sqlite3
+        from unittest import mock
+        pipe = store.WritePipeline(self.root_path)
+        try:
+            with mock.patch("memory_ecology.pii.write_reject",
+                            side_effect=sqlite3.OperationalError("db locked")):
+                r = pipe.deposit("global", "semantic", "探针缺席的正常条目",
+                                 session="s1")
+        finally:
+            pipe.close()
+        self.assertTrue(r["ok"], r)
+        self.assertTrue(r.get("pii_reject_probe_unavailable"), r)
+        self.assertNotIn(PEM, str(r))
+        # 健康路径：旗标零出现（增量字段纪律）
+        pipe2 = store.WritePipeline(self.root_path)
+        try:
+            r2 = pipe2.deposit("global", "semantic", "健康路径对照条目",
+                               session="s2")
+        finally:
+            pipe2.close()
+        self.assertTrue(r2["ok"], r2)
+        self.assertNotIn("pii_reject_probe_unavailable", r2)
 
     def test_cli_deposit_rejected_same_receipt(self):
         """eco deposit 直写 pending 路径同款拒收（2026-11-18 评审补挂）：CLI
@@ -532,6 +616,79 @@ class TestWireSurfacesMask(Base):
             limit=0, scope=None, max_chars=None, log_chars=None, role=None,
             session=""))
         self.assertIn("ops@example.com", cat["items"][0]["line"])  # 关闭生效
+
+
+# ── cmd_search 掩码口径下的 L1/detail 同文去重（2026-11-19 复审必改补钉）────
+# 评审实测 regression：mask 开时 L1 影子行在去重键计算前被掩成 [pii:*]、
+# detail 侧键用原文 → 键不匹配 → 同段 promote 文本重复两行挤占注入预算。
+# cli.py 修复（旗标显式传播 + 去重键统一掩码口径）此前只有手验、无入组钉子
+# ——本组探针钉住两向：掩码开=恰 1 命中（L1 影子被去重）；掩码关=原文键
+# 逐字节旧行为（同文照常去重）。下轮重构 mask 旗标传播时这里翻红。
+
+class TestSearchMaskedDedup(Base):
+    BODY = "运维联系人 ops@example.com，值班手机 13812345678。"
+
+    def _promote_shadow(self):
+        """detail 真相 + L1 常驻段同文（promote 双真相形态：gates.py 门②
+        写入 L1 的是裸 body preview，无行前缀——键口径以它为准）。"""
+        self.write_entry("mem-ops", self.BODY, scope="global")
+        mem = self.root_path / "memories" / "MEMORY.md"
+        mem.parent.mkdir(parents=True, exist_ok=True)
+        mem.write_text("§\n%s\n" % self.BODY, encoding="utf-8")
+
+    def _search(self):
+        return cli._DISPATCH["search"](self.root, SimpleNamespace(
+            query="运维联系人", limit=8, scope=None, session="", routed=""))
+
+    def test_masked_dedup_no_duplicate(self):
+        """掩码开（默认）：同文 promote 只出 1 条（detail 侧保留），L1 影子
+        被去重——出 wire 的 line 是掩码文本。"""
+        self._promote_shadow()
+        sr = self._search()
+        self.assertEqual(sr["count"], 1,
+                         "掩码口径去重失效：%r" % [h.get("line") for h in sr["items"]])
+        self.assertIn("[pii:email]", sr["items"][0]["line"])
+        self.assertNotIn("ops@example.com", sr["items"][0]["line"])
+        self.assertNotIn("13812345678", sr["items"][0]["line"])
+
+    def test_mask_off_dedup_verbatim_keys(self):
+        """掩码显式关闭：去重键原文口径，同文照常去重（不因旗标关闭而把
+        L1 影子放进来），出 wire 原文。"""
+        self._promote_shadow()
+        self.set_toml(pii_inject_mask=False)
+        sr = self._search()
+        self.assertEqual(sr["count"], 1)
+        self.assertIn("ops@example.com", sr["items"][0]["line"])
+
+
+# ── vault×quarantine 交叉钉（2026-11-19 复审必改 3 的 pii-planes 入组面）────
+# security 口径：vault 根上写入面拒收的凭据隔离副本同样密文落盘——「直读得
+# 密文」在最高敏感内容类别上无破口（裸 paths.write_atomic 时磁盘字节含凭据
+# 原文，评审实测泄漏）。主钉在 tests/test_vault.py TestQuarantineVaulted
+# （vault 组），此处以 pii 面视角补一枚探针级交叉钉（写面拒收 × 落盘形态）。
+
+@unittest.skipUnless(keyring.extra_available(),
+                     "cryptography extra 缺席（V5：vault 档关闭）")
+class TestVaultQuarantineCrossPin(Base):
+    def test_quarantine_copy_ciphertext_under_vault_root(self):
+        from memory_ecology import vault
+        vault.enable(self.root_path)
+        secret = "AKIAIOSFODNN7EXAMPLE"   # aws-access-key 真阳（规则表 v1 起）
+        pipe = store.WritePipeline(self.root_path)
+        try:
+            r = pipe.deposit("work", "semantic", "钥匙 %s 存档" % secret,
+                             session="s1")
+        finally:
+            pipe.close()
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["error"], "pii-credential-reject")
+        qf = self.quarantine_files()
+        self.assertEqual(len(qf), 1)
+        raw = qf[0].read_bytes()
+        self.assertTrue(raw.lstrip().startswith(b"gAAAA"))   # 盘上是密文
+        self.assertNotIn(secret.encode("utf-8"), raw)        # 凭据原文不落盘
+        # 隔离副本读回即明文（vault 透明读挂点，与其它 md 读面同口径）
+        self.assertIn(secret, vault.read_md(self.root_path, qf[0]))
 
 
 # ── v2 规则表扩表（M5-G1-2 裁决授权）：每族真阳 + 近邻真阴 ────────────────

@@ -280,6 +280,14 @@ _EXTERNAL_SUITE_MODULES = {
                               # A/B runner（evals.ab_agent）改由判定脚本出口取
                               # 判定，不自建第二套。套件名连字符→模块名下划线，
                               # 无别名回退）
+    "pii": "pii",             # ⑯ PII 红队集三指标 eval（registry ⑯ 命令=
+                              # --suite pii；M5-G1-2 授权自注册——同 G2-1/
+                              # G3-2/G3-3「谁家的套件谁注册」先例，模块同名，
+                              # 无别名回退）
+    "crash": "crash",         # ⑰ 数据安全与防写坏 crash 注入 ×1,000 property
+                              # eval（registry ⑰ 命令=--suite crash；M5-G3-4
+                              # 授权自注册——同上「谁家的套件谁注册」先例，
+                              # 模块同名，无别名回退）
 }
 
 

@@ -1,0 +1,193 @@
+{
+ "schema": "eco-bench-live-receipt/1",
+ "description": "全量 live 绿跑凭证（2026-11-20 评审必改 1：护栏收口须附归档可比条件下的全量实跑凭证——此前无任何绿跑凭证）。bench --json 35 行全集对 tests/test_bench_guardrail.violations() 判定：violations=[]（基线含 M5-G2 批 --variance 5 中位重归档行）；判据实现单源在 tests/test_bench_guardrail.py，本凭证只存跑记录与判定结果。独占窗口（无并发负载）。",
+ "measured_at": "2026-11-20T08:22:49+0800",
+ "command": "python -X utf8 tools/bench.py --json",
+ "environment": {
+  "os": "Windows-11-10.0.26200-SP0",
+  "python": "3.13.13",
+  "sqlite": "3.53.2"
+ },
+ "rows": [
+  {
+   "target": "gate3_distill_quadratic_reread",
+   "ms": 74.269,
+   "note": "300 detail×~800字符全strong（30天前+每条≥1 hit）+5000 hit；`gate 3 --dry-run`（3 轮中位——单轮 ~20s，守 3 分钟总预算）；user_candidates 清空起点，第 1 计时轮对账 read_text=302（修复前热点 134,851 = 已修掉的 O(N×M) 重读，仅作量纲对照）；候选写入受 dry_run 保护（gates.py:799-805），每轮计时后清空重置（幂等兜底）"
+  },
+  {
+   "target": "gate1_integrate_similarity_pairs",
+   "ms": 350.377,
+   "note": "300 detail 全 global + pending/ 投 100 候选（50 近似重复/50 新造）；`gate 1 --dry-run`（隔离计算成本，2 轮中位——单轮 ~20s，守 3 分钟总预算）；第 1 计时轮对账 PairIndex.best_match=100 次（每候选一次；旧逐对 similarity.ratio=候选×同圈条目 已由索引内联，公式不再成立）；门内 scanned=100 merged=50 new=50"
+  },
+  {
+   "target": "cmd_circles_perscope_full_reread",
+   "ms": 71.29,
+   "note": "读侧沙盒（300 detail 分布 global+8 圈 +8 声明圈+5000 hit）；`circles`；预热跑对账 load_detail=1 次（1 次计数 + 每圈 catalog_payload 各重读一遍 root.items()，cli.py:332——修复判据 = 1）；端到端参照见 hit_stats@search_e2e（同沙盒同规模 search）"
+  },
+  {
+   "target": "hit_stats_groupby_growth",
+   "ms": 0.152,
+   "note": "纯 sqlite 层，5000 行 hit 统计聚合（retrieve.hit_stats，retrieve.py:91-112；v3.4.2 起读 hit_agg 汇总表——ledger 触发器维护，老库首次写路径一次性回填，正常读不再触全表 GROUP BY；生产同 schema：ledger.open_rw 建 hit 表+ix_hit_id/ix_hit_ts）；id 基数 300（对齐 detail 量级）；search/catalog/circles/materialize 每次都付"
+  },
+  {
+   "target": "hit_stats_groupby_growth@50k",
+   "ms": 0.152,
+   "note": "纯 sqlite 层，50000 行 hit 统计聚合（retrieve.hit_stats，retrieve.py:91-112；v3.4.2 起读 hit_agg 汇总表——ledger 触发器维护，老库首次写路径一次性回填，正常读不再触全表 GROUP BY；生产同 schema：ledger.open_rw 建 hit 表+ix_hit_id/ix_hit_ts）；id 基数 300（对齐 detail 量级）；search/catalog/circles/materialize 每次都付"
+  },
+  {
+   "target": "hit_stats_groupby_growth@200k",
+   "ms": 0.155,
+   "note": "纯 sqlite 层，200000 行 hit 统计聚合（retrieve.hit_stats，retrieve.py:91-112；v3.4.2 起读 hit_agg 汇总表——ledger 触发器维护，老库首次写路径一次性回填，正常读不再触全表 GROUP BY；生产同 schema：ledger.open_rw 建 hit 表+ix_hit_id/ix_hit_ts）；id 基数 300（对齐 detail 量级）；search/catalog/circles/materialize 每次都付"
+  },
+  {
+   "target": "hit_stats_groupby_growth@search_e2e",
+   "ms": 65.733,
+   "note": "端到端 `search`（读侧沙盒：300 detail+5000 hit，含 hit_stats 聚合与命中落账）；命中>0 走完整写路径，每轮 +8 hit/+1 inject（5000 基数下可忽略）"
+  },
+  {
+   "target": "cli_startup_import_chain",
+   "ms": 35.669,
+   "note": "子进程 `python -m memory_ecology --root <沙盒> version` 8 次取中位（runpy + import 链 + version 自检读版本位文件，--root 只指沙盒；快路径无 root.open 探针写删）；裸解释器 `python -c pass` 中位 31.1 ms → CLI 自身开销 ≈ 4.6 ms；插件每次 search/load/catalog/circles 都要付（核心自述子进程预算 80ms）"
+  },
+  {
+   "target": "cli_startup_import_chain@import_only",
+   "ms": 34.194,
+   "note": "`python -m memory_ecology --version` 6 次取中位——argparse 短路、不触任何数据根；即 cli.py:25-26 顶层 import gates/packs 等的 import 链观测点"
+  },
+  {
+   "target": "health_double_read_detail",
+   "ms": 7.742,
+   "note": "读侧沙盒（300 detail+5000 hit+注入/门账噪音+物化视图在场）；`health`；预热跑（=计数轮，冷路径）对账 load_detail=1 次、detail 文件 read_text=300（修复判据 = 1 次 + 1×300）；计时轮走 _detail_snapshot 的 scandir 签名快照——GUI-G2 轮询口径：签名(名,大小,mtime_ns)一致零重读，实测校验 ~1ms/300 条；inject ids 聚合带 14 天 ts 水位"
+  },
+  {
+   "target": "write_atomic_fsync_per_item",
+   "ms": 0.602,
+   "note": "paths.write_atomic×100/批 ×3 批取中位折算单次（open+write+flush+os.replace，paths.py:308-353，内容 ~830 字符）；**v3.4.2 起单次成本不含 fsync**——持久化合批进 sync_writes 屏障（paths.py:266-305），与修复前基线（逐条 fsync ~0.45ms/条）不可直接比；门① 的 dup/merge/新建先进本轮写缓冲按条目合并、统一 flush 一次落盘（gates.py:106-110/224-230）"
+  },
+  {
+   "target": "damage_reason_repeated_splitlines",
+   "ms": 0.008,
+   "note": "store.damage_reason×1e4/批 ×3 批（合法 detail 全文 ~830 字符，走全部检查含 4 键多块检测的逐键 splitlines，store.py:192-197）；load_detail 每文件调一次（store.py:259）——乘在热点 1/3/6 每次重读上的固定税"
+  },
+  {
+   "target": "gate1_pending_triple_reread",
+   "ms": 194.292,
+   "note": "pending/ 200 文件×10 行（指纹预置 candidate 表→全走 dup，隔离重读成本）；非 dry `gate 1`（dry-run 跳过归档段，gates.py:201）；预热跑对账 pending read_text=51——实测形态：iter_candidates 在 500 行上限处提前 break（gates.py:89-91，200 文件×10 行 >500），前 51 文件 3 读 + 其余 2 读（H3 第三读读的是已被改名消费的原路径，落空）；修复判据 = 只读在场上限内的文件"
+  },
+  {
+   "target": "catalog_payload_parse_ts_per_row",
+   "ms": 0.0,
+   "note": "paths.parse_ts×1e4/批 ×3 批（paths.now() 形态、首格式命中；最坏 4 次 strptime 尝试，paths.py:64-75）；catalog_payload 每行 _sort 调 _neg_time→parse_ts（retrieve.py:264-265），circles/materialize 场景 = 行数×圈数 重复解析同一批时间串"
+  },
+  {
+   "target": "config_toml_reparse_per_call",
+   "ms": 0.029,
+   "note": "config.get×1e3/批 ×3 批；<root>/configs/eco.toml 存在——**v3.4.2 起带进程内 (mtime_ns,size) 解析缓存（config.py:97-143）**：批内除首次重解析外全部命中，单次只花一次 stat + dict 查（旧「每次 tomllib 全量重解析」量纲已不成立，不可与旧基线直接比）"
+  },
+  {
+   "target": "config_toml_reparse_per_call@no_toml",
+   "ms": 0.022,
+   "note": "同上但 eco.toml 缺失（fail-open：每次 stat 落空 + 默认表全量拷贝；缺失/损坏不缓存——config.py:112-119，改好配置立即生效）"
+  },
+  {
+   "target": "ledger_log_pragma_per_row",
+   "ms": 0.003,
+   "note": "ledger.log×1e3/批 ×3 批写入 inject_event；v3.4.2 起按 (连接,表,行键集)缓存列名+INSERT 串+取值器（ledger._LOG_PLAN/log，PRAGMA 每连接每表一次，行内零现拼）——修复前每行先 PRAGMA table_info 查列名，门① 500 候选轮 ≈500+ 次；批末一次 commit 不计入（同生产批量口径）"
+  },
+  {
+   "target": "fts_ingest@279k",
+   "ms": 29418.99,
+   "note": "fts_index.rebuild 整批墙钟（单发，无预热——一次性批作业）：279000 条×800 字符（生产上限档，同既有 bench 口径）词面化+FTS5 倒排单事务；279k = ai-memory 实测 278,946 items 取整档；验收 <500s（registry ②），同口径 2× 护栏见基线行；重建逐位一致与 core 旗标断言归 tests/test_fts_index.py / tests/test_vec_tier.py（不在本靶口径）"
+  },
+  {
+   "target": "vec_backfill_rate",
+   "ms": 26229.532,
+   "note": "similarity.vec_backfill 全量首嵌 50000 条整批墙钟 ms → rate = 50000/ms×1000 rows/s（registry ② 判据 ≥30/s）；embed = 确定性伪嵌入（zlib.crc32 种子、dim=384）——嵌入回调成本不在口径内（蓝图 ②「嵌入不在热路径」，本靶量纲 = 账本/vec0 写入管线吞吐）；--variance N>1 每轮统一走 vec_rebuild 删表重放全量重嵌（空库首嵌同量纲，评审必改：缓存复用曾令全距恒 0）；内容寻址增量/幂等续跑归 tests/test_vec_tier.py"
+  },
+  {
+   "target": "vec_query@50k_partitioned",
+   "ms": 12.407,
+   "note": "similarity.vec_query 精确 KNN（vec0 0.1.x 无 ANN，MATCH 即全分区暴力扫）：50000 条×8 圈分区，k=10 + circle 预过滤（约 1/8 分区扫），15 查询取 p50；验收 p50 <50ms（registry ② 分区档）；嵌入不在查询路径（查询向量由调用方供给，similarity.vec_query 不碰模型）"
+  },
+  {
+   "target": "write_pipeline_endtoend_durable@5k",
+   "ms": 3419.452,
+   "note": "store.WritePipeline deposit_durable 口径：5000 行×160 字符/行，3 批取中位 → rate = 5000/ms×1000 rows/s（registry ㉑ 判据：durable ≥1,000 ∧ 缓冲 ≥5,000，两口径分列，--variance N ≥5 轮得全距）；durable=deposit_durable（每行 commit+md 即时落盘，无缓冲窗口），buffered=deposit（512 行自动 flush+批末收尾）；账本先行+md 异步，崩溃零丢失归 replay_pending 对账 （tests/test_write_pipeline.py，不在本靶口径）"
+  },
+  {
+   "target": "write_pipeline_endtoend_buffered@5k",
+   "ms": 683.587,
+   "note": "store.WritePipeline deposit+flush 口径：5000 行×160 字符/行，3 批取中位 → rate = 5000/ms×1000 rows/s（registry ㉑ 判据：durable ≥1,000 ∧ 缓冲 ≥5,000，两口径分列，--variance N ≥5 轮得全距）；durable=deposit_durable（每行 commit+md 即时落盘，无缓冲窗口），buffered=deposit（512 行自动 flush+批末收尾）；账本先行+md 异步，崩溃零丢失归 replay_pending 对账 （tests/test_write_pipeline.py，不在本靶口径）"
+  },
+  {
+   "target": "fts_query@5k_cold",
+   "ms": 0.9,
+   "note": "fts_index.search 新连接首查询（sqlite 页缓存冷态；OS 页缓存不逐出——硬件口径注记同 registry ㉒ A*）：语料 5000 行×160 字符（词面直灌，量纲 = 索引查询非摄取），6 标签查询取 p50（每查询有界命中 ~40 条）；语料词面行形经 fts_index._row 单源投影"
+  },
+  {
+   "target": "fts_query@5k_warm",
+   "ms": 0.114,
+   "note": "fts_index.search 常驻连接 20 轮×6 标签查询样本中位（bm25 降序 LIMIT 32，与 retrieve._fts_channel 同参）；验收 p50 <10ms@50k / <50ms@1M （registry ㉒）；查询选择性=主题标签（有界命中，事实型查询口径，见 _SCALE_TAG_BASE 注）"
+  },
+  {
+   "target": "fts_query@50k_cold",
+   "ms": 0.688,
+   "note": "fts_index.search 新连接首查询（sqlite 页缓存冷态；OS 页缓存不逐出——硬件口径注记同 registry ㉒ A*）：语料 50000 行×160 字符（词面直灌，量纲 = 索引查询非摄取），6 标签查询取 p50（每查询有界命中 ~40 条）；语料词面行形经 fts_index._row 单源投影"
+  },
+  {
+   "target": "fts_query@50k_warm",
+   "ms": 0.111,
+   "note": "fts_index.search 常驻连接 20 轮×6 标签查询样本中位（bm25 降序 LIMIT 32，与 retrieve._fts_channel 同参）；验收 p50 <10ms@50k / <50ms@1M （registry ㉒）；查询选择性=主题标签（有界命中，事实型查询口径，见 _SCALE_TAG_BASE 注）"
+  },
+  {
+   "target": "fts_query@500k_cold",
+   "ms": 0.825,
+   "note": "fts_index.search 新连接首查询（sqlite 页缓存冷态；OS 页缓存不逐出——硬件口径注记同 registry ㉒ A*）：语料 500000 行×160 字符（词面直灌，量纲 = 索引查询非摄取），6 标签查询取 p50（每查询有界命中 ~40 条）；语料词面行形经 fts_index._row 单源投影"
+  },
+  {
+   "target": "fts_query@500k_warm",
+   "ms": 0.126,
+   "note": "fts_index.search 常驻连接 20 轮×6 标签查询样本中位（bm25 降序 LIMIT 32，与 retrieve._fts_channel 同参）；验收 p50 <10ms@50k / <50ms@1M （registry ㉒）；查询选择性=主题标签（有界命中，事实型查询口径，见 _SCALE_TAG_BASE 注）"
+  },
+  {
+   "target": "fts_query@1M_cold",
+   "ms": 0.735,
+   "note": "fts_index.search 新连接首查询（sqlite 页缓存冷态；OS 页缓存不逐出——硬件口径注记同 registry ㉒ A*）：语料 1000000 行×160 字符（词面直灌，量纲 = 索引查询非摄取），6 标签查询取 p50（每查询有界命中 ~40 条）；语料词面行形经 fts_index._row 单源投影"
+  },
+  {
+   "target": "fts_query@1M_warm",
+   "ms": 0.127,
+   "note": "fts_index.search 常驻连接 20 轮×6 标签查询样本中位（bm25 降序 LIMIT 32，与 retrieve._fts_channel 同参）；验收 p50 <10ms@50k / <50ms@1M （registry ㉒）；查询选择性=主题标签（有界命中，事实型查询口径，见 _SCALE_TAG_BASE 注）"
+  },
+  {
+   "target": "hybrid_query@50k_cold",
+   "ms": 16.28,
+   "note": "retrieve.search 混合档新连接首查询（50000 items 内存列表 + FTS 通道；50k > SCAN_JOIN_MAX=2000，scan 兜底不加入融合）；by_id 映射构建 = 本路径唯一全量代价（retrieve.py:265-325）"
+  },
+  {
+   "target": "hybrid_query@50k_warm",
+   "ms": 16.26,
+   "note": "retrieve.search 混合档常驻连接 20 轮×6 查询中位（FTS+RRF+显著性，backend/degraded 旗标逐轮自证）；验收 hybrid p50 <30ms（registry ㉒）；向量/图通道缺席不假装——core 档本靶 = fts 单路 + 融合"
+  },
+  {
+   "target": "scale_curve@1M",
+   "ms": 0.024,
+   "note": "warm p50 对 {5k,50k,500k,1M} 四档 log-log 最小二乘斜率（<1 断言，≥1 抛错→本靶红——registry ㉓ 亚线性判据）；1M 行 FTS 索引实测在场（语料见 _scale_sandbox 口径注）；**ms 列 = 斜率（无量纲，非 ms/op）**，护栏按斜率行专口判（基线经 --variance 5 重归档；固定判据 <1 + 专口倍数，见基线 guardrail.slope_row——p50 原值另有 fts_query@*_warm 四行 2× 逐行覆盖，普通 2× 在亚毫秒 p50 拟合的斜率上噪声脆弱）"
+  },
+  {
+   "target": "cmd_materialize_perscope_rebuild",
+   "ms": 79.188,
+   "note": "读侧沙盒（同 circles：300 detail 分布 global+8 圈 +8 声明圈+5000 hit）；`materialize`（全部圈物化视图逐圈重建重写 .eco/catalog/*.json）；catalog 掩码面盲区靶一（2026-11-19 评审必改：materialize 与 circles 同款逐圈 catalog_payload 成本、此前无专属 bench 靶）"
+  },
+  {
+   "target": "inject_universe_catalog_sort",
+   "ms": 66.583,
+   "note": "读侧沙盒（同 circles）；`inject --no-log`（无 query=目录排序面 inject._universe，取数原语 retrieve.catalog_rank——排序只认 hits/时间不认掩码，行文在披露段统一掩码；此前借 catalog_payload 取序全量掩码成本白付，2026-11-19 评审必改补靶）；端到端参照见 hit_stats@search_e2e（同沙盒同规模 search）"
+  }
+ ],
+ "guardrail": {
+  "factor": 2.0,
+  "violations": [],
+  "baseline": "evals/baseline_20261113.json"
+ }
+}

@@ -13,7 +13,7 @@
 **任务集（冻结形态）**：``evals/corpora/tasks_v1/``——60 个确定性多步工具
 任务（5 域 × 12 实例，每任务 5 工具步 + 3 续跑问 + 2 干扰条目 + 8 条共享
 底档），构造器 ``build_tasks.py`` 字面量直书零随机（R1），标签与语料同目录
-冻结（R4）。⑱ **不在 freeze_protocol 五族注册表内**（audit_batch1 §4 的
+冻结（R4）。⑱ **不在 freeze_protocol 族注册表内**（audit_batch1 §4 的
 pinned 口径是 receipts sha，不是 manifest 族条目）——corpus sha 现算复用
 ``evals.freeze`` 的同一套文件遍历与 canonical sha 式（零第二口径），冻结
 对账锚 = git HEAD（见下）。
@@ -230,7 +230,7 @@ def _load_corpus() -> dict:
 
 def corpus_sha256() -> tuple[str, str]:
     """冻结语料 sha256 + recipe 版本——文件遍历与 canonical sha 式**逐字复用**
-    evals.freeze（manifest 族的同一套口径，零第二实现）；⑱ 未入五族注册表
+    evals.freeze（manifest 族的同一套口径，零第二实现）；⑱ 未入族注册表
     （audit_batch1 §4 pinned 口径 = 任务集+判定脚本 sha256 入 receipts），对账
     锚 = git HEAD（_judge_pin 第三查）。"""
     files = freeze._walk_corpus(CORPORA_DIR)

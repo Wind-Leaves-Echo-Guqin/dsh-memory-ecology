@@ -37,8 +37,8 @@ from pathlib import Path
 # 而 catalog/search/l1/circles/version 等高频命令不该为它们付 import 代价。
 # 用法与 cmd_version 的 `from . import version as vmod` 同款——模块在函数体内
 # 首次引用时才加载（sys.modules 缓存，重复调用无额外代价）。
-from . import (__version__, config, inject, paths, retrieve, root as rootmod,
-               store)
+from . import (__version__, config, inject, paths, pii, retrieve,
+               root as rootmod, store)
 
 
 def _emit(obj: dict) -> None:
@@ -118,6 +118,56 @@ def cmd_init(root, args) -> dict:
             "python": sys.version.split()[0]}
 
 
+def _journal_target(root, rel) -> Path:
+    """意图载荷里的目标文件解析（fail-closed）：意图行是盘上 JSON（手植/
+    损坏与 manifest 面同 trust 边界——评审① 盘符段教训同源），replay 照着
+    写之前先过这道闸：posix 形、无越界段、显式限定 memories/pending/ 之下、
+    realpath 不出 pending 树（损伤窗 symlink/junction 同拒）。"""
+    from pathlib import PurePosixPath
+    rel = str(rel or "")
+    p = PurePosixPath(rel)
+    if (not rel or "\\" in rel or rel.startswith("/")
+            or p.is_absolute() or ".." in p.parts or str(p) != rel
+            or not rel.startswith("memories/pending/")):
+        raise ValueError("journal file 不在 memories/pending/ 之下或形不合规：%r"
+                         % rel[:80])
+    f = root.path / Path(*p.parts)
+    pend_real = os.path.realpath(root.path / "memories" / "pending")
+    if not os.path.realpath(f).startswith(pend_real + os.sep):
+        raise ValueError("journal 目标 realpath 越出 pending 树：%r" % rel[:80])
+    return f
+
+
+def _deposit_effect(root):
+    """wal.deliver 的 deposit 执行器（幂等键接线，M5-G3 接线批）：按意图载荷
+    里的 (file, line) 精确落行——**行已在场即 no-op**（窗口 B 重放重执行收敛，
+    非幂等效果不得直挂本面是 wal 的硬契约）。目标先过 _journal_target 闸
+    （手植意图不越 pending 树）；vault 形态自证在执行器内重验：损伤窗里目标
+    翻成密文形态时炸响 fail-closed（fail 终结行落账，明文不落盘）。在场检查
+    +append 是 check-then-act，跨进程竞态由 append_line 的 O_APPEND 语义兜底
+    （重复行的代价 = 候选区同文行，门① 按 fp 去重，不产生双条目）。"""
+    def _effect(payload):
+        # **拒启复验（M5-G4 评审必改）**：执行器是投递/补执行动真格的最后一道
+        # 阀——CLI 入口拒了（cmd_deposit/cmd_wal_replay 的只读阀）也可能被库内
+        # 直调 wal.replay 绕开入口阀（评审实测：拒启根上 replay 曾把手植意图
+        # 真写进 pending）。复验拒启状态 fail-closed 抛 ValueError：wal 面按
+        # executor 异常落 fail 终结行 + errors 计数（不静默、不写成），与
+        # vault 形态自证同一防御位置。
+        if root.readonly:
+            raise ValueError("root-refused:%s" % (root.reason or "readonly"))
+        from . import vault
+        f = _journal_target(root, payload.get("file"))
+        line = str(payload.get("line") or "")
+        if not line:
+            raise ValueError("empty journal line")
+        vault.assert_plain_target(root, f)
+        if line not in (paths.read_text(f) or "").splitlines():
+            paths.append_line(f, line)
+            return {"appended": True}
+        return {"appended": False}
+    return _effect
+
+
 def cmd_deposit(root, args) -> dict:
     if root.readonly:
         return root.readonly_payload()
@@ -144,18 +194,73 @@ def cmd_deposit(root, args) -> dict:
     ctype = store.norm_type(args.kind)
     if store.circle_readonly(root.path, scope):
         return {"ok": False, "readonly": True, "reason": "circle-readonly:%s" % scope}
+    # **写入面高危凭据拒收**（V7/⑯，2026-11-18 评审补挂）：WritePipeline.deposit
+    # 原语与 gates.integrate 已挂（M5-G1-1），但本 CLI 直写 pending 路径此前
+    # 未经管线——eco deposit 投凭据 ok:true 落进候选区，与 CHANGELOG"deposit
+    # 凭据类输入默认被拒"的声明不符。挂在 append_line 之前（fail-closed：
+    # 内容不进候选区），回执形状与管线拒收同款；PII_WRITE_REJECT=false 显式
+    # 关闭 → 逐字节旧行为（write_reject 内部处理）。
+    # **阀序口径（二轮评审必改登记，如实注记不静默）**：本面阀序 = 圈阀
+    # （塌缩/只读）在前、pii 拒收在后；store.deposit 相反（pii 探针先于圈
+    # 阀）。同输入（凭据 × 只读圈/塌缩圈名）两面回执 reason 与隔离副作用
+    # 因此不对称——CLI 先拒圈（凭据原文零隔离副本），store 先拒 pii（凭据
+    # 进隔离区留账后圈阀才有机会拒）。两向都 fail-closed（内容都不进管线、
+    # 无泄漏面），单源化留待阀序接线批，机制不为此改动（改动会动 sa golden
+    # 回执序）。
+    vr = pii.write_reject(root, text, "deposit", source="cli")
+    if vr.get("rejected"):
+        # ledger_unavailable 旗标透传（评审必改 2026-11-21）：与 store 管线
+        # 回执同款——拒收成立而 QUARANTINE 审计账行没写成（pii.write_reject
+        # 的 fail-open 收账）时必须在回执现身，不静默吞。
+        return {"ok": False, "error": "pii-credential-reject",
+                "rules": vr["rules"], "quarantined": vr.get("quarantined", ""),
+                **({"duplicate": True} if vr.get("duplicate") else {}),
+                **({"quarantine_error": vr["quarantine_error"]}
+                   if vr.get("quarantine_error") else {}),
+                **({"ledger_unavailable": True}
+                   if vr.get("ledger") == "unavailable" else {})}
     day = paths.today().replace("-", "")
     folder = root.pending if scope == "global" else (root.pending / scope)
     safe_sess = "".join(ch if ch.isalnum() or ch in "._-" else "_"
                         for ch in (args.session or "anon"))[:40] or "anon"
     f = folder / ("cand-%s-%s.md" % (day, safe_sess))
     line = "- [%s] %s\n" % (ctype, text)
+    receipt = {"ok": True, "file": f.name, "kind": ctype, "scope": scope,
+               "chars": len(text), **({"warn": warn} if warn else {})}
+    key = str(getattr(args, "key", "") or "").strip() or None
+    if key:
+        # **幂等键进 deposit 契约**（蓝图⑰ 机制行，M5-G3 接线批）：--key 走
+        # wal.deliver 先日志后执行——意图行 fsync → append_line → done 行终结；
+        # 窗口内同键同载荷去重原样返还首次回执，崩溃窗由 replay（eco
+        # wal-replay）补执行收敛（执行器按 (file,line) 在场即 no-op，幂等）。
+        # 无 --key 走直写路径（逐字节旧行为，sa golden 安全）。
+        from . import wal
+        payload = {"file": f.relative_to(root.path).as_posix(), "line": line}
+        wr = wal.deliver(root.path, "deposit", payload, _deposit_effect(root),
+                         key=key)
+        if not wr.get("ok"):
+            return wr   # key-pending / key-mismatch / wal-log-unavailable（带
+                        # retry_hint）/ executor-failed——fail-closed 原样上抛
+        out = {**receipt, "appended": (wr.get("receipt") or {}).get("appended"),
+               "wal": {"id": wr.get("id"), "key": key}}
+        if wr.get("duplicate"):
+            out["wal"]["duplicate"] = True
+            out["first_ts"] = wr.get("first_ts")
+            out["appended"] = False   # 本笔没写（去重返还首次回执），不借首次的实况
+        return out
+    # 形态自证（2026-11-20 评审必改 2，与 store.md_write/_md_append 同形）：
+    # 本 CLI 直写 pending 路径不经管线——vault 根 + mode fail-open（root.json
+    # 缺 mode 键/损坏）时，盘上候选文件已是密文形态而本面按明文 append =
+    # 明文行拼上密文毁真相源。炸响 fail-closed（与 store 面同款 VaultModeDrift，
+    # 不回执化——根声明与盘面二义须人工裁决）。（--key 档的自证在 wal 执行器
+    # 内做——损伤窗的重放路径同样受检。）
+    from . import vault
+    vault.assert_plain_target(root, f)
     try:
         paths.append_line(f, line)
     except OSError as exc:
         return {"ok": False, "error": "append-failed", "detail": str(exc)[:200]}
-    return {"ok": True, "file": f.name, "kind": ctype, "scope": scope,
-            "chars": len(text), **({"warn": warn} if warn else {})}
+    return receipt
 
 
 def cmd_reconcile(root, args) -> dict:
@@ -391,7 +496,8 @@ def cmd_catalog(root, args) -> dict:
         root.items(), limit=args.limit or limit, scope=scope,
         budget_chars=args.max_chars if args.max_chars is not None else budget,
         stats=retrieve.hit_stats(root.connect_ro()),
-        l1=retrieve.l1_resident(root))
+        l1=retrieve.l1_resident(root, mask=pii.inject_mask_enabled(root)),
+        mask=pii.inject_mask_enabled(root))
     payload["ok"] = True
     if getattr(args, "role", None):
         # sa 兼容 P0：--role 时顶层回显 scope（与上面过滤/预算同一变量）。
@@ -421,6 +527,12 @@ def cmd_load(root, args) -> dict:
     # 不可见字符原样透传就能在会话正文里夹带或混淆 payload。换行保留
     # （正文合法多行，口径与 load_detail 同一 strip_ctrl）。
     body = paths.strip_ctrl(it["body"])
+    # **注入面掩码网关**（V7/⑯，2026-11-18 评审必改补挂）：load 是注入 wire
+    # 面且目录行明文引导宿主"正文用 memory_load(id) 取"（charter 法则行）——
+    # 只掩 inject 载荷不掩 load，掩码被自己指的路旁路。与 inject.assemble
+    # 同一把 pii.mask（FS 真相源逐字节不动；掩码在截断前做，截断不回吐明文）。
+    if pii.inject_mask_enabled(root):
+        body, _mask_rules = pii.mask(body)
     # **正文硬上限**（二轮安全测试：15.8MB 手植 detail 一次 load 打爆上下文——
     # BODY_MAX 只约束门①整合通道，load 直读必须自带上限）
     try:
@@ -468,18 +580,37 @@ def cmd_search(root, args) -> dict:
     meta: dict = {}
     hits = retrieve.search(root.items(), args.query, limit=pool,
                            scope=args.scope, hit_stats=stats, meta=meta)
-    l1_hits = retrieve.l1_search_hits(retrieve.l1_resident(root), args.query)
+    # **注入面掩码网关**（V7/⑯，2026-11-18 评审必改补挂；2026-11-19 评审
+    # 必改 7 修两处）：① 旗标显式传 `l1_resident`——缺省 True 会让
+    # PII_INJECT_MASK=false 显式关闭对 L1 影子命中面不生效；② 同文去重键
+    # **统一掩码口径**——mask 开时 L1 影子行是掩码文本、detail 侧键若用
+    # 原文则同文键不匹配 → 去重失效、同段 promote 文本重复两行挤占注入
+    # 预算（评审实测 dedup broken: True）。两侧同一把掩码后再取键；旗标
+    # 关闭 = 原文键 = 逐字节旧行为。**掩码序（口径如实登记，二轮评审必改
+    # ——原注释写反了）**：出 wire 的 line 掩码在去重之后、hit/inject_event
+    # 记账**之前**（下方 mask 循环先行）——记账面按**掩码后文本**计
+    # （inject_event 的 chars/tokens 是掩码后长度；掩码是确定性缩短替换，
+    # 账面口径恒定，FS 真相源与 detail 命中行逐字节不动）。
+    mask_on = pii.inject_mask_enabled(root)
+    l1_hits = retrieve.l1_search_hits(
+        retrieve.l1_resident(root, mask=mask_on), args.query)
     if l1_hits:
         # **同文去重**（漏洞扫描低#9）：promote 条目同时存在于 detail 与
         # MEMORY.md，两路都命中会让同一段文本出现两次（还挤占注入预算）。
         # 保留 detail 侧（可 load、有 hit 记账），丢弃 L1 影子命中。
-        detail_keys = {paths.norm_key(h.get("line") or "")[:30] for h in hits}
-        l1_hits = [h for h in l1_hits
-                   if paths.norm_key(h.get("line") or "")[:30] not in detail_keys]
+        def _dk(line: str) -> str:
+            return paths.norm_key(
+                (pii.mask(line)[0] if mask_on else line) or "")[:30]
+        detail_keys = {_dk(h.get("line") or "") for h in hits}
+        l1_hits = [h for h in l1_hits if _dk(h.get("line") or "")
+                   not in detail_keys]
         hits = sorted(hits + l1_hits, key=lambda x: -x["score"])
     # **截断无条件执行**（质量门①审查 P2）：L1 无命中时旧写法漏截，
     # `--limit 8` 会返回最多 32 条（pool 口径），注入账跟着虚增
     hits = hits[:max(1, args.limit)]
+    if mask_on and hits:
+        for h in hits:
+            h["line"], _rules = pii.mask(h["line"])
     if hits and not root.readonly:
         from . import ledger
         conn = root.connect()
@@ -541,12 +672,15 @@ def cmd_circles(root, args) -> dict:
     if conn is not None:
         conn.close()
     items = []
+    # 注入面掩码旗标一次读取（逐圈传给 catalog_payload，目录行 wire 面同款）
+    mask_on = pii.inject_mask_enabled(root)
     for sc, n in sorted(counts.items(), key=lambda kv: -kv[1]):
         budget, limit = store.circle_budget_from(cfg, sc)
         # **必须带真实 hit 统计**：空 stats 会让目录排序与 `catalog` 不同，
         # 于是这里算出的"目录占用"与插件真正注入的字符数对不上（实测差 58 字符）。
         payload = retrieve.catalog_payload(all_items, limit=limit, scope=sc,
-                                           budget_chars=budget, stats=stats)
+                                           budget_chars=budget, stats=stats,
+                                           mask=mask_on)
         items.append({
             "id": sc, "count": n,
             "declared": sc in limit_idx,
@@ -683,7 +817,8 @@ def cmd_circle_attach(root, args) -> dict:
     if conn is not None:
         conn.close()
     payload = retrieve.catalog_payload(root.items(), limit=limit, scope=cid,
-                                       budget_chars=budget, stats=stats)
+                                       budget_chars=budget, stats=stats,
+                                       mask=pii.inject_mask_enabled(root))
     return {"ok": True, "circle": cid,
             "declared": True, "attachable": True, "routed": routed,
             "readonly": store.circle_readonly(root.path, cid),
@@ -766,7 +901,7 @@ def cmd_l1(root, args) -> dict:
     L1 是常驻层、配额由门② 管，注入预算单独给。超限按 § 段截断并标注
     （retrieve.render_l1_injection）。**只读**——L1 的写入只属于四道门。
     """
-    l1 = retrieve.l1_resident(root)
+    l1 = retrieve.l1_resident(root, mask=pii.inject_mask_enabled(root))
     try:
         budget = int(args.budget) if getattr(args, "budget", 0) else \
             int(config.get(root.path, "L1_INJECT_BUDGET_CHARS",
@@ -937,6 +1072,22 @@ def cmd_health(root, args) -> dict:
             notes.append("%s 空转：%s" % (g["name"], g["reason"]))
     if damaged:
         status = "warn"
+    # M5-G4-1 授权（dwfq-4bd60d02-1），healthy 输出逐字节冻结：损伤可见性收口
+    # ——⑮ 启动校验器拒启（root.damage：registry/acl 四类损毁）与 ⑥
+    # circles.json 损坏（load_circles 的 damaged 标记）在此亮 warn；健康根
+    # 两个条件都不成立，本块零输出，health 与旧版逐字节一致（sa golden 前提）。
+    try:
+        circ = store.load_circles(root.path)
+    except Exception:  # noqa: BLE001 - 坏圈配置不该让 health 崩
+        circ = {}
+    damage = list(getattr(root, "damage", None) or [])
+    if circ.get("damaged"):
+        damage.append({"file": "circles.json", "cls": 0,
+                       "why": str(circ.get("error") or circ.get("warn") or "corrupt")})
+    if damage:
+        status = "warn"
+        notes.append("根配置损伤（写阀/启动校验已 fail-closed，修复后自动解除）：%s"
+                     % "、".join("%s:%s" % (d["file"], d["why"]) for d in damage))
     if recon is not None and not recon.get("ok"):
         # 对账没跑成（坏库/查询失败）必须可见，但 warn 与否交给既有坏库告警——
         # 这里只落 note，不重复报警。
@@ -976,6 +1127,9 @@ def cmd_health(root, args) -> dict:
             # R4 迁移窗口标记：仅旧形态库出现（顶层直读位）；统一形态不带键，
             # sa 契约 golden（golden[4]）逐字节不动。
             **({"needs_migrate": True} if needs_migrate else {}),
+            # M5-G4-1 授权（dwfq-4bd60d02-1）：损伤明细仅拒启/损坏根出现
+            # （registry/acl 四类 + circles damaged），健康根不带键。
+            **({"damage": damage} if damage else {}),
             "schema": rootmod.SCHEMA_VERSION}
 
 
@@ -1063,7 +1217,7 @@ def cmd_pack(root, args) -> dict:
 def cmd_prune(root, args) -> dict:
     if root.readonly:
         return root.readonly_payload()
-    from . import ledger
+    from . import ledger, wal
     conn = root.connect()
     try:
         n = ledger.prune_hit(conn, keep_days=int(
@@ -1081,8 +1235,74 @@ def cmd_prune(root, args) -> dict:
         conn.commit()
     finally:
         conn.close()
-    return {"ok": True, "hit_rows_deleted": n, "circle_hit_rows_deleted": n2,
-            "inject_event_rows_deleted": n3, "backups_archived": moved}
+    # WAL 意图账压缩（M5-G3 接线批接线第三原语）：保留在途意图 + 窗口内带 key
+    # 凭据，其余裁掉——收账与 pii ledger 旗标同款纪律：失败不炸主账归档，
+    # 缺口以 wal_prune_error 旗标现身不静默。
+    out = {"ok": True, "hit_rows_deleted": n, "circle_hit_rows_deleted": n2,
+           "inject_event_rows_deleted": n3, "backups_archived": moved}
+    wp = wal.prune(root.path)
+    out["wal_kept"] = wp.get("kept")
+    out["wal_dropped"] = wp.get("dropped")
+    out["wal_torn"] = wp.get("torn")
+    if not wp.get("ok"):
+        out["wal_prune_error"] = str(wp.get("detail") or wp.get("error"))[:200]
+    return out
+
+
+# ── M5-G3 数据安全接线批（蓝图⑰ 机制行字面主体的 CLI 面）────────────────
+# backup/restore（恢复演练）、chain-verify（审计链验证必红的运维消费点）、
+# wal-replay（意图账重启对账）——全部是治理/运维通道（OPS_FACE，不在工具面
+# 计数口径），机制单源在 backup.py / ledger.py / wal.py，这里只做 CLI 出口。
+
+def cmd_backup(root, args) -> dict:
+    from . import backup
+    if getattr(args, "drill", False):
+        # 恢复演练（蓝图⑰「eco backup/restore 演练」）：真根只读复制沙盒跑
+        # 完整周期，回执 ok=True 即「恢复演练 diff 为空」达成；沙盒保留，
+        # 路径在回执 sandbox 字段。
+        return backup.drill(root.path)
+    return backup.snapshot(root)
+
+
+def cmd_restore(root, args) -> dict:
+    from . import backup
+    return backup.restore(root, args.snapshot)
+
+
+def cmd_chain_verify(root, args) -> dict:
+    """审计链读侧验证的运维消费点（M5-G3-1「链验证必红」从库内原语走到
+    运维面）：verify_chain 回执原样上报，ok=False → exit 4 红。"""
+    from . import ledger
+    db = root.db
+    if not db.is_file():
+        # 从未落账的根没有可验证的链：如实报 0 覆盖，不假装验证也不误红
+        # （verify_chain 的 conn 不可用=ok False 是「账在而验不了」的口径）。
+        return {"ok": True, "covered": 0, "uncovered": 0, "orphaned": 0,
+                "broken": 0, "genesis": None, "head": None,
+                "reason": "db-missing-no-ledger", "db": str(db)}
+    conn = ledger.open_ro(db)
+    try:
+        return ledger.verify_chain(conn)
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def cmd_wal_replay(root, args) -> dict:
+    """意图账重启对账（M5-G3-2 的零丢失出口走到运维面）：在途意图按账序补
+    执行（当前注册面 = deposit 执行器，未知动作留账计数上报）。errors 在场
+    = 有意图没收敛成 → ok 折叠 False（exit 4 红）——wal.replay 自身的
+    ok:True 是「对账跑完」不是「全部收敛」，CLI 面按运维语义折叠。"""
+    # **拒启阀（M5-G4 评审必改）**：补执行也是写命令——拒启根上 replay 曾绕过
+    # 只读阀把在途意图真写进 pending（沙盒实证手植意图 replayed=1）。与既有
+    # 写命令同一只读阀出口（exit 3 + damage 明细），修复通道照旧。
+    if root.readonly:
+        return root.readonly_payload()
+    from . import wal
+    out = wal.replay(root.path, {"deposit": _deposit_effect(root)})
+    if out.get("errors"):
+        out["ok"] = False
+    return out
 
 
 # ── R4 一次性迁移（蓝图 §5 M2a；M1-G1-2）──────────────────────────────
@@ -1375,6 +1595,7 @@ TOOL_SURFACE = (
 OPS_FACE = (
     "init", "reconcile", "gate", "materialize", "prune", "bring-back",
     "circles-write", "pack", "migrate-ledger",
+    "backup", "restore", "chain-verify", "wal-replay",
 )
 _COMPAT_FACE = ("circle-attach", "circle-detach", "memory_trace")
 
@@ -1400,6 +1621,11 @@ def build_parser() -> argparse.ArgumentParser:
                 epilog=_tool_epilog())
     p.add_argument("--root", default=None,
                    help="数据根（默认：MEMORY_ECOLOGY_ROOT > ~/.dsh/memory-eco-root > 布局派生）")
+    p.add_argument("--subject", default=None,
+                   help="调用主体身份（per-root ACL 的 subject，⑮；全局旗标，"
+                        "置于子命令之前）：ACL 在场时按 deny 优先/默认拒绝评估；"
+                        "不带 = 匿名（显式声明模式下默认拒绝。子命令既有 "
+                        "--role 同口径回退）")
     p.add_argument("--version", action="version", version=__version__)
     # metavar="TOOL"：usage 行不再展开全部命令名的花括号串（工具面三段披露
     # 在 epilog，单源 _tool_epilog）；未知命令的报错仍逐名列出 choices，
@@ -1414,6 +1640,9 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--text", default=None)
     d.add_argument("--kind", default="semantic")
     d.add_argument("--scope", default="global")
+    d.add_argument("--key", default=None,
+                   help="幂等键（168h 窗口内同键同载荷去重；走 WAL 先日志后"
+                        "执行，崩溃窗由 wal-replay 补执行收敛）")
 
     r = sub.add_parser("reconcile", help="门①：候选 → detail")
     r.add_argument("--no-archive", action="store_true")
@@ -1544,6 +1773,18 @@ def build_parser() -> argparse.ArgumentParser:
                         help="R4 一次性迁移：旧账事件表逐行搬入 ledger_events"
                              "（chain 重建+事件数守恒断言）")
     ml.add_argument("--dry-run", action="store_true")
+    b = sub.add_parser("backup",
+                       help="全根快照到 .eco/backups/<stamp>/（--drill 跑恢复演练）")
+    b.add_argument("--drill", action="store_true",
+                   help="跑恢复演练（沙盒 snapshot→三形损伤→restore→diff），"
+                        "真根零写入")
+    rs = sub.add_parser("restore",
+                        help="从快照整根恢复（写前五道预检 fail-closed，幂等收敛）")
+    rs.add_argument("snapshot", help="快照目录（eco backup 回执的 dir）")
+    sub.add_parser("chain-verify",
+                   help="哈希链审计账读侧验证（篡改必红；exit 4 = 链不连续）")
+    sub.add_parser("wal-replay",
+                   help="WAL 意图账重启对账（在途意图补执行；errors 在场 exit 4）")
     return p
 
 
@@ -1576,6 +1817,53 @@ _DISPATCH = {
     "memory_trace": cmd_memory_trace,   # R9 §3.2 原名别名（argparse 归一行为
                                         # 随版本有差，两键都登记，查谁都不落空）
     "handoff": cmd_handoff,
+    "backup": cmd_backup,
+    "restore": cmd_restore,
+    "chain-verify": cmd_chain_verify,
+    "wal-replay": cmd_wal_replay,
+}
+
+# per-root ACL 操作面（⑮ 接线批，2026-11-21 评审必改②——原语在 root.py 落库
+# 后零调用方的欠账在此收口）：命令 → ACL action 白名单（root.ACL_ACTIONS
+# read|write|admin）。强制点为**两入口**（2026-11-21 四轮评审必改①：serve
+# 直调 dispatch handler 曾绕开 main() 的阀=第二入口，serve.py handle_request
+# 的 _acl_denial 消费同一张表、同一评估语义，serve 面不再在 ACL 轴外）：
+#   · main()：_open 之后、dispatch 之前；
+#   · serve.handle_request：params 归一之前（subject 走 params.subject 传输层
+#     身份参数，缺席=匿名）。
+#   · acl.json 缺席 = 存量根全放行（root.acl_allows 向后兼容档）——plain 根/
+#     既有调用方逐字节零变化（sa golden 安全）；
+#   · acl.json 在场 = 显式声明模式（deny 优先 + 默认拒绝，评估语义单源在
+#     root.acl_allows，本表不复制判定）；
+#   · subject 来源 = 全局 --subject 旗标（唯一无子命令碰撞的身份入口）或
+#     子命令既有 --role（catalog/route/l1 的角色位，同口径回退）；都不带 =
+#     匿名（显式模式下默认拒绝）；
+#   · init/version 不设面：init 是 bootstrap（root 未自证前无 ACL 语义），
+#     version 是静态版本自检不触根数据。
+#   · **阀序：根自证阀（readonly）优先**——拒启根上 ACL 文件可能是损毁物，
+#     拿它做授权判定会掩盖 damage 真因（exit 3 readonly 阀先答）。
+#   · **ACL 无库层复验是有意的**（四轮评审必改⑤如实注记，防误读为漏洞）：
+#     与 readonly 阀「入口拒 + 执行器级复验（_deposit_effect）」的防御纵深
+#     不对称——ACL 的威胁模型是 --role/--subject 自声明身份（root.py:267
+#     同口径），自声明身份在库层复验无从锚定（没有密钥/凭据可验），纵深只
+#     到入口层；真凭据面归 keyring/vault 批。
+# 面的口径：内容/配置面的读写权限；纯记账物（hit_agg/inject_event 注入账）
+# 不抬面——search/inject 落账但归 read；gate 非dry 动作改内容（archive/
+# supersede）、handoff 写面动作为主，混合面取强闸（收窄方向不扩权）。
+_ACL_FACES = {
+    # read（查询/读取面）
+    "catalog": "read", "load": "read", "search": "read", "circles": "read",
+    "route": "read", "l1": "read", "charter": "read", "inject": "read",
+    "circles-stats": "read", "stats": "read", "health": "read",
+    "chain-verify": "read", "memory-trace": "read", "memory_trace": "read",
+    # write（内容写面；gate/handoff 混合面取强闸）
+    "gate": "write", "handoff": "write", "deposit": "write",
+    "reconcile": "write", "bring-back": "write", "materialize": "write",
+    "prune": "write", "wal-replay": "write",
+    # admin（管理/配置面）
+    "circles-write": "admin", "circle-attach": "admin",
+    "circle-detach": "admin", "pack": "admin", "backup": "admin",
+    "restore": "admin", "migrate-ledger": "admin",
 }
 
 
@@ -1590,6 +1878,24 @@ def main(argv=None) -> int:
     if args.cmd in ("deposit",) and getattr(args, "text", None) is None:
         # 支持从 stdin 读（避免超长正文进命令行）
         args.text = sys.stdin.read()
+    # per-root ACL 入口强制（⑮ 接线批，面表见 _ACL_FACES；serve 入口的同阀
+    # 强制在 serve.handle_request/_acl_denial——两入口消费同一张表）：拒在
+    # dispatch 之前——任何命令函数体都还没跑，内容零落盘零副作用
+    # （fail-closed）。
+    # **阀序：根自证阀（readonly）优先于 ACL 阀**——拒启根（root.json/
+    # registry/acl 损毁）上 ACL 文件本身可能就是损毁物，拿它做授权判定会
+    # 把 damage 真因掩盖成 acl-denied；拒启根的写阀由各命令的 readonly
+    # 阀以真实 damage 理由拒绝（exit 3），读面按「体检而非毁库」设计放行。
+    action = _ACL_FACES.get(args.cmd)
+    if action is not None and not root.readonly:
+        subject = getattr(args, "subject", None) or getattr(args, "role", None)
+        if not rootmod.acl_allows(root, subject, action):
+            _emit({"ok": False, "error": "acl-denied", "action": action,
+                   "subject": subject, "exit": 5,
+                   "detail": "per-root ACL 拒绝 %s 面（主体 %r）：deny 优先/"
+                             "默认拒绝；带 --subject 身份或修 .eco/acl.json"
+                             % (action, subject)})
+            return 5
     try:
         out = _DISPATCH[args.cmd](root, args)
     except OSError as exc:

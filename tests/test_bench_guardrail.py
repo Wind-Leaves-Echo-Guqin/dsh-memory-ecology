@@ -5,10 +5,10 @@
 互钉为准；M0-G3 基线测试钉死）。
 
 用法：
-    python tests/test_bench_guardrail.py            # 全部（实跑只含廉价档，~10s）
+    python tests/test_bench_guardrail.py            # 全部（实跑含默认 6 行，约 4 分钟）
     python tests/test_bench_guardrail.py -v
     ECO_BENCH_GUARDRAIL_LIVE=1 python tests/test_bench_guardrail.py
-                                                    # 附带全量实跑对表（约 2 分钟）
+                                                    # 附带全量实跑对表（约 7 分钟）
 
 判据（验收口径）：
   - 基线 = evals/baseline_20261113.json：2026-11-13 本机 `python tools/bench.py --json`
@@ -58,9 +58,18 @@ BENCH_PATH = REPO / "tools" / "bench.py"
 
 FACTOR = 2.0          # 护栏倍数（与基线 JSON guardrail.factor 互钉）
 ABS_SLACK_MS = 0.01   # 绝对余量：吸收 0.001ms 舍入 tick（见模块 docstring）
-LIVE_ENV = "ECO_BENCH_GUARDRAIL_LIVE"   # 置 1 → 附带全量实跑对表（约 2 分钟）
-# 廉价档：默认实跑对表用的 3 个微基准（bench 实测合计 <1s，见基线 elapsed_s）
-CHEAP_ONLY = "damage_reason_repeated_splitlines,config_toml_reparse_per_call,ledger_log_pragma_per_row"
+LIVE_ENV = "ECO_BENCH_GUARDRAIL_LIVE"   # 置 1 → 附带全量实跑对表（约 7 分钟）
+# 默认实跑对表档（2026-11-20 评审必改 3）：原「3 个微基准」档放行了行级红与
+# run_tests 全绿两轮长期并存（circles/gate1 行不在默认集=护栏自动拦截面缺口
+# ——行级红只在本组 live 档可见，而 live 档全量 442.8s 超 run_tests 组
+# timeout 300s 被杀，两道防线同时失守）。本批把两破线行纳入默认集：三微基准
+# + cmd_circles_perscope_full_reread + gate1_pending_triple_reread +
+# gate1_integrate_similarity_pairs（2026-11-19/20 两轮 live 红行全集；行注
+# 内嵌对账计数轮内确定=单跑逐字稳定，_assert_notes_synced 照常断言）。
+# 全量档（LIVE_ENV）保持 35 行全集；run_tests.py 本组 timeout 同步 300→900。
+DEFAULT_ONLY = ("damage_reason_repeated_splitlines,config_toml_reparse_per_call,"
+                "ledger_log_pragma_per_row,cmd_circles_perscope_full_reread,"
+                "gate1_pending_triple_reread,gate1_integrate_similarity_pairs")
 # 斜率行专口（评审必改 S_eff=80）：scale_curve 行 ms = 4 个亚毫秒 warm p50 的
 # log-log 拟合斜率——单点 ±0.02ms 抖动即摆动斜率 ±0.07，普通 2× 在该行退化为
 # 可红可绿的噪声骰子（三次独立测量 0.043/0.087/0.095 横跨旧 2× 上限 0.064 两侧；
@@ -365,8 +374,8 @@ class TestMutation(unittest.TestCase):
 class TestLive(unittest.TestCase):
     """T-Live 实跑对表：子进程真跑 bench，输出行过同一护栏。
 
-    默认只跑廉价档（3 个微基准，<1s 计时 + 沙盒开销）守测试预算；
-    全量档（12 项全跑，约 2 分钟）由 ECO_BENCH_GUARDRAIL_LIVE=1 显式开启，
+    默认跑 DEFAULT_ONLY 档（3 微基准 + circles/gate1 两破线行，约 4 分钟）；
+    全量档（35 行全集，约 7 分钟）由 ECO_BENCH_GUARDRAIL_LIVE=1 显式开启，
     并额外断言实跑 target 集与基线行集一致（防 bench 侧改名/增删静默漂移）。
     两档都另断言 note 对表（评审必改：旧全量档只比 target 名集合，基线
     note 与 bench 口径文本漂移无测试拦截）。行注受蓝图全局硬约束逐字冻结
@@ -421,10 +430,10 @@ class TestLive(unittest.TestCase):
                 % r["target"])
 
     def test_cheap_targets_live_within_2x(self):
-        rows = self._run_bench(CHEAP_ONLY)
+        rows = self._run_bench(DEFAULT_ONLY)
         self.assertTrue(rows)
         self.assertEqual(violations(rows, self.base), [])
-        self._assert_notes_synced(rows)          # 廉价档 note 确定性，默认档即拦
+        self._assert_notes_synced(rows)          # 默认档 note 确定性（6 行逐字对表）
 
     @unittest.skipUnless(os.environ.get(LIVE_ENV) == "1",
                          "全量实跑约 2 分钟——设 %s=1 开启" % LIVE_ENV)

@@ -18,6 +18,13 @@ tests/test_serve.py 钉住）。
   · **inject 进白名单**（M1-G3-2 接线）：它是注入组装的唯一入口、spawn 税的
     主收款方，不进常驻面里程碑的「摊平 spawn + 注入通道」就不成立。它落的
     inject_event 账与 search/load 同款（账随 cmd_* 走），不额外开写面。
+  · **per-root ACL 线面强制**（2026-11-21 四轮评审必改①，直调 dispatch 曾
+    绕开 cli.main() 的 ACL 阀=第二入口）：handle_request 在参数归一前评估
+    `_acl_denial`（cli._ACL_FACES 同一白名单 + root.acl_allows 同一评估语义，
+    白名单全 read 面）；subject 走 params.subject 传输层身份参数，缺席=匿名
+    （显式 ACL 模式默认拒绝，与 CLI --subject 不带同语义）；拒收回执 CLI
+    同形（error=acl-denied）走 result 透传。白名单全 read 面+仅回环绑定是
+    缓解面不是豁免面——ACL 语义到得了 serve 才算接线完整。
 
 **传输**（JSON-RPC 2.0）：
   · stdio：stdin 每行一个请求、stdout 每行一个响应（`_emit` 同款单行 JSON），
@@ -94,6 +101,28 @@ def build_registry() -> dict[str, tuple]:
     return reg
 
 
+def _acl_denial(root, method: str, subject) -> dict | None:
+    """serve 线面的 per-root ACL read 评估（2026-11-21 四轮评审必改①：serve
+    直调 dispatch handler 不经 cli.main()，ACL 阀的第二入口绕阀——评审金丝雀
+    实证 CLI 匿名 exit 5 acl-denied 而 serve 同查询 ok=True 命中正文，本函数
+    封堵）。subject 来自 params.subject（传输层身份参数：子 parser 无此参数，
+    在参数归一**之前**取出，否则会被 unknown-params 拒掉）；缺席 = 匿名，
+    显式 ACL 模式默认拒绝——与 CLI 同语义（--subject 不带的形态）。阀序同
+    cli.main：root.readonly（根自证阀）优先——拒启根上 ACL 文件可能是损毁
+    物，拿它做授权判定会掩盖 damage 真因。None = 放行；否则返回 CLI 同形
+    拒收回执（result 内透传，serve 不发明第二套失败形状）。"""
+    action = cli._ACL_FACES.get(method)
+    if action is None or root.readonly:
+        return None
+    if rootmod.acl_allows(root, subject, action):
+        return None
+    return {"ok": False, "error": "acl-denied", "action": action,
+            "subject": subject, "exit": 5,
+            "detail": "per-root ACL 拒绝 %s 面（主体 %r）：deny 优先/默认拒绝；"
+                      "params 带 subject 身份或修 .eco/acl.json"
+                      % (action, subject)}
+
+
 def handle_request(root, registry: dict, req: dict) -> dict:
     """处理单个已解析请求（dict），返回响应 dict。协议级错误也走这里。"""
     rid = req.get("id")
@@ -110,6 +139,16 @@ def handle_request(root, registry: dict, req: dict) -> dict:
             params = {}
         if not isinstance(params, dict):
             return _rpc_error(rid, _INVALID_PARAMS, "params must be an object")
+        # per-root ACL 线面强制（_acl_denial，2026-11-21 四轮评审必改①）：
+        # 与 cli.main 同一 _ACL_FACES 白名单、同一 root.acl_allows 评估语义
+        # ——serve 与 CLI 两入口同阀，不再有绕阀面。
+        subject = params.get("subject")
+        denial = _acl_denial(root, method, subject)
+        if denial is not None:
+            return {"jsonrpc": "2.0", "id": rid, "result": denial}
+        # subject 是传输层身份参数，不是命令参数——归一前剥掉（子 parser 无
+        # 此 dest，留着必撞 unknown-params）。
+        params = {k: v for k, v in params.items() if k != "subject"}
         handler, required, defaults = registry[method]
         # 键归一：CLI 的 --max-chars 在 Namespace 上是 max_chars（cmd_*
         # 读的是属性）——两种拼法都收，与 argparse 的 dest 语义一致。

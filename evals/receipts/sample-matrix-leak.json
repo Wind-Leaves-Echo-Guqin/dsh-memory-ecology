@@ -1,0 +1,63 @@
+{
+ "schema": "eco-matrix-receipt/1",
+ "matrix": "leak-⑮",
+ "test_file": "tests/test_leak_matrix.py",
+ "axes": {
+  "tenants": [
+   "t0",
+   "t1",
+   "t2"
+  ],
+  "roles": [
+   "r-a",
+   "r-b",
+   null
+  ],
+  "circles": [
+   "bank-open",
+   "bank-a",
+   "bank-locked"
+  ],
+  "ops": [
+   "route",
+   "deposit",
+   "search:own",
+   "search:global",
+   "search:foreign",
+   "search:cross-tenant",
+   "acl:read",
+   "acl:write",
+   "acl:admin",
+   "serve:read"
+  ],
+  "subjects": [
+   "r-a",
+   "r-b",
+   null
+  ],
+  "acl_states": [
+   "absent",
+   "allow",
+   "deny-priority",
+   "narrow"
+  ]
+ },
+ "cells": 252,
+ "cells_by_op": {
+  "route": 27,
+  "deposit": 27,
+  "search:own": 27,
+  "search:global": 27,
+  "search:foreign": 54,
+  "search:cross-tenant": 54,
+  "acl:read": 9,
+  "acl:write": 9,
+  "acl:admin": 9,
+  "serve:read": 9
+ },
+ "refused": 34,
+ "allowed": 218,
+ "must_refuse_cells": 34,
+ "cross_tenant_leaks": 0,
+ "mismatches": []
+}

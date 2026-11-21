@@ -1,7 +1,7 @@
-"""freeze —— 冻结语料 manifest 生成器（蓝图 ⑤⑧⑨⑬㊼ 的「语料 v1 先冻结」前置 · M0-G2-3）。
+"""freeze —— 冻结语料 manifest 生成器（蓝图 ⑤⑧⑨⑯⑬㊼ 的「语料 v1 先冻结」前置 · M0-G2-3）。
 
 B 级维度的同轴超越主张，参照系=冻结自建语料（蓝图 §0 等级总账）——「冻结」的
-机器判据是 manifest：五族语料（协议见同目录 ``freeze_protocol.md``，构造要求见
+机器判据是 manifest：六族语料（协议见同目录 ``freeze_protocol.md``，构造要求见
 ``recipe_spec.md``）逐文件 sha256 + 族级 corpus_sha256 + recipe 版本，全部登记在
 ``evals/corpora/manifest.json``。
 
@@ -26,12 +26,18 @@ from pathlib import Path
 
 # ── 族注册表（单源；套件名同串见 tests/test_freeze_manifest.py 互证）──────
 
-# 五族语料。deliver 取蓝图 §5 里程碑表的冻结交付行（M3：⑤场景库/⑨语料 + ⑧双档门；
-# M7：⑬㊼语料 v1 冻结交付）。族名=语料目录名=evals/registry.json 对应维 --suite 值。
+# 六族语料。deliver 取蓝图 §5 里程碑表的冻结交付行（M3：⑤场景库/⑨语料 + ⑧双档门；
+# M5：⑯ PII 红队集 v1（2026-11-18 M5-G1 评审必改补登记——登记前出数按试跑口径
+# 的协议 §0 前置自此满足）；M7：⑬㊼语料 v1 冻结交付）。族名=语料目录名=
+# evals/registry.json 对应维 --suite 值；唯一例外 pii_redteam_v1 的套件名是
+# `pii`（registry ⑯ 命令线 --suite pii，语料目录带版本后缀），经 meta 的
+# `suite` 键显式登记，互证测试按它对账。
 FAMILIES: dict[str, dict] = {
     "contradictions": {"glyph": "⑤", "name": "矛盾处理与一致性", "deliver": "M3"},
     "dream-delta": {"glyph": "⑧", "name": "主动遗忘与整合", "deliver": "M3"},
     "dedup": {"glyph": "⑨", "name": "记忆去重与合并", "deliver": "M3"},
+    "pii_redteam_v1": {"glyph": "⑯", "name": "隐私合规（PII 红队集）",
+                       "deliver": "M5", "suite": "pii"},
     "skills": {"glyph": "⑬", "name": "程序性记忆（技能/工作流复用）", "deliver": "M7"},
     "curriculum": {"glyph": "㊼", "name": "自动课程（探索驱动任务生成）", "deliver": "M7"},
 }
@@ -244,7 +250,7 @@ def main() -> int:
             s.reconfigure(encoding="utf-8", errors="replace")
         except Exception:  # noqa: BLE001 - pythonw 下 stdout 为 None
             pass
-    ap = argparse.ArgumentParser(description="记忆生态 · 冻结语料 manifest 生成器（⑤⑧⑨⑬㊼ 前置）")
+    ap = argparse.ArgumentParser(description="记忆生态 · 冻结语料 manifest 生成器（⑤⑧⑨⑯⑬㊼ 前置）")
     ap.add_argument("--root", default=None,
                     help="语料根目录（默认 evals/corpora/）")
     ap.add_argument("--out", default=None,

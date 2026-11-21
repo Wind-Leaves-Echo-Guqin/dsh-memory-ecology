@@ -67,6 +67,13 @@ done 行**自带** action/psha/key（自包含）：prune 裁掉意图行后去�
 = 意图被重放重执行，同样落进幂等执行器契约的兜底（与窗口 B 同向，不另设
 防线，如实登记）。
 
+**明文面登记（2026-11-21 评审必改三选一之③）**：意图行 payload 明文落盘
+（.eco/wal/log.jsonl 在 .eco 协调区，不经 vault 解密挂点）——vault 根上
+payload 含候选行正文，信任域与目的地 pending 候选面一致（同笔字节；加密账
+不加密目的地=p不对称防护、psha+引用档破坏窗口 A 零丢失语义，均不取），
+随 pending 挂点批一并收口；登记全文见 vault.py 模块 docstring「未挂
+（.eco 协调区）」段与 _UNHOOKED_FACES 注。
+
 ## prune（压缩）与边界
 
 账行是**协调物**（.eco/ 下，非 memories 树——红线 1 管内容不管协调账，

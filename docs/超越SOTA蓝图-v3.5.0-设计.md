@@ -476,10 +476,17 @@ v3.5.0 回炉：C 级定义由「轴改写或让轴声明」改为「**自证轴
   对手进程得不到其他租户明文。**量化判据**：租户×角色×操作泄漏矩阵=0；**尾隔离轴
   （holder 未发布）**：8 并发租户混合负载下，单租户查询 p95 劣化 ≤10%
   （hit_agg per-tenant 分区）；损毁配置四类必拒启；circles.json fail-open 洞修复（⑥）。
-- **机制**：root registry+owner；视图按 owner 过滤；vault per-tenant 密钥独立路径；
-  启动校验器四项（fail-closed）。
-- **证明口径**：tests/test_leak_matrix.py（API 面+vault 直读对手+损毁配置拒启）+
-  evals/tenancy 尾隔离 bench（p95 劣化 ≤10%）。
+- **机制**：root registry+owner（**已落库**，M5-G4-1：`.eco/registry.json`
+  租户归因 + `.eco/acl.json` per-root 规则 + `acl_allows` 判定原语 + 启动
+  校验器四类损毁 fail-closed 拒启）；**ACL 操作面已接线**（M5-G4 接线批
+  2026-11-21：cli.main 与 serve.handle_request 两入口消费同一 `_ACL_FACES`
+  白名单 + deny 优先/默认拒绝，泄漏/隔离两矩阵 ACL 轴扩格+serve 线面格
+  并重锚样张；**视图按 owner 过滤仍未落，显式留账**——ACL 是命令入口的
+  操作强制，不是视图层按 owner 的目录过滤）；vault per-tenant 密钥独立路径
+  （M5-G2-1 已落）；启动校验器四项（fail-closed，已落）。
+- **证明口径**：tests/test_leak_matrix.py（API 面+vault 直读对手+损毁配置拒启
+  +ACL/serve 线面格）+ evals/tenancy 尾隔离 bench（p95 劣化 ≤10%，v2/2 五轮
+  中位+窗口归一口径）。
 - **等级**：C（自证轴；升级路径：外部渗透复测→B）。**工作量**：M。
 
 ### ⑯ 隐私与合规（加密/PII/审计）
@@ -506,7 +513,10 @@ v3.5.0 回炉：C 级定义由「轴改写或让轴声明」改为「**自证轴
      价值参照：H1 隐匿两个月史。
 - **机制**：注入面网关挂 catalog/render/load 组装（V7/inject.py）；写入面拒收挂
   deposit 与 pack integrate；vault/keyring 挂 store 写读路径之下透明；审计链=
-  ledger.log chain 列。
+  ledger_chain 专账（ledger.log 每落一行 ledger_events 就读回**实际落库行**串
+  sha256 链，同事务落 `ledger_chain(event_rowid, chain)`——不占 ledger_events.chain
+  列，那列是 M1 的事件链指针，同名异义各管各的；M5-G3 批修正，原「ledger.log
+  chain 列」与专账落点同名异义）。
 - **证明口径**：evals/pii（红队 recall ≥0.98+误掩码 ≤5%+精确率三指标同报，recipe
   公开）+vault roundtrip+错误密钥拒读+无 extra fail-closed+shredding property 测试
   （销钥后密文不可解 ∧ 账本 tombstone/hash 在）+链验证必红+rebase 注记+
@@ -518,8 +528,14 @@ v3.5.0 回炉：C 级定义由「轴改写或让轴声明」改为「**自证轴
 - **上限**：幂等收件箱+死信+退避（agentmemory）｜Dolt schema guard（beads）｜
   fail-closed（engram/OpenViking）。（上限表·⑰）
 - **目标（等级 B）**：WAL 日志+幂等键（168h）+schema version guard+proclock 泛化
-  EXACT/TREE 路径锁+多文件操作单事务化+eco backup/restore 演练。
-- **机制**：幂等键进 deposit 契约；WAL=先日志后执行；proclock.py 204 行扩作用域。
+  EXACT/TREE 路径锁（**未落，显式留账**——M5-G3 两轮交付 proclock.py 零改动、
+  无归属说明，随后续批收口，2026-11-21 评审必改登记）+多文件操作单事务化
+  （**未落，显式留账**——仅 backup.restore docstring 登记「独立目标行，本批
+  不越界」，中断态靠幂等收敛兜底）+eco backup/restore 演练（M5-G3 落库，
+  接线批出 `eco backup[--drill]`/`eco restore` 运维出口）。
+- **机制**：幂等键进 deposit 契约（M5-G3 接线批：`eco deposit --key` 走 WAL
+  先日志后执行，崩溃窗由 `eco wal-replay` 补执行收敛）；WAL=先日志后执行；
+  proclock.py 204 行扩作用域（未动——同上留账）。
 - **证明口径**：evals/crash ×1,000 property-based（无撕裂态/账实一致）；guard 降版本
   必拒；恢复演练 diff 为空；**缓冲写窗口崩溃→重启对账→零丢失**（V1 r3）。
 - **等级**：B。**工作量**：L。
@@ -973,7 +989,7 @@ receipts+目标回写挑战值+差距分析入 CHANGELOG——测量与承诺分
 
 - **组织**：大块（=本表里程碑 M0-M8 九块；M2a 折进 M1 首组，执行序不变——R4 仍在
   海/网与检索重构之前）→ 小组（2-4 个/块）→ 工作项（2-5 个/组，**组内文件互斥可
-  并行**；全切分=30 组 88 项，见工作流 TaskBreakdown 交付物）；块间串行（组组全过
+  并行**；全切分=30 组 88 项——逐工作项验收口径（files[]/verify）为编排期执行输入，不落仓；仓库侧对账=组级验收行+CHANGELOG 逐条+receipts）；块间串行（组组全过
   才进下一大块），组内并行，跨组/跨块撞文件的依赖显式标注（如 M1 的 R4 前置组先行、
   cli.py 段错峰合入）。
 - **工作项级**：实施者对自己代码跑最小验证（verify 命令绿）。

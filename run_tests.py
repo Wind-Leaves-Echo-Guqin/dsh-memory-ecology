@@ -33,6 +33,14 @@
   23. serve        tests/test_serve.py         eco serve 常驻薄壳：壳开销/协议 e2e/仅绑回环（M1-G3-1）
   24. inject-tiers tests/test_inject_tiers.py  注入两通道：V4 前缀封存/预算路由/四档披露（M1-G3-2）
   25. recipe       tests/test_recipe.py        检索配方：解析矩阵/参数面还原/解释账（M1-G3-3）
+  25b. pii-planes  tests/test_pii_planes.py    PII 双面防护：写入面拒收留账/注入面掩码网关（inject+全 wire 面）（M5-G1）
+  31. ledger-chain tests/test_ledger_chain.py  哈希链审计账：落账必入链/翻转必红/rebase 注记（M5-G3）
+  32. wal          tests/test_wal.py           WAL 意图账：先日志后执行崩溃窗零丢失/幂等键 168h（M5-G3）
+  33. backup       tests/test_backup.py        backup/restore 恢复演练：diff 为空/越界 fail-closed/轮转（M5-G3）
+  33b. root-registry tests/test_root_registry.py  root registry/ACL 启动校验器四类拒启+circles fail-closed（M5-G4-1）
+  33c. isolation-matrix tests/test_isolation_matrix.py  隔离矩阵：角色×圈×操作 135 格/混合根/capability 撤销（M5-G4-2）
+  33d. leak-matrix tests/test_leak_matrix.py   泄漏矩阵：三租户×角色×操作=0/vault per-tenant 直读得密文（M5-G4-2）
+  33e. bundle      tests/test_bundle.py        C7 可携带：开放格式导出/三边界校验/导入走门① roundtrip/vault 交叉透明（M5 收口批）
   26. handoff      tests/test_handoff.py       跨会话交接协议：四步 e2e/claim-once/只读投影（M4-G1）
   27. coord        tests/test_coord.py         协调四原语四场景套：互斥恰一/送达/接管/崩溃回收（M4-G2-1）
   28. tool-surface tests/test_tool_surface.py  工具面 ≤15 口径：三张面表互钉+--help golden（M4-G2-3）
@@ -130,6 +138,53 @@ GROUPS = [
     ("serve", [PY, str(REPO / "tests" / "test_serve.py")], REPO, 300),
     ("inject-tiers", [PY, str(REPO / "tests" / "test_inject_tiers.py")], REPO, 300),
     ("recipe", [PY, str(REPO / "tests" / "test_recipe.py")], REPO, 300),
+    # PII 双面防护契约（M5-G1-1/2 评审必改补钉）：写入面拒收（deposit/integrate、
+    # quarantine 留账、指纹幂等/OSError 回执）与注入面掩码网关（inject + 全
+    # wire 面 catalog/search/load、V4 前缀封存稳定、v2 七族真阳真阴）只有这套
+    # 能拦——未注册进 GROUPS 时全量 33/33 绿不含该文件，机制钉子只在有人记得
+    # 手跑时才执行（S18-a 实证：python -I run_tests.py -k pii 报 0 组匹配）。
+    # 与上方 r4-*/fts-* 条目同款理由：契约测试必须入组，全量门才拦得住。
+    ("pii-planes", [PY, str(REPO / "tests" / "test_pii_planes.py")], REPO, 300),
+    # vault 根模式契约（M5-G2-1）：store 写读挂点透明（密文落盘明文进内存）、
+    # 错误密钥拒读/损坏清单、无 extra fail-closed、密钥 0600、git 受限声明、
+    # recover 演练与 vault 根并发不丢行只有这套能拦——未注册进 GROUPS 时全量
+    # 门跑不到（与 pii-planes 同款 S18-a 教训：契约测试必须入组）。
+    ("vault", [PY, str(REPO / "tests" / "test_vault.py")], REPO, 300),
+    # keyring / crypto-shred 契约（M5-G2-2）：per-item 密钥 sealing、真擦除
+    # （全根钥材料扫描零命中）、tombstone 账面永留、shred 幂等收敛、memories/
+    # 文件集销毁前后一致——最后这条恰是 test_core unlink 红线例外的补偿断言
+    # （红线例外先行、护栏未入闸 = 门禁缺口，2026-11-19 评审必改 4）。
+    ("crypto-shred", [PY, str(REPO / "tests" / "test_crypto_shred.py")], REPO, 300),
+    # 哈希链审计账契约（M5-G3-1）：凡 ledger.log 落账必入链（账行/链行同事务
+    # 同生同死）、翻转必红三形（账行改/链值改/账行删）、rebase 注记、fail-open
+    # 不炸账写只有这套能拦——不注册进来，python run_tests.py 拦不住链口径漂移
+    # （与上方 vault/crypto-shred 条目同款理由：契约测试必须入组，全量门才拦得住）。
+    ("ledger-chain", [PY, str(REPO / "tests" / "test_ledger_chain.py")], REPO, 300),
+    # WAL 意图账契约（M5-G3-2）：先日志后执行两段崩溃窗（真进程 os._exit(67)
+    # 注入）零丢失、幂等键三向 fail-closed、replay lossy 降级不外抛只有这套
+    # 能拦（真子进程注入 ~10s）——同上：契约测试必须入组，全量门才拦得住。
+    ("wal", [PY, str(REPO / "tests" / "test_wal.py")], REPO, 300),
+    # backup/restore 恢复演练契约（M5-G3-3）：restore 后 diff 为空、manifest
+    # 越界/盘符段/reparse 目标 fail-closed 零写入、IO 失败收回执与快照轮转
+    # 只有这套能拦——同上：契约测试必须入组，全量门才拦得住。
+    ("backup", [PY, str(REPO / "tests" / "test_backup.py")], REPO, 300),
+    # root registry / 隔离矩阵 / 泄漏矩阵契约（M5-G4-1/2）：启动校验器四类
+    # 损毁必拒启（含 schema 等值洞与拒启阀 wal-replay/执行器钉子）、圈域授权
+    # 135 格矩阵、三租户泄漏矩阵=0 只有这三套能拦——本组交付时漏注册（评审
+    # 必改 2026-11-21：grep 实证三套测试单跑全绿但全量门拦不住其回归，与
+    # pii-planes 同款 S18-a 教训：契约测试必须入组，全量门才拦得住）。
+    # ⑮ 尾隔离 bench（evals/tenancy.py）**不在此列**：它是出数 bench 不是
+    # 契约测试，方差敏感（多轮中位判据）且全量门内跑会拖长时长——运行面归
+    # 属在 CHANGELOG 登记（python evals/tenancy.py 直跑出数，receipts 留痕）。
+    ("root-registry", [PY, str(REPO / "tests" / "test_root_registry.py")], REPO, 300),
+    ("isolation-matrix", [PY, str(REPO / "tests" / "test_isolation_matrix.py")], REPO, 600),
+    ("leak-matrix", [PY, str(REPO / "tests" / "test_leak_matrix.py")], REPO, 600),
+    # C7 可携带契约（M5 收口批）：eco-bundle 开放格式导出（secrets 置 null/
+    # quarantine 不出包）、三边界校验（手植坏包逐景拒载）、导入走门①
+    # （provenance 随行/l1 不投）、vault 交叉透明（密文根导出读回明文）——
+    # bundle 机制钉子只有这套能拦；不注册进来全量门跑不到（同上：契约测试
+    # 必须入组，全量门才拦得住）。
+    ("bundle", [PY, str(REPO / "tests" / "test_bundle.py")], REPO, 300),
     # M4 协调原语契约（M4-G1/G2）：handoff 四步 claim-once、coord 四原语
     # 四场景套、工具面 ≤15 三张面表互钉与 --help golden 只有这三套能拦——
     # 不注册进来，python run_tests.py 拦不住（与上方 r4-*/eval-* 条目同款
@@ -190,7 +245,10 @@ GROUPS = [
     # bench 护栏 2×（M0-G3-2）：基线/护栏判据漂移只有这套能拦——ms<0 失败行、
     # 超 2× 基线+slack、实测行在基线无对应行（新 target 未同步扩基线）都必红；
     # 不注册进来，python run_tests.py 拦不住基线与护栏漂移（护栏只能靠手工跑）。
-    ("bench-guardrail", [PY, str(REPO / "tests" / "test_bench_guardrail.py")], REPO, 300),
+    # timeout 300→900（2026-11-20 评审必改 3）：默认实跑档扩入 circles/gate1
+    # 三破线行（原 3 微基准档放行了行级红与全绿并存；全量 live 档 442.8s 本
+    # 就超 300 组超时被杀——两道防线同时失守的机制缺口）。
+    ("bench-guardrail", [PY, str(REPO / "tests" / "test_bench_guardrail.py")], REPO, 900),
 ]
 # 观测舱测试**不在本仓库**：GUI 真源是 companion 仓库（C:/Users/qy160/dsh-memory-ecology）
 # 的 `integrations/gui-v3`（Vite/React，构建产物 dist 不入库），其断言随那个仓库

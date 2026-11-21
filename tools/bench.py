@@ -506,6 +506,40 @@ def bench_circles() -> list[dict]:
         % (N_DETAIL, N_CIRCLES, N_CIRCLES, N_HIT, box["n"]))]
 
 
+# ── catalog 掩码面两盲区靶（2026-11-19 评审必改追加）────────────────────
+#
+# cmd_circles 破线评审同时点名：materialize 与 inject._universe 排序面与
+# circles 同款逐圈 catalog_payload 成本，但无专属 bench 靶 = 2× 护栏盲区。
+# 同批两动作：① 代码面收敛（retrieve.catalog_payload 只对出 wire 行掩；
+# inject._universe 排序面改走 catalog_rank 免掩）② 补靶扩基线（护栏按行
+# 自动覆盖，tests/test_bench_guardrail.py T-Coverage 钉「新靶必须同步补基线
+# 行」）。两靶共用 _read_sandbox（与 circles/search/health 同沙盒同规模，
+# 跨靶可比）。
+
+def bench_materialize() -> list[dict]:
+    sb = _read_sandbox()
+    ms = median_ms(lambda: cli(sb, "materialize"), ITERS_FAST)
+    return [row(
+        "cmd_materialize_perscope_rebuild", ms,
+        "读侧沙盒（同 circles：%d detail 分布 global+%d 圈 +%d 声明圈+%d hit）；"
+        "`materialize`（全部圈物化视图逐圈重建重写 .eco/catalog/*.json）；"
+        "catalog 掩码面盲区靶一（2026-11-19 评审必改：materialize 与 circles "
+        "同款逐圈 catalog_payload 成本、此前无专属 bench 靶）"
+        % (N_DETAIL, N_CIRCLES, N_CIRCLES, N_HIT))]
+
+
+def bench_inject_universe() -> list[dict]:
+    sb = _read_sandbox()
+    ms = median_ms(lambda: cli(sb, "inject", "--no-log"), ITERS_FAST)
+    return [row(
+        "inject_universe_catalog_sort", ms,
+        "读侧沙盒（同 circles）；`inject --no-log`（无 query=目录排序面 "
+        "inject._universe，取数原语 retrieve.catalog_rank——排序只认 hits/时间"
+        "不认掩码，行文在披露段统一掩码；此前借 catalog_payload 取序全量掩码"
+        "成本白付，2026-11-19 评审必改补靶）；端到端参照见 "
+        "hit_stats@search_e2e（同沙盒同规模 search）")]
+
+
 # ── 热点 4：hit 表全表 GROUP BY 的无界增长税 ─────────────────────────
 
 def bench_hit_stats() -> list[dict]:
@@ -1275,6 +1309,9 @@ TARGETS = [
     ("fts_query", bench_read_latency),      # 8 行：SCALE_TIERS × {cold,warm}
     ("hybrid_query", bench_hybrid_query),   # 2 行：50k × {cold,warm}
     ("scale_curve", bench_scale_curve),     # 1 行：斜率断言（<1，≥1 抛错即红）
+    # ── 2026-11-19 评审必改追加：catalog 掩码面盲区靶（circles 破线同批）──
+    ("cmd_materialize_perscope_rebuild", bench_materialize),
+    ("inject_universe_catalog_sort", bench_inject_universe),
 ]
 
 

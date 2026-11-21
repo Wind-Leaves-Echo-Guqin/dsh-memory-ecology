@@ -1,0 +1,57 @@
+{
+ "schema": "eco-matrix-receipt/1",
+ "matrix": "isolation-⑥",
+ "test_file": "tests/test_isolation_matrix.py",
+ "axes": {
+  "roles": [
+   "r-a",
+   "r-b",
+   null
+  ],
+  "circles": [
+   "bank-open",
+   "bank-a",
+   "bank-b",
+   "bank-locked",
+   "bank-vault"
+  ],
+  "ops": [
+   "route",
+   "search:own",
+   "search:global",
+   "search:foreign",
+   "deposit",
+   "attach",
+   "acl:read",
+   "acl:write",
+   "acl:admin",
+   "serve:read"
+  ],
+  "subjects": [
+   "r-a",
+   "r-b",
+   null
+  ],
+  "acl_states": [
+   "absent",
+   "explicit"
+  ]
+ },
+ "cells": 147,
+ "cells_by_op": {
+  "route": 15,
+  "search:own": 15,
+  "search:global": 15,
+  "search:foreign": 60,
+  "deposit": 15,
+  "attach": 15,
+  "acl:read": 3,
+  "acl:write": 3,
+  "acl:admin": 3,
+  "serve:read": 3
+ },
+ "refused": 74,
+ "allowed": 73,
+ "must_refuse_cells": 74,
+ "mismatches": []
+}

@@ -35,7 +35,7 @@ from memory_ecology import cli, serve  # noqa: E402
 # golden 基线：COLUMNS=100（formatter 宽 98）下 `build_parser().format_help()`
 # 的逐字节输出，版本号归一为 v<VER>（八处对齐自检会随版本史 bump，不算漂移）。
 _GOLDEN_HELP = """\
-usage: eco [-h] [--root ROOT] [--version] TOOL ...
+usage: eco [-h] [--root ROOT] [--subject SUBJECT] [--version] TOOL ...
 
 记忆生态核心 CLI（v<VER>）
 
@@ -69,10 +69,16 @@ positional arguments:
     circles-write       写圈配置（GUI G4 通道）
     pack                记忆包（mount/integrate）
     migrate-ledger      R4 一次性迁移：旧账事件表逐行搬入 ledger_events（chain 重建+事件数守恒断言）
+    backup              全根快照到 .eco/backups/<stamp>/（--drill 跑恢复演练）
+    restore             从快照整根恢复（写前五道预检 fail-closed，幂等收敛）
+    chain-verify        哈希链审计账读侧验证（篡改必红；exit 4 = 链不连续）
+    wal-replay          WAL 意图账重启对账（在途意图补执行；errors 在场 exit 4）
 
 options:
   -h, --help            show this help message and exit
   --root ROOT           数据根（默认：MEMORY_ECOLOGY_ROOT > ~/.dsh/memory-eco-root > 布局派生）
+  --subject SUBJECT     调用主体身份（per-root ACL 的 subject，⑮；全局旗标，置于子命令之前）：ACL 在场时按 deny 优先/默认拒绝评估；不带 =
+                        匿名（显式声明模式下默认拒绝。子命令既有 --role 同口径回退）
   --version             show program's version number and exit
 
 工具面（15 个 · 上限表㉟「工具面 ≤15」；agentmemory 54 tools 同力面小 3.6×；详情 `eco <cmd> --help`）：
@@ -82,7 +88,8 @@ options:
 
 运维/治理面（宿主侧治理命令，不在工具面计数口径，调用方式不变）：
   init reconcile gate materialize prune
-  bring-back circles-write pack migrate-ledger
+  bring-back circles-write pack migrate-ledger backup
+  restore chain-verify wal-replay
 
 兼容面（旧名/别名，行为同原命令，不另计）：
   circle-attach circle-detach memory_trace

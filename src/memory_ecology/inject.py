@@ -257,9 +257,15 @@ def _universe(root, scope: str | None, limit: int, query: str,
         finally:
             if conn is not None:
                 conn.close()
-        payload = retrieve.catalog_payload(keep, limit=max(1, limit, total),
-                                           scope=scope, budget_chars=0, stats=stats)
-        ranked = [r["id"] for r in payload["items"] if r["id"] in by_id]
+        # 排序面取 catalog_rank（与 catalog_payload 同一条 _catalog_rows 单源，
+        # 排序口径一字不差）：本面只要序不要行——排序键是 hits/时间，掩码只改
+        # line 不改序，行文随后在披露段统一掩码（PII_INJECT_MASK 对本面无意义，
+        # 2026-11-19 评审必改 7 的旗标口径随之收敛到真正出 wire 的披露段）。
+        # 此前借 catalog_payload 取序，全量掩码+norm_text 成本白付一遍
+        # （同批评审必改的破线主项）。
+        ranked = [r for r in retrieve.catalog_rank(
+            keep, scope=scope, stats=stats, limit=max(1, limit, total))
+            if r in by_id]
     return [(i, by_id[i]) for i in ranked[:max(1, limit)]], total
 
 

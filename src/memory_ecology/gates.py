@@ -34,7 +34,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import config, decay, ledger, paths, retrieve, similarity, store
+from . import config, decay, ledger, paths, pii, retrieve, similarity, store
 from . import kinds   # noqa: F401 —— 门① 词汇表注册点（M4-G1-2，蓝图 ⑫
 # 「tool-trace=门① kind」）：import 即完成原生 kind 注册（tool-result 进 store
 # 词汇表），import 副作用保证注册先于门① 任何 norm_type 调用（机制与已知
@@ -104,6 +104,11 @@ def integrate(root, archive: bool = True, dry_run: bool = False,
             scope_items[sc].append(it)
 
         scanned = new = dup = merged = superseded = 0
+        pii_rejected = 0   # 写入面凭据拒收计数（>0 时才进报告——happy path 逐字节不动）
+        pii_quarantine_errors: list[str] = []   # 隔离写失败缺口（同款增量字段）
+        # QUARANTINE 审计账行没写成的候选（ledger=unavailable，fail-open 收账）
+        # ——「拒收无审计」缺口必须进报告现身（评审必改 2026-11-21 旗标透传）。
+        pii_ledger_unavailable: list[str] = []
         ids, blocked, rescoped = [], [], []
         per_file: dict[str, int] = {}
         # **本轮写缓冲**（v3.4.2 热点 write_atomic_fsync_per_item）：dup/merge
@@ -123,6 +128,29 @@ def integrate(root, archive: bool = True, dry_run: bool = False,
             scanned += 1
             # **指纹/正文截断的唯一口径**：store.candidate_fp（含 scope + body_max）
             fp, body = store.candidate_fp(scope, text, body_max)
+            # M5-G1-1 授权（蓝图⑯指定挂点「写入面拒收挂 deposit 与 pack
+            # integrate」，文件白名单笔误修正）：门① 写入面高危凭据拒收——候选
+            # 不入 detail/candidate，原文复制进 quarantine 留账（pii.write_reject
+            # 单源实现，store.deposit 同款）；账行骑门① 事务同批提交。指纹进
+            # known：本候选按已消费归档，下轮门① 不再重整、不重复隔离。
+            # dry_run 只探不写（与判圈 judge 同款）；PII_WRITE_REJECT=false
+            # 显式关闭 → 逐字节旧行为。
+            vr = pii.write_reject(root, body, "integrate", source=f.name,
+                                  conn=None if dry_run else conn, dry_run=dry_run)
+            if vr.get("rejected"):
+                pii_rejected += 1
+                # 隔离写失败（盘满 OSError）缺口如实聚合（2026-11-18 二轮评审
+                # 必改）：此时三无——内容没进库、隔离文件没写成、账行没落，
+                # 调用方必须能区分「已隔离留账」与「隔离写失败缺口」（deposit
+                # 回执同款 quarantine_error，pii.write_reject 的 fail-open 收账
+                # 纪律在 integrate 侧不断半截）。回执不回显凭据本体。
+                if vr.get("quarantine_error"):
+                    pii_quarantine_errors.append(
+                        "%s: %s" % (f.name, vr["quarantine_error"]))
+                if vr.get("ledger") == "unavailable":
+                    pii_ledger_unavailable.append(f.name)
+                known.add(fp)
+                continue
             if fp in known or fp in by_fp:
                 dup += 1
                 # **重复不等于"什么都不用做"**：完全相同的句子被另一个会话再写一次，
@@ -235,7 +263,14 @@ def integrate(root, archive: bool = True, dry_run: bool = False,
             if file_text[p] is not None:
                 continue
             try:
-                paths.read_text(p, strict=True)
+                # 复检必须走 vault 感知挂点（2026-11-19 复审必改，与当轮读同
+                # 一口径）：裸 paths.read_text 在 vault 根上「读得动密文字节」
+                # ——密钥缺失/换钥的持续解密失败会被误判成「瞬时错误，文件留
+                # 在 pending 下轮重整」，而该文件永远不会被重整，每轮重复落同
+                # 一行假诊断（评审实测复现）。改走 store._md_read（plain 根
+                # 逐字节同形，零行为变化；解密失败同抛 VaultKeyError=OSError
+                # 家族，被下方 except 如实接住）。
+                store._md_read(p, p, strict=True)
                 why = "读不了：门① 当轮读失败、复检成功（瞬时错误，文件留在 pending 下轮重整）"
             except OSError as exc:
                 why = "读不了：%s" % str(exc)[:80]
@@ -318,6 +353,16 @@ def integrate(root, archive: bool = True, dry_run: bool = False,
             # **增量字段，仅损坏时出现**：happy path 输出形态逐字节不动
             # （契约 golden 钉着 gate1），调用方按"未知字段忽略"消化。
             out["damaged"] = damaged
+        if pii_rejected:
+            out["pii_rejected"] = pii_rejected   # 同款增量字段（V7/⑯ 写入面拒收）
+        if pii_quarantine_errors:
+            out["pii_quarantine_errors"] = pii_quarantine_errors[:10]
+            # 截断账（评审必改 2026-11-21）：[:10] 只是展示面，失败总量必须
+            # 可数——total 键让「报告里 10 条 + 盘外还有多少」不再靠猜。
+            out["pii_quarantine_errors_total"] = len(pii_quarantine_errors)
+        if pii_ledger_unavailable:
+            out["pii_ledger_unavailable"] = pii_ledger_unavailable[:10]
+            out["pii_ledger_unavailable_total"] = len(pii_ledger_unavailable)
         return out
     finally:
         conn.close()

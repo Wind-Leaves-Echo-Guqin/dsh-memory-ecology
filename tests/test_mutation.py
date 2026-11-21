@@ -57,6 +57,7 @@ CORE = "tests/test_core.py"
 # `_archive/gui-wrong-target-v0.4/`（一度把服务端复制过来的错误目标）。
 COMPAT = "tests/test_compat.py"
 REG = "tests/test_regressions.py"
+ROOTREG = "tests/test_root_registry.py"
 PLUGIN = "plugin/test_plugin.mjs"
 
 
@@ -78,23 +79,29 @@ MUTANTS: list[dict] = [
         rel="src/memory_ecology/paths.py",
         # 2026-11-12（v3.4.2 热点轮）：write_atomic 改为 write_atomic_bytes
         # 单实现（str 薄壳 + 合批 fsync），原文片段随之变化——对齐新结构。
-        old='    tmp = path.with_name("%s.%d.tmp" % (path.name, os.getpid()))\n'
+        # 2026-11-19（评审必改 3）：临时名再加线程 id（同进程多线程并发写
+        # 同一目标时 pid-only 相撞裸抛），变异体片段随之对齐。
+        old='    import threading\n'
+            '    tmp = path.with_name("%s.%d.%d.tmp" % (path.name, os.getpid(),\n'
+            '                                           threading.get_ident()))\n'
             '    done = False\n'
             '    try:\n'
             '        try:\n'
             '            f = open(tmp, "wb")\n',
-        new='    tmp = path.with_name("%s.tmp" % (path.name))  # MUTANT: 固定临时名\n'
+        new='    import threading\n'
+            '    tmp = path.with_name("%s.tmp" % (path.name))  # MUTANT: 固定临时名\n'
             '    done = False\n'
             '    try:\n'
             '        try:\n'
             '            f = open(tmp, "wb")\n',
-        why="并发写同一目标会互相踩临时文件（设计文档 §9.6 bug 2）",
-        runners=[P(CORE + "::TestPaths::test_atomic_write_tmp_is_pid_unique")],
-        hint="现无任何『多进程写同一个目标文件』的用例：deposit 只走 append_line，"
-             "并发投递根本不碰 write_atomic，所以这条断言对它完全免疫"
-             "（实测 4 轮全绿，非偶发）。补强：N 进程同时 write_item 同一个 slug，"
-             "断言最终内容等于某一次完整写入（无半截）、无残留 *.tmp；"
-             "或直接单测：monkeypatch os.getpid 为两个值，捕获两次临时名并断言不同。",
+        why="并发写同一目标会互相踩临时文件（设计文档 §9.6 bug 2；跨进程 pid "
+            "维度与同进程线程 id 维度各有一钉）",
+        runners=[P(CORE + "::TestPaths::test_atomic_write_tmp_is_pid_unique"),
+                 P(CORE + "::TestPaths::test_atomic_write_tmp_is_thread_unique")],
+        hint="跨进程维度：N 进程同时写同一个目标文件，断言最终内容等于某一次"
+             "完整写入（无半截）、无残留 *.tmp（test_atomic_write_tmp_is_pid_"
+             "unique 子进程实跑）；同进程线程维度：N 线程并发写同一目标，断言"
+             "无裸抛、内容完整（test_atomic_write_tmp_is_thread_unique）。",
     ),
     dict(
         name="M2  append_line 改文本模式", group="paths",
@@ -370,11 +377,18 @@ MUTANTS: list[dict] = [
     dict(
         name="M19 Root.open schema 不符不置只读", group="root",
         rel="src/memory_ecology/root.py",
-        old='        if schema != SCHEMA_VERSION:\n',
+        # M5-G4 评审必改批把守卫改成「严格 int 判型 + 等值」两行复合条件
+        # （JSON true/1.0 等值洞收口），变异体随新代码形状重对——语义不变：
+        # 整个 schema 守卫短路 = 跨版本写坏数据根。
+        old='        if not isinstance(schema, int) or isinstance(schema, bool) \\\n'
+            '                or schema != SCHEMA_VERSION:\n',
         new='        if False:  # MUTANT: schema 不匹配也照写\n',
         why="跨版本写坏数据根（迁移必须显式 migrate，不许隐式升级）",
-        runners=[P(CORE + "::TestRoot::test_schema_mismatch_is_readonly")],
-        hint="（若存活）补强：断言退出码 3 且 reason 含 schema-mismatch。",
+        runners=[P(CORE + "::TestRoot::test_schema_mismatch_is_readonly",
+                   ROOTREG + "::TestStartupValidatorFourClasses::"
+                   "test_root_json_schema_non_int_refused")],
+        hint="（若存活）补强：断言退出码 3 且 reason 含 schema-mismatch；"
+             "严格 int 面（schema true/1.0 只读降级）由 test_root_registry 钉。",
     ),
     dict(
         name="M20 gate_status 把 idle 算进 effective", group="ledger",

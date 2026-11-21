@@ -78,6 +78,10 @@ GATE_STALE_DAYS_DEFAULT = 3.0   # → config.effective_gate_stale_days()（非�
 # 包（3.3.0 起用）
 PACK_MAX_ENTRIES = 200          # → packs.install()
 PACK_MAX_CHARS = 20000          # → packs.install()
+# PII 双面防护（V7/⑯，M5-G1-1）：默认开（蓝图 V7「安全默认开」），关闭=eco.toml
+# 显式配置 false——注入面关闭生效时由消费点落 sys 账 pii.mask-off 留痕。
+PII_INJECT_MASK = True          # → pii.inject_mask_enabled()（inject.assemble 掩码网关）
+PII_WRITE_REJECT = True         # → pii.write_reject_enabled()（store.deposit / gates.integrate 拒收）
 
 _DEFAULTS = {k: v for k, v in list(globals().items())
              if k.isupper() and not k.startswith("_")}
@@ -93,6 +97,12 @@ _ALIASES = {
 
 def _toml_path(root: Path) -> Path:
     return Path(root) / "configs" / "eco.toml"
+
+
+def toml_path(root) -> Path:
+    """eco.toml 定位的唯一公开口径（pii._flag 的戳缓存用——私有名不外借，
+    路径串只许写在这一处）。"""
+    return _toml_path(Path(root))
 
 
 # eco.toml 解析缓存：TOML 在命令生命周期内不会变（改配置 = 重开命令），而一条

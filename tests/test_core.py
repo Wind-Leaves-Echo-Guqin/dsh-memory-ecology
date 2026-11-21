@@ -158,6 +158,38 @@ class TestPaths(Base):
                          "并发原子写产生了不完整/混合内容（长度 %d）" % len(text))
         self.assertEqual(list(self.tmp.glob("*.tmp")), [], "临时文件残留")
 
+    def test_atomic_write_tmp_is_thread_unique(self):
+        """**临时名必须带线程 id**（2026-11-19 评审必改 3）：pid-only 临时名在
+        同进程多线程并发写**同一目标**时相撞——两个线程拿到同一个 tmp 名互相
+        覆盖/抢 replace，裸抛或写坏内容（「错误一律回执」契约在并发下破）。
+        与上一测（跨进程 pid 维度）互补：同进程内 pid 相同，只有线程 id 能
+        区分。"""
+        import threading
+        target = self.tmp / "thread-race.md"
+        paths.write_atomic(target, "seed")
+        errs: list[str] = []
+        payload_ok = []
+
+        def w(i: int):
+            try:
+                for _ in range(20):
+                    data = ("t%02d-" % i) * 200
+                    paths.write_atomic(target, data)
+                    payload_ok.append(data)
+            except Exception as exc:  # noqa: BLE001 - 收集全部线程面失败
+                errs.append("%s: %s" % (type(exc).__name__, str(exc)[:120]))
+
+        threads = [threading.Thread(target=w, args=(i,)) for i in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=120)
+        self.assertEqual(errs, [], "同进程并发原子写有线程裸抛（回执契约破）")
+        text = target.read_text(encoding="utf-8")
+        self.assertRegex(text, r"^(t\d{2}-){200}$",
+                         "并发原子写产生了不完整/混合内容（长度 %d）" % len(text))
+        self.assertEqual(list(self.tmp.glob("*.tmp")), [], "临时文件残留")
+
     def test_append_line_is_single_call(self):
         p = self.tmp / "a.md"
         for i in range(5):
@@ -2604,8 +2636,22 @@ class TestSafety(Base):
                     offenders.append("%s:%d %s" % (f.name, ln, line.strip()))
                 if "shutil.rmtree" in line or "os.remove(" in line:
                     offenders.append("%s:%d %s" % (f.name, ln, line.strip()))
-        # 只允许一个例外：蒸馏候选的 .md → .promoted.md 改名后的清理（注释已说明）
-        real = [o for o in offenders if "candidate" not in o and "cf.unlink" not in o]
+        # 允许的例外（各有限定，防止例外膨胀成后门）：
+        #  · 蒸馏候选的 .md → .promoted.md 改名后的清理（注释已说明）；
+        #  · keyring 的销钥 unlink（crypto-shred，M5-G2）：销的是 per-item 密钥
+        #    文件 .eco/keyring/<id>.key——键不是记忆内容，红线管的是内容；密文
+        #    载体 memories/vault/<id>.md 仍在红线树内、绝不 unlink，由
+        #    tests/test_crypto_shred.py 的 memories/ 文件集前后一致断言钉住。
+        #    限定只放行 keyring.py 里的 kp.unlink 这一处。
+        #  · backup.py 的快照轮转 rmtree（M5-G3 评审必改定界）：删的是
+        #    .eco/backups/ 快照宿主里的**副本目录**（协调物面；快照是根的副本
+        #    不是根，红线管活树内容）——memories 活树零变化由 tests/test_backup
+        #    的 tree_state 前后对账钉住，保留份数 = backup.SNAPSHOT_KEEP。
+        #    限定只放行 backup.py 里 old_snap_dir 这一处。
+        real = [o for o in offenders
+                if "candidate" not in o and "cf.unlink" not in o
+                and not (o.startswith("keyring.py:") and "kp.unlink" in o)
+                and not (o.startswith("backup.py:") and "old_snap_dir" in o)]
         self.assertEqual(real, [], "核心包里出现了物理删除调用：%s" % real[:3])
 
     def test_ledger_readonly_never_creates_db(self):

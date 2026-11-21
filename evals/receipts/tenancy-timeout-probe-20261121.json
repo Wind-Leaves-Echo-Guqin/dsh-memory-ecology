@@ -1,0 +1,135 @@
+{
+ "schema": "eco-tenancy-timeout-probe/1",
+ "description": "⑮ bench 超时纪律探针原始凭证（M5-G4 三轮批 ③ 声称的超时路径实测留盘，四轮必改④③补落）：ROUND_TIMEOUT_S 压至 1s 强制全部 worker 超时——kill+收割、violations 带超时消息、_collect 合成全零失败记录（worker_errors/劣化 N/A）、判据落红、回执照常出盘、run() 不抛。探针为 harness 装配面临时改参（非判据跑），limit=12 切片、SOLO_ROUNDS=0、AB_ROUNDS=1，判据面与本判定无关。",
+ "measured_at": "2026-11-21T15:57:06",
+ "command": "python evals/tenancy.py --limit 12（ROUND_TIMEOUT_S=1 强制档）",
+ "environment": {
+  "os": "Windows-11-10.0.26200-SP0",
+  "python": "3.13.13",
+  "sqlite": "3.53.2"
+ },
+ "commit": {
+  "sha": "6d1eda5b68554e7d739460d7b290dea55e47e0d1",
+  "dirty": true
+ },
+ "criteria": {
+  "version": "tenancy-tail-v2/2",
+  "tenants": 8,
+  "queries_per_worker": 12,
+  "items_per_tenant": 100,
+  "deposits_per_worker": {
+   "quiet": 8,
+   "noisy_stress": 24
+  },
+  "ab_rounds": 1,
+  "window_normalization": "v2/2：逐轮相位比 = 各 worker 纯 CPU 控制探针 stress/base 的跨 worker 中位；quiet 判据消费 归一后劣化（原始劣化在 tenants.degradation_raw 留档不参与判据）——相位间共模噪声共除，写风暴 IO/锁干扰不经纯 CPU 探针（真干扰信号保留）",
+  "phase_ratio_rounds": [
+   null
+  ],
+  "solo_rounds_reference_only": 0,
+  "degradation_limit": 1.1,
+  "quiet_p95_degradation_pass": false,
+  "cross_tenant_leak_free": true,
+  "hit_agg_partition_pass": true,
+  "workers_complete": false,
+  "violations": [
+   "worker 0 超时（单轮封顶 1s）已 kill：",
+   "worker 1 超时（单轮封顶 1s）已 kill：",
+   "worker 2 超时（单轮封顶 1s）已 kill：",
+   "worker 3 超时（单轮封顶 1s）已 kill：",
+   "worker 4 超时（单轮封顶 1s）已 kill：",
+   "worker 5 超时（单轮封顶 1s）已 kill：",
+   "worker 6 超时（单轮封顶 1s）已 kill：",
+   "worker 7 超时（单轮封顶 1s）已 kill：",
+   "控制探针缺席（相位比 None）——归一判据不可证，宁红",
+   "tenant 0 p95 劣化中位 N/A > 1.10（归一逐轮 [None]；原始中位 N/A）",
+   "tenant 1 p95 劣化中位 N/A > 1.10（归一逐轮 [None]；原始中位 N/A）",
+   "tenant 2 p95 劣化中位 N/A > 1.10（归一逐轮 [None]；原始中位 N/A）",
+   "tenant 3 p95 劣化中位 N/A > 1.10（归一逐轮 [None]；原始中位 N/A）",
+   "tenant 4 p95 劣化中位 N/A > 1.10（归一逐轮 [None]；原始中位 N/A）",
+   "tenant 5 p95 劣化中位 N/A > 1.10（归一逐轮 [None]；原始中位 N/A）",
+   "tenant 6 p95 劣化中位 N/A > 1.10（归一逐轮 [None]；原始中位 N/A）",
+   "tenant 0 worker 计时环错误：['worker base-r0 结果文件缺席（超时 kill/崩溃）']",
+   "tenant 1 worker 计时环错误：['worker base-r0 结果文件缺席（超时 kill/崩溃）']",
+   "tenant 2 worker 计时环错误：['worker base-r0 结果文件缺席（超时 kill/崩溃）']",
+   "tenant 3 worker 计时环错误：['worker base-r0 结果文件缺席（超时 kill/崩溃）']",
+   "tenant 4 worker 计时环错误：['worker base-r0 结果文件缺席（超时 kill/崩溃）']",
+   "tenant 5 worker 计时环错误：['worker base-r0 结果文件缺席（超时 kill/崩溃）']",
+   "tenant 6 worker 计时环错误：['worker base-r0 结果文件缺席（超时 kill/崩溃）']",
+   "tenant 7 worker 计时环错误：['worker base-r0 结果文件缺席（超时 kill/崩溃）']"
+  ],
+  "passed": false
+ },
+ "rounds": [
+  {
+   "round": 0,
+   "phase_ratio": null,
+   "p95_base_ms": {
+    "0": 0.0,
+    "1": 0.0,
+    "2": 0.0,
+    "3": 0.0,
+    "4": 0.0,
+    "5": 0.0,
+    "6": 0.0,
+    "7": 0.0
+   },
+   "p95_stress_ms": {
+    "0": 35.41,
+    "1": 36.59,
+    "2": 45.11,
+    "3": 36.94,
+    "4": 41.28,
+    "5": 37.82,
+    "6": 37.17,
+    "7": 39.64
+   },
+   "degradation": {
+    "0": null,
+    "1": null,
+    "2": null,
+    "3": null,
+    "4": null,
+    "5": null,
+    "6": null,
+    "7": null
+   },
+   "foreign_leaks": {
+    "0": 0,
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0,
+    "5": 0,
+    "6": 0,
+    "7": 0
+   },
+   "worker_errors": {
+    "0": [
+     "worker base-r0 结果文件缺席（超时 kill/崩溃）"
+    ],
+    "1": [
+     "worker base-r0 结果文件缺席（超时 kill/崩溃）"
+    ],
+    "2": [
+     "worker base-r0 结果文件缺席（超时 kill/崩溃）"
+    ],
+    "3": [
+     "worker base-r0 结果文件缺席（超时 kill/崩溃）"
+    ],
+    "4": [
+     "worker base-r0 结果文件缺席（超时 kill/崩溃）"
+    ],
+    "5": [
+     "worker base-r0 结果文件缺席（超时 kill/崩溃）"
+    ],
+    "6": [
+     "worker base-r0 结果文件缺席（超时 kill/崩溃）"
+    ],
+    "7": [
+     "worker base-r0 结果文件缺席（超时 kill/崩溃）"
+    ]
+   }
+  }
+ ]
+}

@@ -16,7 +16,7 @@ import re
 import time
 from pathlib import Path
 
-from . import config as _config, paths, store
+from . import config as _config, paths, pii, store
 
 CATALOG_DEFAULT = _config.CATALOG_LIMIT
 CATALOG_LINE_MAX = 90
@@ -566,17 +566,31 @@ def _l1_section_payload(sections: list[str]) -> list[dict]:
             for s in sections]
 
 
-def l1_resident(root) -> dict:
+def l1_resident(root, mask: bool = True) -> dict:
     """读 L1（MEMORY.md / USER.md）→ 常驻段载荷。
 
     全仓唯一 L1 入口是 `root.memory_md` / `root.user_md`（root.py），
     解析口径唯一来自 `store.parse_l1`。**只读**，文件缺失按空处理（L1 尚未
     建立是常态，不是错误）。
+
+    `mask`（注入面掩码网关，2026-11-18 二轮评审裁决：L1 并入掩码面）：L1 是
+    常驻注入层（catalog l1 段 + `eco l1` inject_text 两面），风险权重高于普通
+    wire 面——蓝图 ⑯「注入面=掩码默认开」的"注入面"按输出面语义取，不排除
+    常驻段。掩码在**段切分后、hash 之前**做：`sections[].hash` 与插件
+    `{file}:{hash}` 增量指纹账（plugin/index.js:722-830）随掩码正文一起变
+    （掩码确定性纯函数——同一段掩码后 hash 恒定，幂等）；MEMORY.md 内容再变
+    （含 PII 改写）时 l1FileHash 照旧触发重取，增量语义不破。`lines`/`summary`
+    与 sections 同源同掩，不出现"段掩了、摘要行没掩"的双源。FS 真相源
+    （MEMORY.md/USER.md）逐字节不动。有 root 的接线面传
+    `pii.inject_mask_enabled(root)` 让 eco.toml 显式关闭同旗标生效。
     """
     mem_raw = paths.read_text(root.memory_md)
     mem_sections, _ = store.parse_l1(mem_raw)
     user_raw = paths.read_text(root.user_md)
     user_sections, _ = store.parse_l1(user_raw)
+    if mask:
+        mem_sections = [pii.mask(s)[0] for s in mem_sections]
+        user_sections = [pii.mask(s)[0] for s in user_sections]
     mem_chars = store.chars_of(mem_sections)
     user_chars = store.chars_of(user_sections)
     return {
@@ -685,19 +699,16 @@ def render_l1_injection(l1: dict, budget: int,
 
 # ── 目录载荷 ─────────────────────────────────────────────────────────
 
-def catalog_payload(items: list[dict], limit: int = CATALOG_DEFAULT,
-                    scope: str | None = None, budget_chars: int = 0,
-                    stats: dict | None = None, l1: dict | None = None) -> dict:
-    """→ {count, total, used_chars, items[], l1?}。
+def _catalog_rows(items: list[dict], scope: str | None,
+                  stats: dict) -> list[dict]:
+    """目录过滤+排序单源（catalog_payload 与 catalog_rank 共用，杜绝两处拼装
+    漂移）：active ∧ fate 未被取代/归档 ∧ 圈过滤 → 复合键排序。
 
-    排序：**命中次数降序 → 更新时间降序**。刻意不按类型分组：旧条目不该因为类型被挤掉。
-    `status != active` 的条目不进目录（降级/归档的条目只能靠 search 取回）。
-
-    `l1`（`l1_resident()` 的输出）作为**L1 常驻段**附加在载荷上：它有自己的
-    配额（门② 管），**不占目录的字符预算、不进 items 排序**——L1 是常驻层，
-    目录是按预算截断的滚动层，两者不是一个池子。
+    行**不含 line**：排序键（hits/时间）与预算截断都不依赖 line，line 的
+    掩码+norm_text+截断成本只该付给真正出 wire 的行（2026-11-19 评审必改：
+    catalog_payload 原来对全部过滤行先掩后截，cmd_circles 逐圈 × 全条目全量
+    掩 = 实测 4.1× 破线的主项——未出 wire 行的掩码结果是纯浪费）。
     """
-    stats = stats or {}
     rows = []
     for it in items:
         if it.get("status") != "active":
@@ -707,14 +718,11 @@ def catalog_payload(items: list[dict], limit: int = CATALOG_DEFAULT,
         if scope and it.get("scope") not in (scope, "global", ""):
             continue
         mid = it["fm"].get("id") or it["name"]
-        one = paths.norm_text(it["body"])
-        if len(one) > CATALOG_LINE_MAX:
-            one = one[:CATALOG_LINE_MAX - 1] + "…"
         rows.append({
             "id": mid,
             "kind": it.get("type") or "semantic",
             "scope": it.get("scope", "global"),
-            "line": one,
+            "body": it["body"],
             "chars": len(it["body"]),
             "updated": it["fm"].get("created") or it["fm"].get("first_seen") or "",
             "hits": int(stats.get(mid, (0, ""))[0]),
@@ -724,15 +732,70 @@ def catalog_payload(items: list[dict], limit: int = CATALOG_DEFAULT,
                       _neg_time(it["fm"].get("created") or it["fm"].get("first_seen") or "")),
         })
     rows.sort(key=lambda x: x["_sort"])
+    return rows
+
+
+def catalog_rank(items: list[dict], scope: str | None = None,
+                 stats: dict | None = None, limit: int = 0) -> list[str]:
+    """目录排序面的 id 序（inject._universe 排序面的取数原语）：与
+    catalog_payload 同一条 `_catalog_rows`（排序口径一字不差，杜绝双源），
+    返回排好序的 id 列表，`limit > 0` 截到 limit。
+
+    **不掩码不动正文**：排序键是 hits/时间，掩码只改 line 不改序——
+    _universe 只要序，行文随后在披露段统一掩码（inject.assemble 同款）；
+    此前借 catalog_payload 取序把全量掩码成本白付了一遍（同上评审必改）。
+    """
+    rows = _catalog_rows(items, scope, stats or {})
+    if limit and limit > 0:
+        rows = rows[:limit]
+    return [r["id"] for r in rows]
+
+
+def catalog_payload(items: list[dict], limit: int = CATALOG_DEFAULT,
+                    scope: str | None = None, budget_chars: int = 0,
+                    stats: dict | None = None, l1: dict | None = None,
+                    mask: bool = True) -> dict:
+    """→ {count, total, used_chars, items[], l1?}。
+
+    排序：**命中次数降序 → 更新时间降序**（单源 `_catalog_rows`，与
+    catalog_rank 一字不差）。刻意不按类型分组：旧条目不该因为类型被挤掉。
+    `status != active` 的条目不进目录（降级/归档的条目只能靠 search 取回）。
+
+    `mask`（注入面掩码网关，V7/⑯，2026-11-18 评审必改补挂）：目录行与 inject
+    载荷同是注入 wire 面——同条目 inject 掩码而 catalog 出明文就是旁路。缺省
+    True（蓝图 V7「安全默认开」）；有 root 的接线面（cmd_catalog/materialize/
+    cmd_circles）传 `pii.inject_mask_enabled(root)` 让 eco.toml 显式关闭照常
+    生效。掩码**只对出 wire 的行**（rows[:limit] 内、预算截断通过前）做，
+    行内仍**先掩后截**（与 inject.assemble 先掩后分档同一把尺，不出现"目录行
+    掩了、正文没掩"的边界双源；先截后掩会把跨切点的凭据漏出半截，不取）；
+    `[pii:*]` 占位符过 norm_text 与 CATALOG_LINE_MAX 截断不受损。FS 真相源
+    （items 里的 body）逐字节不动。未出 wire 的行不掩——排序与预算截断都不
+    依赖 line（2026-11-19 评审必改：全量先掩再排序的纯浪费即破线主项）。
+
+    `l1`（`l1_resident()` 的输出）作为**L1 常驻段**附加在载荷上：它有自己的
+    配额（门② 管），**不占目录的字符预算、不进 items 排序**——L1 是常驻层，
+    目录是按预算截断的滚动层，两者不是一个池子。
+    """
+    stats = stats or {}
+    rows = _catalog_rows(items, scope, stats)
     total = len(rows)
     shown, used = [], 0
     for it in rows[:max(1, limit)]:
+        # 只对出 wire 的行掩+截（掩在截前，见 docstring）；成本对账：
+        # cmd_circles/materialize 逐圈调用 × 全条目全量掩 → 逐圈 × 出 wire 行
+        one = paths.norm_text(pii.mask(it["body"])[0] if mask else it["body"])
+        if len(one) > CATALOG_LINE_MAX:
+            one = one[:CATALOG_LINE_MAX - 1] + "…"
         # 行成本 = id + kind + 摘要 + 三段分隔（二轮审查 P2：原来的 if/else
         # 两分支逐字符相同，是死代码）
-        cost = len(it["id"]) + 3 + len(it["kind"]) + 3 + len(it["line"]) + 3
+        cost = len(it["id"]) + 3 + len(it["kind"]) + 3 + len(one) + 3
         if budget_chars > 0 and shown and used + cost > budget_chars:
             break
-        shown.append({k: v for k, v in it.items() if k != "_sort"})
+        shown.append({
+            "id": it["id"], "kind": it["kind"], "scope": it["scope"],
+            "line": one, "chars": it["chars"], "updated": it["updated"],
+            "hits": it["hits"],
+        })
         used += cost
     return {"ok": True, "count": len(shown), "total": total,
             "used_chars": used, "budget_chars": budget_chars, "items": shown,
@@ -773,8 +836,8 @@ def materialize(root, limit: int = CATALOG_DEFAULT, budget_chars: int = 0,
     if conn is not None:
         conn.close()
     # L1 常驻段：每个圈的物化载荷都带上（global 圈语义——global 条目在哪个
-    # 圈都可见，L1 同理）。读一次，逐圈复用同一份。
-    l1 = l1_resident(root)
+    # 圈都可见，L1 同理）。读一次，逐圈复用同一份（注入面掩码同款旗标）。
+    l1 = l1_resident(root, mask=pii.inject_mask_enabled(root))
 
     if scopes is None:
         scopes = ["global"]
@@ -796,7 +859,8 @@ def materialize(root, limit: int = CATALOG_DEFAULT, budget_chars: int = 0,
         # 显式传入的预算优先（调用方/测试），否则用圈自己的预算
         payload = catalog_payload(
             items, limit=limit or c_limit, scope=sc,
-            budget_chars=budget_chars or c_budget, stats=stats, l1=l1)
+            budget_chars=budget_chars or c_budget, stats=stats, l1=l1,
+            mask=pii.inject_mask_enabled(root))
         payload["schema"] = CATALOG_SCHEMA
         payload["scope"] = sc
         payload["generated_at"] = paths.now()

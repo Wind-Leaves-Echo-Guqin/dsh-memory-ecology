@@ -405,7 +405,11 @@ class TestCommittedSamples(unittest.TestCase):
     receipts-* 通配的 sample-*.json）靠 commit 前手工把 sandbox_root 替换为占位
     串——纯人工步骤此前零强制，忘剥离即带用户名路径入库且无测试拦截。断言：
     sandbox_root 必须是 <…> 占位串形态（同 sample-smoke-synth-tier-all.json 的
-    「已剥离」约定），全文不含盘符/UNC 本机路径。"""
+    「已剥离」约定），全文不含盘符/UNC 本机路径。矩阵基数样张（schema=
+    eco-matrix-receipt/1，test_isolation_matrix/test_leak_matrix 的钉定账）是
+    确定性契约面，由固定 axes 字典算出、从不落本机路径，本无 sandbox_root
+    字段——反向钉死「不许带」（真跑回执冒充矩阵账即红）；盘符/UNC 全文
+    扫描对两类样张一律生效。"""
 
     LOCAL_PATH_RE = re.compile(r"[A-Za-z]:[\\/]|\\\\")   # 盘符路径 / UNC 路径
     URL_SCHEME_RE = re.compile(r"\w+://")   # URL scheme（https:// 的 "s:/" 撞盘符模式）
@@ -415,11 +419,14 @@ class TestCommittedSamples(unittest.TestCase):
         for path in samples:
             text = path.read_text(encoding="utf-8")
             record = json.loads(text)          # 样张本身必须是合法 receipts JSON
-            self.assertIn("sandbox_root", record, path.name)
-            self.assertTrue(
-                str(record["sandbox_root"]).startswith("<"),
-                "%s：sandbox_root 未剥离为 <…> 占位串（.gitignore 剥离约定）：%r"
-                % (path.name, record["sandbox_root"]))
+            if record.get("schema") == "eco-matrix-receipt/1":
+                self.assertNotIn("sandbox_root", record, path.name)
+            else:
+                self.assertIn("sandbox_root", record, path.name)
+                self.assertTrue(
+                    str(record["sandbox_root"]).startswith("<"),
+                    "%s：sandbox_root 未剥离为 <…> 占位串（.gitignore 剥离约定）：%r"
+                    % (path.name, record["sandbox_root"]))
             # 先剥 URL scheme 前缀再搜（评审必改：原正则对任何带 http(s):// 的
             # 样张都会被 "s:/" 错杀——剥的是 scheme，file:// 内嵌的盘符路径仍拦）。
             m = self.LOCAL_PATH_RE.search(self.URL_SCHEME_RE.sub("", text))

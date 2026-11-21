@@ -6,7 +6,7 @@
     python tests/test_freeze_manifest.py -v
 
 分组（对应 evals/freeze_protocol.md / recipe_spec.md）：
-  T-Families   族注册表：五族名单与 evals/registry.json ⑤⑧⑨⑬㊼ 行 --suite 值同串
+  T-Families   族注册表：六族名单与 evals/registry.json ⑤⑧⑨⑯⑬㊼ 行 --suite 值同串
   T-Build      manifest 装配：未交付族=pending 带里程碑，不编 frozen 不丢条目
   T-Freeze     族级冻结：recipe-version 提取、缺 recipe/缺版本行必拒、sha 可复算
   T-Idempotent 幂等（验收口径）：两次运行 manifest sha 一致；跨根目录同内容同 sha
@@ -59,26 +59,33 @@ class TestFamilies(unittest.TestCase):
         self.dims = {d["glyph"]: d for d in json.loads(
             (REPO / "evals" / "registry.json").read_text(encoding="utf-8"))["dims"]}
 
-    def test_five_families_exact_roster(self):
+    def test_family_roster_exact(self):
+        # ⑥族精确名单（2026-11-18 M5-G1 评审必改补登记 pii_redteam_v1——
+        # ⑯ 语料冻结锚点，登记前出数按试跑口径的协议 §0 前置自此满足）
         self.assertEqual(list(freeze.FAMILIES),
                          ["contradictions", "dream-delta", "dedup",
-                          "skills", "curriculum"])
+                          "pii_redteam_v1", "skills", "curriculum"])
 
     def test_family_names_match_registry_suites(self):
-        # 套件名同串：registry.json 对应维的 --suite 值必须含族名（漂移必红）
+        # 套件名同串：registry.json 对应维的 --suite 值必须含族名（漂移必红）。
+        # 例外：pii_redteam_v1 的套件名是 `pii`（registry ⑯ 命令线 --suite pii，
+        # 语料目录带版本后缀）——例外值由 FAMILIES meta 的 `suite` 键单源登记，
+        # 不在测试里持第二张映射表。
         for family, meta in freeze.FAMILIES.items():
             with self.subTest(family=family):
                 self.assertIn(meta["glyph"], self.dims)
-                self.assertIn("--suite %s" % family, self.dims[meta["glyph"]]["command"])
+                self.assertIn("--suite %s" % meta.get("suite", family),
+                              self.dims[meta["glyph"]]["command"])
 
     def test_deliver_milestones_match_blueprint(self):
-        # §5 里程碑：⑤⑧⑨ 冻结交付在 M3，⑬㊼ 在 M7
+        # §5/§6 里程碑：⑤⑧⑨ 冻结交付在 M3，⑯ 在 M5（合规轴），⑬㊼ 在 M7
         self.assertEqual({f["deliver"] for f in freeze.FAMILIES.values()},
-                         {"M3", "M7"})
+                         {"M3", "M5", "M7"})
         for family in ("contradictions", "dream-delta", "dedup"):
             self.assertEqual(freeze.FAMILIES[family]["deliver"], "M3")
         for family in ("skills", "curriculum"):
             self.assertEqual(freeze.FAMILIES[family]["deliver"], "M7")
+        self.assertEqual(freeze.FAMILIES["pii_redteam_v1"]["deliver"], "M5")
 
 
 class TestBuild(Base):

@@ -31,7 +31,7 @@ import json
 import re
 from pathlib import Path
 
-from . import paths
+from . import paths, pii
 
 # ── 词汇表（对齐既有库，防"挂载旧库时每条退化成同一类"）──────────────
 
@@ -341,6 +341,99 @@ def serialize_l1(entries, nl: str = "\n") -> str:
     return (nl + "§" + nl).join(entries) + nl
 
 
+# ── vault 根写读路径挂点（M5-G2-1，蓝图 V7/⑯/⑮「vault/keyring 挂 store
+#    写读路径之下透明」）──────────────────────────────────────────────────
+#
+# vault 根（root.json mode=vault，opt-in）的真相源 md 密文落盘、明文进内存；
+# plain 根（默认）逐字节走原 paths.read_text/append_line，零行为变化。挂点
+# 清单与未挂面（root.write_item / root.item / L1 重写 / cli deposit 直写——
+# 文件白名单外的已知边界，随挂点批收口）见 vault 模块 docstring。
+
+def _vault_root(anchor) -> Path | None:
+    """挂点根推导：从 anchor（根目录 / memories/<sub> 目录 / 其中任意 md）
+    向上找 `.eco` 目录（数据根标志，root.Root.meta_path 同布局）。找到 →
+    返回那一层（即根）；找不到 → None（fail-open：anchor 不在任何根下 =
+    非挂点，明文路径原样——零行为变化）。mode(vault/plain) 的单源判定在
+    vault.mode_of（root.json `mode` 键），这里只回答「是不是数据根」。"""
+    p = Path(anchor)
+    for cand in (p, *p.parents):
+        if (cand / ".eco").is_dir():
+            return cand
+    return None
+
+
+def _md_read_at(vroot: Path | None, f: Path, strict: bool = False) -> str:
+    """md 透明读（挂点版）：vroot 为 None 或非 vault 根 → 逐字节
+    paths.read_text；vault 根 → vault.read_md（密文落盘明文进内存；错误
+    密钥 → VaultKeyError=OSError 家族，调用方按「读不了」容错——H2 损坏
+    必须可见）。热路径（load_detail/iter_candidates）每调用推导一次
+    vroot 传入，不逐文件走 parents 探测。"""
+    from . import vault   # 惰性（仓库惯例）：vault 不进本模块顶层 import 面
+    if vroot is not None and vault.engaged(vroot):
+        return vault.read_md(vroot, f, strict=strict)
+    return paths.read_text(f, strict=strict)
+
+
+def _md_read(anchor, f: Path, strict: bool = False) -> str:
+    """md 透明读（推导版）：冷路径（candidate_lines 等只有 tests/tools 在
+    调）每调用现推根，热路径请走 _md_read_at。"""
+    return _md_read_at(_vault_root(anchor), f, strict=strict)
+
+
+def _md_append(root, f: Path, line: str) -> None:
+    """md 透明追加（挂点版）：非 vault 根 → 逐字节 paths.append_line；
+    vault 根 → 根级写锁内读既有（strict：错误密钥/损坏密文抛 OSError，调用
+    方按 IO 失败缓冲重试）+ write_text 整文件密文重写（Fernet 是整块密码无
+    流追加；「读-改-写」复合窗口不原子——跨进程互斥由 vault.md_write_lock
+    兑现，2026-11-19 评审必改 1：无锁时两进程并发 flush 各自读到同一底文再
+    互相覆盖，实测永久丢行）。密钥文件缺失同抛 VaultKeyError（OSError 家族
+    ）——fail-closed：无钥绝不静默明文落盘。"""
+    from . import vault
+    if vault.engaged(root):
+        with vault.md_write_lock(root):
+            cur = vault.read_md(root, f, strict=True) if Path(f).is_file() \
+                else ""
+            vault.write_text(root, f, cur + line)
+    else:
+        # 形态自证（2026-11-20 评审必改 4④）：mode 判 plain（含 fail-open）
+        # 而盘上已是密文形态 → 炸响拒绝（明文行拼上密文毁真相源）；门控见
+        # assert_plain_target（无钥 plain 根零成本跳过）。
+        vault.assert_plain_target(root, f)
+        paths.append_line(f, line)
+
+
+def md_write(root, f: Path, text: str) -> None:
+    """md 透明整文件写（挂点版）：非 vault 根 → 逐字节 paths.write_atomic；
+    vault 根 → vault.write_text（密文落盘）。整文件原子替换，无读-改-写复合
+    窗口，不需要根级写锁。调用方：pii.write_reject 的隔离副本（2026-11-19
+    评审必改 3——vault 根上隔离副本同样密文落盘，明文凭据不落盘）。公开名：
+    与 _md_append 不同，本函数是跨模块挂点面（pii 惰性调用），不属 store
+    内部私有。"""
+    from . import vault
+    if vault.engaged(root):
+        vault.write_text(root, f, text)
+    else:
+        # 形态自证（2026-11-20 评审必改 4④）：同 _md_append 注。
+        vault.assert_plain_target(root, f)
+        paths.write_atomic(f, text)
+
+
+def md_read(root, f: Path, strict: bool = False) -> str:
+    """md 透明单文件读（挂点公开面，2026-11-20 评审必改 2）：非 vault 根 →
+    逐字节 paths.read_text；vault 根 → vault.read_md（密文落盘明文进内存；
+    strict 时错误密钥/损坏密文抛 VaultKeyError=OSError 家族，调用方按
+    「读不了」容错）。root 接受数据根路径（推导同 _vault_root，单文件冷路径
+    不在乎一次 parents 探测）。
+
+    调用方：root.item 单文件读——cmd_load/门④ merge（gates.py:380-383）/
+    contradiction/dedup/distill_md 全部经 root.item 取单条。此前 root.item
+    直连 paths.read_text（vault.py「未挂」清单登记面）：recover fallback 把
+    detail/ 明文收编成密文后，这些消费点会把 fm+gAAAA token 当正文读出
+    （cmd_load 直吐 token、merge 拿 token 当 old/new 全文）——评审实测同族
+    正确性洞，本挂点收口。"""
+    return _md_read_at(_vault_root(root), f, strict=strict)
+
+
 # ── L2 detail ────────────────────────────────────────────────────────
 
 def load_detail(detail_dir: Path, damaged: list[dict] | None = None) -> list[dict]:
@@ -370,9 +463,10 @@ def load_detail(detail_dir: Path, damaged: list[dict] | None = None) -> list[dic
     d = Path(detail_dir)
     if not d.is_dir():
         return items
+    vr = _vault_root(d)   # vault 挂点：根推导+判定每调用一次，不逐文件
     for f in sorted(d.glob("*.md")):
         try:
-            text = paths.read_text(f, strict=True)
+            text = _md_read_at(vr, f, strict=True)
         except OSError as exc:
             # 读不了（权限/占用）：与 scan_damaged 同口径记「读不了」并继续
             # （H2「损坏必须可见」——静默跳过会把可诊断的损坏退化成凭空消失）。
@@ -409,9 +503,10 @@ def scan_damaged(detail_dir: Path) -> list[dict]:
     d = Path(detail_dir)
     if not d.is_dir():
         return out
+    vr = _vault_root(d)   # vault 挂点：同 load_detail（损坏清单口径不因加密改变）
     for f in sorted(d.glob("*.md")):
         try:
-            text = paths.read_text(f, strict=True)   # strict：让下面的 except 真正接得到
+            text = _md_read_at(vr, f, strict=True)   # strict：让下面的 except 真正接得到
         except OSError as exc:
             out.append({"id": f.stem, "path": str(f), "why": "读不了：%s" % str(exc)[:80]})
             continue
@@ -497,6 +592,7 @@ def iter_candidates(pending_dir: Path, scope: str | None = None, text_cache: dic
     p = Path(pending_dir)
     if not p.is_dir():
         return
+    vr = _vault_root(p)   # vault 挂点：根推导+判定每调用一次，不逐文件
     for f in sorted(p.rglob("*.md")):
         try:
             rel = f.relative_to(p)
@@ -517,7 +613,7 @@ def iter_candidates(pending_dir: Path, scope: str | None = None, text_cache: dic
         # 并跳过本文件——文件留在 pending 原地，本轮不产出候选；门① 看到哨兵
         # 落损坏账（gates.integrate 的读失败留痕段）。
         try:
-            raw = paths.read_text(f, strict=True)
+            raw = _md_read_at(vr, f, strict=True)
         except OSError:
             if text_cache is not None:
                 text_cache[f] = None
@@ -576,7 +672,7 @@ def candidate_lines(f: Path) -> list[str]:
     "整合了但文件永远判未消费"（pending 无限堆积）或反过来"候选静默丢失"。
     """
     try:
-        return candidate_lines_of_text(paths.read_text(f))
+        return candidate_lines_of_text(_md_read(f.parent, f))
     except OSError:
         return []
 
@@ -630,7 +726,7 @@ def unconsumed_in_file(f: Path, known: set, body_max: int = BODY_MAX,
     pending 并落损坏账——见 gates.integrate 的读失败留痕段）。本函数是同一
     口径的落盘版，现在只剩 tests / tools（口径校验、bench）在调用。
     """
-    raw = paths.read_text(f, strict=True)
+    raw = _md_read(f.parent, f, strict=True)
     n, _ = unconsumed_counts(raw, scope_of_file(f, pending_root), known, body_max)
     return n
 
@@ -657,7 +753,7 @@ def _collect_fps(f: Path, pend: Path, body_max: int = BODY_MAX) -> set[str]:
     candidate_fp（scope 按相对 pending 首段归一，与 replay 逐字一致）。读不了
     → OSError 上抛（调用方各自 fail-closed：归集侧跳过该文件不消费）。"""
     sc = scope_of_file(f, pend)
-    raw = paths.read_text(f, strict=True)
+    raw = _md_read(f.parent, f, strict=True)
     return {candidate_fp(sc, line, body_max)[0]
             for line in candidate_lines_of_text(raw)}
 
@@ -889,6 +985,47 @@ class WritePipeline:
         text = paths.norm_text(text)[:BODY_MAX]
         if not text:
             return {"ok": False, "error": "empty-text"}
+        # M5-G1-1 授权（蓝图⑯指定挂点「写入面拒收挂 deposit 与 pack integrate」，
+        # 文件白名单笔误修正）：写入面高危凭据拒收——命中不入暂存表/不入 md 缓冲，
+        # 原文复制进 quarantine 留账（pii.write_reject 单源实现，gates.integrate
+        # 同款）。拒收账行骑管线连接并在返回前 commit（账本先行语义下提前持久点
+        # 无害——md 行仍缓冲，崩溃由 replay_pending 收敛）；PII_WRITE_REJECT=false
+        # 显式关闭 → 逐字节旧行为。开库失败（eco.db 损坏等 sqlite3.Error）不在这里
+        # 外抛——落回下方 INSERT 的 ledger-unavailable 原路径（test_write_pipeline
+        # 钉死的回执形状，拒收挂点不得改写它的异常语义）。
+        # **阀序口径（二轮评审必改登记，与 cli.cmd_deposit 反向）**：本面阀序 =
+        # pii 探针先于圈阀（塌缩/只读），cli 相反——同输入（凭据 × 只读圈/
+        # 塌缩圈名）两面回执 reason 与隔离副作用不对称（store 先留隔离副本、
+        # cli 先拒圈零副本）。两向都 fail-closed（内容都不进管线、无泄漏面），
+        # 单源化留待阀序接线批（改序会动既有回执形状，不静默改）。
+        import sqlite3
+        probe_unavailable = False
+        try:
+            vr = pii.write_reject(self.root, text, "deposit",
+                                  conn=self._connection())
+        except sqlite3.Error:
+            # 瞬态 sqlite 错误打中拒收探针（robustness 评审必改 2026-11-21）：
+            # 探针没跑成 ≠ 没命中——凭据原文可能随行放行进管线且无审计账行，
+            # 而此处只吞了探针异常、成功回执毫无痕迹，与下方 ledger_unavailable
+            # 「缺口必须现身不静默吞」纪律不一致。放行照旧（探针 fail-open 是
+            # pii 面自身契约；若连接真坏了，下方 INSERT 同路径落
+            # ledger-unavailable 回执，内容不进管线），但 ok:True 回执必须带
+            # pii_reject_probe_unavailable 旗标让缺口可见（gates.integrate
+            # 同点未包 try、炸响 fail-loud，无此面）。
+            vr = {"rejected": False}
+            probe_unavailable = True
+        if vr.get("rejected"):
+            self.commit()
+            # ledger_unavailable 旗标透传（评审必改 2026-11-21）：拒收成立但
+            # QUARANTINE 审计账行没写成（pii.write_reject 的 fail-open 收账）
+            # ——「该笔拒收无审计账行」缺口必须在回执现身，不静默吞。
+            return {"ok": False, "error": "pii-credential-reject",
+                    "rules": vr["rules"], "quarantined": vr.get("quarantined", ""),
+                    **({"duplicate": True} if vr.get("duplicate") else {}),
+                    **({"quarantine_error": vr["quarantine_error"]}
+                       if vr.get("quarantine_error") else {}),
+                    **({"ledger_unavailable": True}
+                       if vr.get("ledger") == "unavailable" else {})}
         raw_scope = str(scope or "").strip()
         sc = norm_scope(raw_scope)
         if (raw_scope and raw_scope.lower() != "global" and sc in ("", "global")
@@ -907,7 +1044,6 @@ class WritePipeline:
         fp, body = candidate_fp(sc, text)
         f = (self.pending if sc == "global" else self.pending / sc) / \
             pending_file_name(paths.today().replace("-", ""), session)
-        import sqlite3
         try:
             self._connection().execute(
                 "INSERT OR IGNORE INTO candidate_stage VALUES (?,?,?,?,?,?,?)",
@@ -922,7 +1058,9 @@ class WritePipeline:
             self.flush()
         return {"ok": True, "fp": fp, "scope": sc, "kind": k,
                 "file": f.name, "chars": len(text),
-                **({"warn": warn} if warn else {})}
+                **({"warn": warn} if warn else {}),
+                **({"pii_reject_probe_unavailable": True}
+                   if probe_unavailable else {})}
 
     def deposit_durable(self, scope: str, kind: str, text: str,
                         session: str = "") -> dict:
@@ -958,7 +1096,7 @@ class WritePipeline:
         for f in sorted(self._md):
             items = self._md[f]
             try:
-                paths.append_line(f, "".join(l for _fp, l in items))
+                _md_append(self.root, f, "".join(l for _fp, l in items))
             except OSError:
                 continue
             del self._md[f]
@@ -1139,7 +1277,12 @@ def replay_pending(conn, root, body_max: int = BODY_MAX) -> dict:
             sc = norm_scope(f.relative_to(pend).parts[0]) \
                 if len(f.relative_to(pend).parts) > 1 else "global"
             try:
-                raw = paths.read_text(f, strict=True)
+                # vault 挂点（2026-11-19 评审必改 1 的收敛半边）：pending md
+                # 在 vault 根是密文——裸 paths.read_text 读到 token 文本，
+                # candidate 行解析不出任何指纹 → 在场判定恒缺 → replay 把
+                # 已落盘的行当缺失整批补写（幂等性反转为重复放大）。改走透明
+                # 读（plain 根逐字节同形，零行为变化）。
+                raw = _md_read(root, f, strict=True)
             except OSError:
                 if f in consumed_set:
                     consumed_read_fails += 1   # 历史消费文件读不了 = 覆盖账没验全
@@ -1205,7 +1348,7 @@ def replay_pending(conn, root, body_max: int = BODY_MAX) -> dict:
         todo.setdefault(f, []).append((fp, "- [%s] %s\n" % (norm_type(kind), text)))
     for f, items in sorted(todo.items()):
         try:
-            paths.append_line(f, "".join(l for _fp, l in items))
+            _md_append(root, f, "".join(l for _fp, l in items))
         except OSError as exc:
             out["errors"].append({"file": f.name, "why": str(exc)[:80]})
             continue   # 行留在暂存表，下次对账重试
@@ -1558,11 +1701,21 @@ def circle_file(root: Path) -> Path:
 
 
 def load_circles(root: Path) -> dict:
-    """读 `<root>/circles.json`；缺失/损坏 → 空配置（fail-open，不抛）。
+    """读 `<root>/circles.json`；缺失 → 空配置（合法初态，不抛）；**损坏 →
+    带损伤标记的空/部分配置（fail-closed，M5-G4-1 修复原 fail-open 洞）**。
+
+    旧口径（已废，蓝图⑥「损坏 fail-closed」点名的洞）：解析失败/坏形状
+    无声回落"健康空配置"——路由塌回 global、只读圈阀静默解除、budget 走
+    默认，损坏对全部消费面隐形（手改 `{"circles":[1,2,3]}` → 条目全丢 →
+    空圈照常工作）。新口径：任何损毁路径都落 `damaged: True` + `error`/
+    `warn` 标记；消费侧据此收窄——`circle_readonly_from` 对 damaged 配置
+    一律 True（写阀全拒，修复走 circles-write：save_circles 整份校验后
+    原子重写，阀不挡修复），`eco circles` 与 health 据标记亮灯（damage
+    必须可见，H2 同则）。
 
     读侧归一（与 save_circles 同口径，但更宽——手改文件绕过了写侧校验）：
-      - 非 dict 条目**丢弃**（`{"circles":[1,2,3]}` 这类坏形状回落空圈，
-        而不是让下游 AttributeError 冒成 internal——安全测试探测 9）
+      - 非 dict 条目**丢弃并标损**（`{"circles":[1,2,3]}` 这类坏形状不再
+        无声回落空圈——安全测试探测 9 的洞补上）
       - `attachable` 只认真布尔语义；字符串/数字等模糊形态一律按**不可挂**
         处理（fail-closed：类型混淆不能变成挂载授权——安全测试探测 2）
     """
@@ -1574,30 +1727,48 @@ def load_circles(root: Path) -> dict:
         data = json.loads(paths.read_text(p) or "{}")
     except (ValueError, TypeError):
         return {"schema_version": CIRCLE_SCHEMA, "global_budget_chars": CIRCLE_DEFAULT_BUDGET,
-                "circles": [], "error": "corrupt"}
+                "circles": [], "error": "corrupt", "damaged": True}
     if not isinstance(data, dict):
-        return {"schema_version": CIRCLE_SCHEMA, "circles": []}
+        # 顶层非对象：旧实现无声回落空圈且无任何标记——同一条 fail-open 洞
+        return {"schema_version": CIRCLE_SCHEMA, "circles": [],
+                "error": "not-object", "damaged": True}
     data.setdefault("schema_version", CIRCLE_SCHEMA)
     data.setdefault("global_budget_chars", CIRCLE_DEFAULT_BUDGET)
     circles = data.get("circles")
+    if circles is not None and not isinstance(circles, list):
+        # circles 键在场而非数组（手改坏形状）：旧实现无声当空圈——标损
+        data["circles"] = []
+        data["error"] = "circles-not-array"
+        data["damaged"] = True
+        return data
     norm: list[dict] = []
-    if isinstance(circles, list):
-        for c in circles:
-            if not isinstance(c, dict):
-                continue
-            if "attachable" in c:
-                # **严格 fail-closed**（二轮审查 P2：旧写法 "true"/1/"nope" 等
-                # 模糊形态归一成可挂，与"字符串/数字按不可挂"的自述相悖）——
-                # 非 bool 一律按不可挂处理；要授权就写真正的布尔
-                v = c["attachable"]
-                c["attachable"] = v is True
-            norm.append(c)
+    dropped = 0
+    warns: list[str] = []
+    for c in circles or []:
+        if not isinstance(c, dict):
+            dropped += 1
+            continue
+        if "attachable" in c:
+            # **严格 fail-closed**（二轮审查 P2：旧写法 "true"/1/"nope" 等
+            # 模糊形态归一成可挂，与"字符串/数字按不可挂"的自述相悖）——
+            # 非 bool 一律按不可挂处理；要授权就写真正的布尔
+            v = c["attachable"]
+            c["attachable"] = v is True
+        norm.append(c)
+    if dropped:
+        # 坏条目丢弃必须可见（安全测试探测 9 的洞）：全坏时 norm=[] 不再
+        # 伪装成"健康空配置"——写阀全拒，等手改回合法形状或走 circles-write
+        warns.append("circles 含 %d 条非对象条目，读侧丢弃" % dropped)
     if len(norm) > 200:
         # 手改文件绕过写侧校验时的兜底（安全测试探测 5）：超额截断并落 warn，
         # materialize 扇出不受限比报错更糟
         norm = norm[:200]
-        data["warn"] = "circles 超过上限 200，读侧截断（手改文件请走 circles-write）"
+        warns.append("circles 超过上限 200，读侧截断（手改文件请走 circles-write）")
     data["circles"] = norm
+    if warns:
+        data["warn"] = "；".join(warns)
+        if dropped:
+            data["damaged"] = True
     return data
 
 
@@ -1796,7 +1967,16 @@ def circle_budget(root: Path, scope: str) -> tuple[int, int]:
 
 
 def circle_readonly_from(data: dict, scope: str) -> bool:
-    """circle_readonly 的纯算版（同 circle_budget_from 的理由）。"""
+    """circle_readonly 的纯算版（同 circle_budget_from 的理由）。
+
+    **damaged 配置一律 True**（fail-closed，M5-G4-1）：损坏的 circles.json
+    不许静默解除只读/写阀——说不清的圈语义宁可收窄（与 `_role_allows` 对
+    畸形 roles 拒放行同则）。修复通道不受本阀影响：circles-write 走
+    save_circles 的整份校验原子重写，损坏态不会把修复路径堵死。缺文件/
+    空声明不在此列（合法初态，读侧照旧）。
+    """
+    if data.get("damaged"):
+        return True
     for c in data.get("circles", []):
         if norm_scope(c.get("id")) == scope:
             return bool(c.get("readonly", False))

@@ -356,7 +356,13 @@ def write_atomic_bytes(path: Path, data: bytes) -> None:
     if key not in _MDirs:
         path.parent.mkdir(parents=True, exist_ok=True)
         _MDirs.add(key)
-    tmp = path.with_name("%s.%d.tmp" % (path.name, os.getpid()))
+    # 临时名 = 目标名 + pid + 线程 id（2026-11-19 评审必改 3：pid-only 在同
+    # 进程多线程并发写同一目标时相撞——两个线程拿到同一个 tmp 名互相覆盖/
+    # 抢 replace，「错误一律回执」契约在并发下破）。get_ident 跨线程唯一、
+    # 回收复用无害（同名窗口早已关闭——同 ident 的下一次写在本线程串行）。
+    import threading
+    tmp = path.with_name("%s.%d.%d.tmp" % (path.name, os.getpid(),
+                                           threading.get_ident()))
     done = False
     try:
         try:

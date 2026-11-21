@@ -406,6 +406,39 @@ class TestRegistry(Base):
                              "方法 %s 的默认值表漂出 cli parser" % name)
         self.assertEqual(self.registry["search"][2]["limit"], config.SEARCH_LIMIT)
 
+    def test_acl_line_face_enforced(self):
+        """per-root ACL 线面强制（2026-11-21 四轮评审必改①）：serve 直调
+        dispatch handler 曾绕开 cli.main 的 ACL 阀（金丝雀实证：CLI 匿名
+        exit 5 acl-denied 而 serve 同查询 ok=True 命中正文）——handle_request
+        现经 _acl_denial 同表评估，subject 走 params.subject、缺席=匿名
+        （显式模式默认拒绝）；拒收回执 CLI 同形走 result 透传；根自证阀
+        （readonly）优先——拒启根上不做 ACL 判定。ACL 缺席 = 全放行（存量
+        根零变化）。"""
+        rootmod.write_acl(self.root.path, [
+            {"subject": "r-a", "actions": ["read"], "effect": "allow"}])
+        # 匿名（无 subject）→ 显式模式默认拒绝（CLI 同语义同形状）
+        resp = self._call("search", {"query": "常驻检索薄壳"})
+        self.assertEqual(resp["result"]["error"], "acl-denied",
+                         resp["result"])
+        self.assertEqual(resp["result"]["action"], "read")
+        self.assertIsNone(resp["result"]["subject"])
+        self.assertEqual(resp["result"]["exit"], 5, resp["result"])
+        # params.subject 具名放行（同一查询命中正文=功能面没被阀误伤）
+        resp = self._call("search", {"query": "常驻检索薄壳",
+                                     "subject": "r-a"})
+        self.assertNotIn("error", resp, resp)
+        self.assertTrue(resp["result"]["ok"], resp["result"])
+        self.assertTrue(any("常驻检索薄壳" in (h.get("line") or "")
+                            for h in resp["result"].get("items", [])),
+                        "放行主体应命中正文（阀只管授权不管内容；cmd_search "
+                        "命中键 = items）")
+        # 显式 null 的 subject 同缺席口径（= 匿名 → 拒）
+        resp = self._call("search", {"query": "x", "subject": None})
+        self.assertEqual(resp["result"]["error"], "acl-denied")
+        # ping 不在 _ACL_FACES：静态探活不受 ACL 管
+        resp = self._call("ping")
+        self.assertTrue(resp["result"]["pong"])
+
     def test_write_face_commands_not_exposed(self):
         """门/迁移/写面命令不进网络面：spawn 税与它们无关，攻击面不白送。"""
         for banned in ("init", "deposit", "reconcile", "gate", "migrate-ledger",

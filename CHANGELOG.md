@@ -9,6 +9,687 @@
 
 > 本节登记工作区已落库、随下一版发布的**输出语义变化**——受影响调用方逐条对号。
 
+- **⑯/⑳ M5 收口批：C7 可携带 eco-bundle 落库 + 合规矩阵全绿（2026-11-21）**：受影响调用
+  方逐条对号：
+  ①**新模块 `src/memory_ecology/bundle.py`**（蓝图 §4⑯ 第 3 条 + §4⑳ 机制行
+  「bundle 打包器复用 pack manifest 三边界；导入走门①（provenance=import）」）：
+  `export_bundle` 全库携出开放格式 bundle——manifest（schema/kind/id/provenance/
+  counts/entries 逐文件 sha256/**secrets 置 null**）+ content/{detail,l1,pending}
+  逐字节明文 md + content/ledger/events.jsonl（八列+rowid）；读面全走
+  store.md_read（vault 根透明解密——C5 已销钥条目读不了照录 skipped 不出包，
+  C1∧C5∧C7 交叉处如实）；携出面边界 exclusions 登记：quarantine（C2 拒收面凭据
+  原文不外携）、已消费候选形态（.done/.rejected/archive，内容由 detail 承载）、
+  密钥（secrets null）、registry/acl（根本地治理面）、catalog/costs（派生视图）、
+  eco.db（私有二进制，账本以 JSONL 开放形承载）。`validate_bundle` 三边界同
+  packs.validate_pack 纪律（宁可拒载不可半载）：kind/schema_version/provenance
+  来源边界（本导入器只认 schema 1；semver+上一 MINOR 导入器在 ⑳ M6 批）、逐
+  entry sha256 对拍实文件、路径越界三拒（绝对/`..`/越出 content/）。
+  `import_bundle` **只走门①**：候选行 `- [type] [bundle:<id>/<rel>] 正文`
+  （packs integrate 同形，BODY_MAX 单源截断）投 `pending/bundle-<scope>/` 分栏，
+  **不直写 detail/L1**；写面走 store._md_append（vault 根候选密文落盘）；注入
+  模式（packs.SUSPICIOUS）/损坏正文/空正文跳过照录；L1/ledger entry 导入跳过
+  如实计数（L1 是门②蒸馏面重投双计；ledger_events 不并外链——C4 链值随根，
+  且不写新 sys kind：ACTIONS 枚举无 bundle 项、CHECK 世代冻结，watermark 表
+  同款边界）。M6 边界如实登记：.af/graphml 导入器与图面不在本批。
+  ②**tests/test_bundle.py 21 测试 + run_tests.py 新组 33e bundle 入全量门**
+  （契约测试必须入组，pii-planes/root-registry 同款 S18-a 教训）：导出逐字节+
+  哈希对拍／携出面边界（quarantine 不出包）／手植坏包逐景拒载（缺 manifest/坏
+  kind/坏 schema/缺 provenance/空 entries/越界/篡改必拒）／导入行形与计数／
+  roundtrip 逐条对上／vault 交叉透明（密文根导出读回明文+bundle 零密文零密钥；
+  导入密文落盘）。
+  ③**docs/compliance-dossier.md §1 矩阵收口**（§5 翻转纪律执行）：8 行 landed
+  全表翻 true（此后绑定红=破坏必红 exit 1）；C4/C5 tests 绑定按落地文件从预
+  登记名改 `tests/test_ledger_chain.py`/`tests/test_crypto_shred.py`；§5 三版
+  快照登记。`python tools/compliance_audit.py --strict` = 8 绿/0 预登记/0 破坏
+  （自证达标，蓝图 §4⑯）。
+- **⑮/⑥ M5-G4 四轮评审必改批（S_eff=78 逐条修，2026-11-21）**：受影响调用
+  方逐条对号：
+  ①**serve 第二入口 ACL 绕阀封堵（三视角金丝雀实证的主发现，三选一取①真
+  接线）**：serve 薄壳直调 `cli._DISPATCH` handler 不经 cli.main()——CLI 匿名
+  exit 5 acl-denied 而 serve.handle_request 同查询 ok=True 命中正文（评审实测
+  三视角一致）；serve 无 subject 通道，显式 ACL 模式匿名默认拒语义到不了
+  serve。现 handle_request 在参数归一前经 `serve._acl_denial` 评估（**同一张
+  `_ACL_FACES` 白名单 + 同一 root.acl_allows 评估语义**，白名单全 read 面；
+  subject 走 params.subject 传输层身份参数——子 parser 无此参数故在归一前
+  剥离，缺席=匿名默认拒绝；拒收回执 CLI 同形走 result 透传；阀序同 cli.main：
+  root.readonly 自证阀优先）。缓解面（白名单全 read、仅回环绑定）如实但不
+  作为豁免。**「单点强制」声明改为两入口同表**（cli.py _ACL_FACES 注 +
+  serve.py docstring 薄壳纪律段）；同注登记 **ACL 无库层复验是有意的**
+  （自声明身份在库层无从锚定，纵深只到入口层——与 readonly 执行器级复验
+  的防御纵深不对称，防误读为漏洞）。矩阵补 serve 线面格：泄漏矩阵 243→
+  **252 格**（租户×主体×search 9 格，绕阀形态逐格钉死=0）、隔离矩阵 144→
+  **147 格**（主体×search 3 格）——样张同步重锚；test_serve 新钉
+  test_acl_line_face_enforced（匿名拒/具名放行/null 同缺席/ping 不受管/
+  白名单面不扩）。测试：test_serve（30 OK）/test_isolation_matrix/
+  test_leak_matrix。
+  ②**bench-guardrail 门稳定性复归档评估 + 过闸留证**：gate1_pending_triple
+  _reread 评审窗 4/8 红（峰值 853.650ms=4.6×锚；同窗单跑 1.65-1.92×）触发
+  M5-G2 ④ 自登记纪律。独占窗口 `--variance 5` 对照行同测（5 轮中位+全距）：
+  gate1_pending 230.813ms（全距 33.280）=1.24×锚、对照行 circles 88.445=
+  1.22×、gate1_integrate 422.504=1.14×——三行全绿且两 hot 行**等比**上浮=
+  窗口漂移签名非代码回归（今日代码增量 pii 探针 ~20ms/ACL 阀一次 stat 解释
+  不了评审窗 1.7-1.9×；锚值取自低负载窗+机器态漂移叠加）。按 M5-G2 ④ 纪律
+  对该行**复归档** 185.691→230.813（--variance 5 中位；行注取实跑产出逐字
+  节；extension 批「M5-G4 门稳定性复归档评估」登记在账，同时吸收 M5-G3
+  钩子记账成本 rows_updated=0 的欠账）；对照行与 gate1_integrate 全绿不动。
+  **过闸留证**：独占窗口全量 35 行实跑 `python -I -X utf8 tools/bench.py
+  --json` → violations()=[]（复归档后口径；gate1 行 243.277ms=1.05× 新锚）
+  ——凭证入库 evals/receipts/bench-live-green-20261121.json（2026-11-20
+  同名先例同款，判据实现单源 violations()）。
+  ③**⑮ 劣化判据窗口归一（v2/2，改判据=bump 版本）**：v2/1 窗口敏感性未
+  收敛——claimed 钉定档单绿样本（quiet 0.99-1.078）vs regression 同机同日
+  正式档独立复跑 FAIL（quiet 中位 1.108-1.220、tenant4 1.220、base p95≈
+  claimed 跑 2 倍，评审转引；其盘面回执不在本仓 receipts 目录，如实登记不补
+  写），correctness 同日独占窗复跑 PASS——同日两视角结论相反即窗口敏感实
+  证（压力相位对机器噪声敏感：stress 相对膨胀 1.11-1.22×；盘面佐证
+  142442-slice12 FAIL 1.088-1.126 与 134635-slice12 PASS 同限约 30 分钟
+  间隔）。v2/2 = v2/1 全机制保留 + **窗口归一**：纯 CPU 控制探针（250k
+  iters ≈40ms 标定，骑计时环每 12 查一次共 4 次/阶段）逐轮相位比
+  ctrl_stress/ctrl_base（跨 worker 中位）——机器负载等比抬探针=相位间共模
+  **共除**；写风暴干扰本体是 IO/锁竞争不经纯 CPU 探针=**真干扰信号保留**；
+  控制探针缺席 → 归一 N/A 判据红（宁红不静默放行）。原始劣化照常入回执
+  （degradation_raw）不参与判据；泄漏轴双跑全 0、worker_errors 空（安全判
+  定不受影响）。复跑差异登记进 claimed 档 rerun_differences 字段（与
+  slice_runs_note 同级）；**v2/1 判据达成不再以单绿样本对外声称**（claimed
+  档 v2/1 主体降级 v2_1_historical 历史留证，v2/2 正式档独占窗重跑 PASS
+  quiet 归一中位 0.975-1.044 成为判据主体）。测试/自验：切片档与正式档
+  v2/2 各实跑 PASS（exit 0）。
+  ④**登记/文档随批五小件**：①CHANGELOG 三轮批补 ④ 号行（tenancy claimed
+  档物理在案而批内跳号，随批补登+v2/1 降级后记）；②蓝图 ⑮ 机制行随批修正
+  （「操作面零接线/零调用方」已不成立→「操作面已接线（cli.main 与 serve
+  两入口）/视图按 owner 过滤仍未落」，证明口径补 ACL/serve 线面格与 v2/2
+  口径）；③三轮批 ③ 声称的超时探针原始凭证落盘
+  evals/receipts/tenancy-timeout-probe-20261121.json（ROUND_TIMEOUT_S=1 强制
+  档重跑留证：violations 带超时消息/合成失败记录/判据红/回执出盘，与声明
+  一致；并顺带实证 v2/2 控制探针缺席→归一 N/A 红的保守行为）；④tenancy.py
+  版本史纳入第 4 份正式绿 145857 与 v2/1 缺口/v2/2 收口、test_root_registry
+  TestAclEvaluation docstring「接线前」改过去时；⑤cli.py _ACL_FACES 注补
+  「ACL 无库层复验是有意的」（随 ① 同批落）。
+- **⑮/⑥ M5-G4 三轮评审必改批（S_eff=82 逐条修，2026-11-21）**：受影响调用
+  方逐条对号：
+  ①**vault 根 WAL 明文面显式登记（security 主扣分项，三选一取③如实登记）**：
+  `eco deposit --key` 的 WAL 意图行 payload 含完整候选行正文，在 vault 根上
+  明文落 `.eco/wal/log.jsonl`（backup 全根快照不含排除项、会随快照带走）——
+  评审三选一：①载荷加密（机制层 wal.py 耦合 vault 密钥面，且同笔正文的目的
+  地 pending 是在案明文面，加密账不加密目的地=不对称防护）／②psha+可重建引
+  用（破坏窗口 A 零丢失语义：崩溃后账是效果重建的唯一来源，引用无可指）／
+  ③如实登记接受缺口——取 **③**：明文账信任域与目的地 pending 候选面一致
+  （同笔字节），随 pending 挂点批一并收口。登记面：vault.py 模块 docstring
+  「未挂（.eco 协调区）」段 + `_UNHOOKED_FACES` 注（.eco 协调区不在 mem 树
+  收编扫描语义内）+ wal.py 记录形段。**同注钉住：assert_plain_target 形态
+  自证在无钥根不生效**（密钥存在门控——Defender 首读税教训，test_vault 两
+  面已钉），防误读为无条件写防护（评审必改⑤④）。
+  ②**per-root ACL 操作面接线 + 两矩阵 ACL 轴扩格（组目标半成品收口，遵守
+  CHANGELOG「接线批必须真的扩格」硬约束）**：`acl_allows/write_registry/
+  write_acl` 三原语落库后零生产调用方的欠账收口——cli.main 新增单点强制
+  （`_ACL_FACES` 命令→read/write/admin 白名单，拒在 dispatch 之前、内容零
+  副作用；新全局旗标 `--subject` 为身份入口，子命令既有 `--role` 同口径回
+  退；阀序：根自证阀优先——拒启根上 ACL 文件可能是损毁物，拿它做授权判定
+  会掩盖 damage 真因，exit 3 readonly 阀先答）。acl.json 缺席 = 存量根全放
+  行（plain 根/既有调用方逐字节零变化，sa golden 重放全绿实测）。两矩阵扩
+  格：隔离矩阵 135→**144 格**（主体×动作 9 格，缺席全放行+显式表两状态，
+  期望值硬编码不回读 acl_allows；拒收 deposit 格零新增候选文件=单点强制存
+  在性证据）、泄漏矩阵 216→**243 格**（租户×主体×动作 27 格：三租户独立根
+  各钉一张表 allow/deny 优先/收窄）——样张 sample-matrix-isolation.json/
+  sample-matrix-leak.json 同步重锚（cells/refused/axes）。「视图按 owner 过
+  滤」仍为未落项（显式留账：ACL 是命令入口操作强制，不是视图层目录过滤）。
+  测试：test_isolation_matrix/test_leak_matrix/test_root_registry/test_tool_
+  surface（help golden 随 --subject 重锚）。
+  ③**⑮ bench worker 超时纪律（robustness 主扣分项）**：`p.communicate
+  (timeout=900)` 裸奔——TimeoutExpired 直接炸出 run() 丢判据账/回执，且
+  communicate 超时不杀子进程（挂死进程泄漏，main 的 rmtree 会从活进程脚下
+  删沙盒），8 worker 逐个串行等最坏聚合 8×900s。现：单轮总超时封顶
+  ROUND_TIMEOUT_S=900（deadline 按剩余时间逐 worker 分配，并行不聚合相加）；
+  超时 kill+收割+计入 violations（判据面落红不炸 run）——超时 worker 结果
+  文件缺席时 _collect 合成全零失败记录（ms=[]→劣化中位 N/A、errors 入
+  worker_errors，绝不静默绿）；solo 直调 worker 异常同向收账；finally 兜底
+  kill 挂死进程；`_seed_tenant` 检查 cli_main init 返回码（setup 失败
+  fail-loud，不再伪装成 worker_errors 静默进负载）。探针实测：ROUND_TIMEOUT
+  _S=1 强制超时档 → passed=False/violations 带超时消息/回执照常落盘。
+  ④**⑮ 正式档新凭证入库（claimed 钉定档，⑰ crash-x1000-claimed-20261121
+  同款先例）**：独占窗口实跑 `python -I -X utf8 evals/tenancy.py` 全档 PASS
+  （v2/1 末跑 145857，quiet 劣化中位 0.99-1.078；gitignored 盘面回执），判据
+  关键数据（criteria/tenants/rounds）全量内联入库
+  `evals/receipts/tenancy-tail-claimed-20261121.json`（命名避开 receipts-*
+  gitignore）——此前三连绿声明只有盘面回执无入库凭证，弱于 ⑰ 先例，本行
+  即四轮评审指出「条目跳号」所指的 ④ 号交付（回执自引必改④而批内缺 ④ 行，
+  随四轮批补登）。**后记（四轮批 ③）**：该 v2/1 凭证随后被同日 regression
+  独立复跑 FAIL 实证窗口敏感，已由 v2/2 窗口归一口径取代（见四轮批 ③，
+  v2/1 降级为历史留证）。
+  ⑤**如实性/资源小口收拢**：①vault 双模块级缓存（_FERNET_CACHE/_MODE_CACHE
+  只进不出）加上界 _CACHE_MAX_ENTRIES=64 + FIFO 淘汰（_cache_put 单源；淘汰
+  只付一次重建税无正确性代价；test_vault TestCacheBound 两测钉住上界与
+  FIFO）；②CHANGELOG 未挂面清单陈旧行修正（root.item 已挂 store.md_read，
+  上文 ⑯ 批登记处就地注记）；③baseline 顶层 description 与 5 行重归档值
+  （最高 +84%）自相矛盾——description 末尾补行级口径注（「2026-11-13 实跑
+  值」仅指首批 17 行；M5-G1 写面挂点 2 行/M5-G2 live 漂移 3 行/scale_curve@1M
+  斜率行已就地重归档，口径单源在 extension 各批 note）。
+- **⑮/⑥ M5-G4 评审必改批（S_eff=70 逐条修，2026-11-21）**：受影响调用方
+  逐条对号：
+  ①**拒启阀补漏（wal-replay 绕过面，沙盒实测复现）**：拒启根上
+  `eco wal-replay` 曾绕过只读阀把手植在途意图真写进 pending（实测
+  replayed=1、exit 0，root.py「写命令 exit 3 绝不抛」与零写入主张被打破）
+  ——cmd_wal_replay 挂既有只读阀（exit 3 + damage 明细）；deposit 执行器
+  （wal.deliver/wal.replay 共用）复验拒启 fail-closed 抛 ValueError（wal
+  面按 executor 异常落 fail 终结行 + errors 计数，绝不写成）；同族小洞
+  `vault.enable` 补挂拒启门（启动校验器四类损毁根拒绝翻 mode，
+  validate_startup 单源同判，密钥文件也不许先落）。测试：test_root_registry
+  （拒启阀全覆盖：CLI+库内直调）、test_vault（enable 拒启根）。
+  ②**vault Fernet 缓存跨根竞态修复**：`_FERNET_CACHE` 双槽列表 clear/
+  extend 两步在多根并发下跨根用钥（评审实测 10s 双根双线程 111 次
+  IndexError + 1974 次跨根用钥——他线程 clear 后本线程读槽位拿到别根
+  实例，encrypt 会把本租户明文用他租户的钥封密文落盘）——改 **key→实例
+  dict 缓存**（dict get/set 各自原子、无 clear 步骤；竞态最坏形态 = 同 key
+  重复建一次等价实例，不存在跨 key 错配；缓存量=进程内出现过的不同 key
+  字节数）。test_vault 双根四线程探针钉死：round-trip 恒成、跨根解密必拒、
+  每 key 恰一实例。
+  ③**run_tests.py 新组 ×3（评审必改：契约测试必须入组）**：root-registry /
+  isolation-matrix / leak-matrix 入 GROUPS 全量门——三套此前单跑全绿但
+  `python run_tests.py` 拦不住其回归（本组自身交付违反 S18-a 纪律的重演，
+  grep 实证零登记）。**运行面归属登记**：⑮ 尾隔离 bench（evals/tenancy.py）
+  是出数 bench 不是契约测试，**不入**全量门（bench/crash 同口径）——
+  `python evals/tenancy.py` 直跑出数、receipts 留痕、判据回归由 v2/1 多轮
+  中位 + 逐轮回执自证（evals/registry.json ⑮ 行「同挂」口径不变）。
+  ④**⑮ 尾隔离判据 v2/1（方差控制 + 版本史留账）**：v1/2 单轮 A/B 无方差
+  控制，同机同口径 3 绿 4 红、「劣化 ≤10%」按该 harness 不可证明化且存在
+  挑绿交差的选择压力——CRITERIA_VERSION bump **tenancy-tail-v2/1**：A/B
+  取 5 轮、quiet 租户逐轮劣化取**中位**（bench `--variance 5` 中位纪律同
+  款），逐轮明细全量入回执（rounds 键，不挑绿）；v1/1→v1/2 判据/负载形状
+  变更当时未入仓的审计缺口在 evals/tenancy.py 模块 docstring **判据版本史**
+  补账。定版实测如实登记：3 轮形状 1 绿 1 红（20261121-112741 绿最大中位
+  1.057 / 112955 红租户 4 中位 1.122，高噪相位窗）→ **5 轮正式档 3 连绿**
+  （113201/113334/124651，全 quiet 租户劣化中位 ≤1.016）；**证据口径**
+  （二轮评审必改 2026-11-21）：正式引用一律指 harness 自身留痕
+  （receipts-tenancy-tail-<stamp>.json，红绿对称全在盘面）——曾短暂在场
+  的手挑副本 `tenancy-tail-v21-green-20261121.json` **已删**（不合 harness
+  命名、不被 gitignore 通配覆盖、挑绿交差观感，bench-live-green 先例不
+  覆盖此形态）；**相位敏感边界如实留档不抹**——红跑落在机器高噪相位窗
+  （与 bench 护栏既往漂移记录同型），跨机器/高噪相位复跑归 bench 护栏批
+  复跑，全部 stamp 留痕不删。
+  ⑤**schema_version 严格 int 判型（类型等值洞，双侧探针复现）**：
+  `_registry_damage`/`_acl_damage` 用 `!=` 等值判漂移，JSON true（bool==1）
+  与 1.0（float==1）手植形态曾判等放行（判健康不拒启）——非 int（含 bool）
+  一律归类 2 形态畸形；**同族扩展（本批如实登记）**：root.json 自证的
+  Root.open 同款等值洞一并收口（非 int 一律 schema-mismatch 只读降级，
+  病理形态 reason 例 schema-mismatch:True）。测试：test_root_registry 两面
+  变体 + root.json 探针。**变异体随行重对**：M19（Root.open schema 不符
+  不置只读）的 old 串随新守卫的两行复合条件重写（语义不变），runner 增挂
+  test_root_registry 严格 int 面为第二抓捕节点——变异体目标串失配会被
+  框架判 INVALID 计入未抓到（全量门红过一次的教训），guard 代码形状变更
+  必须同步 MUTANTS。
+  ⑥**登记与边界注对账（intent 视角主扣分项）**：test_isolation_matrix/
+  test_leak_matrix 边界注「机制批未落库（grep 实证 src 零 registry 面）」
+  已被 M5-G4-1 落库推翻——改如实口径：registry/ACL/启动校验器已落库、
+  **两矩阵 ACL 面 0 格**（泄漏矩阵=0 当前证的是 circles 授权位×独立根旧
+  实施面，不是 registry/ACL 新机制），「机制批落库后扩矩阵」对 registry 面
+  的欠账在两处边界注可见、随 ACL 操作面接线批收口；蓝图 §4⑮ 机制行
+  「视图按 owner 过滤」改显式留账（原语已落、操作面零接线：acl_allows/
+  write_registry/write_acl 在 src/tools/evals 零调用方，grep 实证）——
+  悬空原语按已声明边界保持可见（不扣结构分、不假装接线）。
+  **硬约束（二轮评审跟踪项，防静默缩水）**：ACL 操作面接线批落地时
+  **必须真的扩两矩阵的 registry/ACL 格**（操作×主体×acl 状态逐格断言 +
+  样张回执 cells/refused 同步重锚），否则「泄漏矩阵=0」的 ACL 轴永远停在
+  circles 授权位旧面、组目标「registry→多租户隔离可证明化」成半成品——
+  接线批不含扩格 = 组闸门不放行。
+- **⑮/⑥ M5-G4 二轮评审必改批（S_eff=85 逐条修，2026-11-21）**：受影响
+  调用方逐条对号：
+  ①**store.deposit 拒收探针瞬态错误旗标（robustness 主扣分项）**：pii
+  探针被瞬态 sqlite 错误打中时曾 `vr={"rejected": False}` 静默放行——凭据
+  原文可能进管线且无审计账行，成功回执毫无痕迹（与同函数 ledger_
+  unavailable「缺口必须现身」纪律不一致）。现放行照旧（探针 fail-open 是
+  pii 面契约；连接真坏时下方 INSERT 同路径落 ledger-unavailable，内容不
+  进管线），但 ok:True 回执带 **pii_reject_probe_unavailable** 旗标（健康
+  路径回执逐字节不含该键；gates.integrate 同点未包 try、炸响 fail-loud
+  无此面）。测试：test_pii_planes 新钉 probe 缺席旗标 + 健康对照。
+  ②**gate1 报告截断账补总量**：pii_quarantine_errors/pii_ledger_unavailable
+  的 [:10] 展示面旁新增 `*_total` 键（仅缺口在场时出现，happy path 形态
+  逐字节不动）——「报告 10 条 + 盘外还有多少」不再靠猜。测试：test_pii_
+  planes 两处 total 断言。
+  ③**⑮ 尾隔离证据口径修正**：删除手挑副本
+  `evals/receipts/tenancy-tail-v21-green-20261121.json`（不合 harness 命名、
+  不被 gitignore 通配覆盖、挑绿交差观感）——正式引用一律指 harness 自身
+  留痕（receipts-tenancy-tail-<stamp>.json：v2/1 定版 5 轮正式档 3 连绿
+  113201/113334/124651 + 3 轮形状红绿对称 112741/112955，全在盘面）；
+  evals/tenancy.py 版本史与 CHANGELOG 同步改口径。
+  ④**两矩阵基数入 receipts（可归档回执）**：stdout print 换样张对账——
+  `evals/receipts/sample-matrix-isolation.json`（135 格/必拒 68）与
+  `sample-matrix-leak.json`（216 格/必拒 12/跨租户泄漏 0）按 sample-* 口径
+  入库（sample-smoke 同款 gitignore 豁免钉定样张；矩阵是确定性契约面、
+  基数不随轮次漂、无挑绿交差面），测试**只读对账不落盘**：账与样张逐字节
+  不符 = 矩阵漂了，重出样张须随批显式登记（基线重锚同款纪律）。附带修：
+  test_leak_matrix :315 内嵌 docstring「启动校验器四项属机制批」与模块头
+  「已落库」矛盾清除（改「已随 M5-G4-1 落库、本格只证 root.json 自证面」）。
+  ⑤**两处口径遗留（注释/登记层，机制不动）**：Ⅰ cmd_search 掩码注释写反
+  ——实况是掩码循环在 hit/inject_event 记账**之前**，记账面按掩码后文本
+  计（inject_event chars/tokens=掩码后长度，掩码确定性缩短、口径恒定），
+  注释改为如实序并在此登记口径；Ⅱ deposit 阀序不对称如实注记（cli 圈阀
+  在前 pii 在后、store pii 探针在先圈阀在后——同输入回执 reason 与隔离
+  副作用不对称，两向都 fail-closed 无泄漏面），cli/store 两处注释登记、
+  单源化留待阀序接线批（改序会动既有回执形状，不静默改）。
+- **⑮/⑥ M5-G4-1 root registry+per-root ACL+启动校验器（fail-closed）+circles
+  fail-open 洞修复（2026-11-21）**：受影响调用方逐条对号：
+  ①**新增根级自证面**（`.eco/registry.json` 租户归因 root_id+owner、
+  `.eco/acl.json` per-root 访问规则；`write_registry`/`write_acl` 唯一写
+  入口，整份校验+改前备份；`acl_allows` 判定原语 deny 优先/默认拒绝）——
+  **文件缺席 = 存量根零影响**（现有根与既有测试全部不感知）；
+  ②**启动校验器四类损毁必拒启**（registry/acl：解析损坏/形态畸形/schema
+  漂移/交叉自证不符 → Root.open 标 readonly+reason+`root.damage` 明细，
+  写命令 exit 3，root 不炸——health 照常出快照；修复=手改回合法形态，
+  与 root.json-corrupt 同通道）；
+  ③**circles.json 损坏 fail-closed（洞修复）**：旧口径解析失败/坏形状
+  无声回落"健康空配置"（路由塌 global、只读圈阀静默解除）——新口径全部
+  落 `damaged:True`+error/warn 标记，`circle_readonly` 对 damaged 一律
+  True → deposit 全拒（reason=circle-readonly，管线阀与 cli 同载荷）；
+  **修复通道 circles-write 不受阀影响**；缺文件/显式空声明仍是合法初态；
+  ④**health 损伤可见性（条件式，healthy 根输出逐字节冻结，sa golden 安全）**：
+  拒启/circles 损坏的根上 status=warn + notes 明细 + 新增顶层 `damage` 键
+  （仅损伤根出现）。测试 tests/test_root_registry.py（⑮ 校验器四类+⑥
+  fail-closed+damage 标记+health 红灯）。
+- **⑯ M5-G3 数据安全接线批收口（评审 S_eff=88 必改批，2026-11-21）**：
+  蓝图⑰ 机制行字面主体的 CLI 面 + 二轮遗留收口。**受影响调用方逐条对号**：
+  ①**四条 OPS_FACE 运维命令**（治理/运维通道，不占工具面 ≤15 计数口径；
+  test_tool_surface 三张面表+`--help` golden 随批更新）：`eco backup`
+  （全根快照 + `--drill` 恢复演练出口）、`eco restore <dir>`（整根恢复，
+  写前五道预检 fail-closed）、`eco chain-verify`（**链验证必红的运维消费
+  点**——verify_chain 此前 src/tools/evals 零调用方，grep 实证；ok=False →
+  exit 4，库缺席根如实报 db-missing-no-ledger 不冒充验证通过）、
+  `eco wal-replay`（意图账重启对账，errors 在场 ok 折叠 False → exit 4）。
+  ②**幂等键进 deposit 契约（蓝图⑰ 机制行落地）**：`eco deposit --key ID`
+  走 wal.deliver 先日志后执行——意图行 fsync → 追加候选行（执行器按
+  (file,line) 在场即 no-op，幂等，窗口 B 重放收敛）→ done 行终结；窗口内
+  同键同载荷去重原样返还首次回执（`wal.duplicate`+`first_ts`，`appended`
+  翻 False）、同键异货 key-mismatch、fsync 失败 wal-log-unavailable（新增
+  **retry_hint 指引字段**：只指同键重投——keyless 重投在 fsync 失败窗可双
+  重执行，契约不靠调用方自觉）。**无 --key 直写路径逐字节旧行为**（sa
+  golden 安全）；`eco prune` 接 wal.prune 第三原语（回执增 wal_kept/
+  wal_dropped/wal_torn，失败 wal_prune_error 旗标现身不炸主归档）。
+  ③**pii ledger 缺口旗标透传（三接线点）**：QUARANTINE 审计账行没写成
+  （pii.write_reject fail-open 收账，receipt.ledger=unavailable）此前在
+  store 管线/CLI deposit/gates.integrate 三处全部被丢弃——store.deposit 与
+  cmd_deposit 回执新增 `ledger_unavailable:true`、门① 报告新增
+  `pii_ledger_unavailable:[候选名]` 增量字段（happy path 形态逐字节不动；
+  test_pii_planes 钉三点）。
+  ④**backup 二处低危收口**：Ⅰ restore 回执 ok 不再恒 True——quick_check
+  实测损坏串折叠 ok:False（reason=quick-check-failed），skipped-ro-open-
+  failed/empty-result 升 `degraded` 旗标（与 drill 的 ok 口径对齐，drill
+  :686 要求 quick_check=="ok"）；Ⅱ -wal/-shm 清零改到 **db 字节写回之前**
+  （唯一任一时刻盘面自洽的序：旧 db+空 wal → 新 db+空 wal；原「清零在写回
+  之后」开出「新 db+旧 wal」窗口，并发 ro 读者可把旧帧回放到新库页上——
+  该注释是此窗唯一风险登记，原注释机理写反已改正并重登记）。
+  ⑤**wal 低危三处**：Ⅰ prune dropped 计账——评审声称同 key 多 done 行少计
+  1+，本会话 780 形状穷举枚举（1-4 行全类型/全 key 组合）**零偏差未复现**
+  （公式恰确依赖的 scan 不变量成立），已把窗口 B 双执行命名形态钉进
+  test_wal 契约测如实上报；Ⅱ `_window_hit` 对 **ts 在未来**（负 days）的
+  done 凭据按 invalid 放行重执行（原负 days 恒过 168h 判据成永久 fresh 凭据
+  ——需持账写权才造得出、与链同信任域，防御方向一致不放去重凭据）；Ⅲ
+  docstring「断电也不丢账」对首建 log.jsonl 在 POSIX 上过强的边界如实注记
+  （目录项持久化需另 fsync 父目录，本面未做；最坏=整文件缺席=账面回空、
+  replay 无从重放也绝不双重执行）。
+  ⑥**蓝图⑰ 目标行显式留账（评审必改）**：proclock 泛化 EXACT/TREE 路径锁与
+  多文件操作单事务化两子目标**未落**——蓝图 §4⑰ 目标行已登记「未落，显式
+  留账」防目标行静默缩水，随后续批归属。
+  ⑦crash ×1,000 dossier 复验承诺推进：修复后工作树三方全量复跑回执
+  （receipts-crash-20261121-072556/072605）补入凭证证据段；**提交点树复验
+  指针**待脚本统一跑 crash ×1,000 后追加（凭证内已留承诺段，见
+  evals/receipts/crash-x1000-claimed-20261121.json）。
+
+- **⑯ M5-G3 数据安全与防写坏组收口（WAL+哈希链+恢复演练，2026-11-21 评审
+  必改批）**：三个新原语面落库——`wal.py`（先日志后执行的意图账：deliver/
+  replay/prune/status，`.eco/wal/log.jsonl` 单文件 JSONL，意图行 append+fsync
+  → executor → done 行终结；幂等键 168h 三向 fail-closed，tests/test_wal.py
+  真子进程 os._exit(67) 注入两段崩溃窗）、`ledger.py` 哈希链审计账
+  （M5-G3-1：`ledger.log` 每落一行 ledger_events 同事务读回**实际落库行**串
+  sha256 链、落专账 `ledger_chain(event_rowid, chain)`，`verify_chain()` 读侧
+  重放，tests/test_ledger_chain.py 13 案）、`backup.py`（snapshot/
+  verify_snapshot/restore/diff/drill，`.eco/backups/<stamp>/` 快照宿主，tests/
+  test_backup.py 16 案）。**接线状态如实登记：三面均为库内公开原语 + crash
+  eval（evals/crash.py，--suite crash）+ run_tests 三组，CLI/serve/inject 零
+  调用方——**接线批已落地**（`eco backup[--drill]`/`eco restore`/
+  `eco chain-verify`/`eco wal-replay` 与 `eco deposit --key`，见下一收口条）。
+  受影响调用方逐条对号：
+  ①**ledger_events 写路径（凡经 ledger.log 落账的调用方）**：每行同事务追加
+  一次链行 INSERT（读回+末环 SELECT+INSERT，逐行亚毫秒）——写侧零语义变化
+  （fail-open：钩子 sqlite 失败不阻断账写，缺口由 verify_chain 的 uncovered
+  注记现身）；**老库自动补建 ledger_chain**（open_rw 的 CREATE IF NOT
+  EXISTS，watermark 同款无 CHECK 世代问题）；ledger_events.chain 列语义不变
+  （仍是 M1 事件链指针，与专账 chain 列同名异义——蓝图⑯机制行随批修正为
+  「审计链=ledger_chain 专账」口径）。遥测账（hit/inject_event/cost）不入链。
+  ②**新增协调物面**：`.eco/wal/log.jsonl`（WAL 意图账）与 `.eco/backups/`
+  （快照宿主）——两处均为协调物，非 memories 红线树；快照宿主按
+  `SNAPSHOT_KEEP=5` 轮转（唯一物理删除点 = .eco/backups/ 内最旧**副本**目录，
+  失败面零清理、撕裂残骸按龄出局；memories 活树绝不删，test_core unlink
+  红线钉子按 backup.py+局部名限定放行一处，活树零变化由 test_backup
+  tree_state 对账钉住）。prune（wal.prune）重写 .eco/wal/log.jsonl 走
+  write_atomic，保留在途意图+窗口内带 key 的 done 行。
+  ③**run_tests.py 新组 ×3**：ledger-chain / wal / backup 入 GROUPS 全量门
+  （契约测试必须入组，全量门才拦得住——S18-a 教训；wal 组含真子进程崩溃
+  注入 ~10s）。
+  ④**评审必改批修复（本批）**：Ⅰ backup manifest 路径校验 Windows 盘符段
+  绕过收口——`_rel_ok` 原仅拒反斜杠与前导 /，`'C:/x.md'`/`'C:foodir/x.md'`
+  在 PurePosixPath 语义判非绝对而 Windows 拼接语义整体替换基底（沙盒实证
+  手植 manifest 即可 verify 任意根外读、restore 覆写根外任意路径）；现拒
+  首段 `^[A-Za-z]:` 段与保留设备名段（CON/NUL/COM1-9/LPT1-9，stem 比对），
+  校验与平台无关 fail-closed（restore 回执 bad-manifest-path 带命中段）。
+  Ⅱ restore 新增第五道写前预检：目标路径中间分量/叶子的 symlink/junction
+  拒收（reparse-in-target-path，零写入）——快照面同口径排除 reparse 项
+  （os.walk followlinks=False 实测**不挡 junction**、is_file/read_bytes 跟随
+  链接，跟进即快照面越界读）；junction 判定 os.path.isjunction（≥3.12，
+  3.11 上该半面降级、islink 照挡，边界随模块 docstring 登记）。Ⅲ wal.replay
+  对不可序列化回执复用 deliver 的 lossy-repr 降级（`_receipt_repr` 存证 +
+  `receipt_lossy` 标注）——原裸抛 TypeError 冒出 replay、违反模块「本面绝不
+  外抛」契约并中断本轮后续在途意图（沙盒实证，test_wal 新钉）。Ⅳ
+  snapshot/restore 中途 IO 失败收回执不冒栈（snapshot-io-failed 带撕裂目录
+  路径、restore-io-failed 带 written/changed 已写面计数 + interrupted 标注，
+  幂等收敛=重跑 restore）；verify_snapshot 读失败计 error 不抛。
+  ⑤**crash ×1,000 正式口径凭证入库**：`evals/receipts/crash-x1000-claimed-
+  20261121.json`（按 G2 先例 bench-live-green-20261120.json 钉定档命名避开
+  receipts-* gitignore）——性质如实钉定为「一方声称全量 PASS、三方切片、
+  未复验」：盘面全量回执两份（limit=None，六判据全 ✓、violations=0）+ 切片
+  四份（60/40/30/25），声称构成数字（1000=957+39+4）与盘面（1000=986 含
+  guard 内插 39 +14）不一致已登记、以盘面为唯一物证；汇总人未复跑任何
+  crash 档，提交点树复验归脚本统一跑。
+  ⑥**bench 挂点成本补记账（G2 先例）**：哈希链钩子对 gate1_integrate/
+  gate1_pending 两靶的成本按 M5-G2 收口路径随批记账（基线 extension 追加
+  记录，锚值与行注逐字节不动）——挂钩后 5 轮中位 integrate 402.032
+  （1.09×）/pending 184.072（0.99×），均在 2× 护栏内不重归档。
+
+- **⑯ M5-G2 三轮复审（S_eff=80）收口（2026-11-20）**：
+  ①**test_vault 双 unittest.main() 守卫修复（合入前必修）**：R6c/R6d/R9 批
+  插入时带出重复守卫——第一个守卫跑完即 sys.exit，TestVaultConcurrency
+  （R8 并发不丢行）/TestQuarantineVaulted（隔离副本密文钉）/
+  TestPlainRootUnchanged（R7 plain 根零变化钉）在直跑与 run_tests 均永不
+  执行（评审 probe 实测 40 tests 零出现；显式 loader 三类 run=3 failures=0
+  ——代码契约本体成立，纯 harness 结构缺陷，正是前两轮修过的「契约只在
+  有人手跑时才执行」模式回归）。删除第一个守卫；直跑实测 **44 tests OK**
+  且三类入执行面（`-v` 复核三类全出现）——R7/R8 重新受 run_tests 全量门
+  管辖。
+  ②**cmd_deposit 直写面挂形态自证（security 探针实测的唯一未挂守卫明文写
+  面）**：vault 根 + root.json 缺 mode 键（fail-open→plain；损坏向量已被
+  root 层 readonly 拒，缺键向量直达此处）下，盘上候选文件已是密文形态而
+  CLI 直写按明文 append——与 store.md_write/_md_append 同形挂
+  `vault.assert_plain_target`，VaultModeDrift 经 main 归口 internal 回执
+  （exit 4），明文行不落盘（盘面字节原样，tests/test_vault.py 钉住）。行为
+  面注：守卫按盘面形态判定（不读 mode）——健康 vault 根上 cmd_deposit 追加
+  到管线写入的密文候选文件同样炸响（此前是静默明文拼密文毁真相源，现在
+  fail-closed）。触发需四要素叠加——低中危如实登记。
+  ③**接线状态与收编后果 docstring 精度（避免接线批误判）**：接线状态按引用
+  面如实改写——store.py（透明层）+ root.py（root.item 挂点 + write_item 形
+  态自证）+ cli.py（cmd_deposit 形态自证，**非能力接线**）+ tests；实质挡板
+  = serve/inject 零 vault 引用 ∧ cli 无 `eco vault` 子命令（grep 复测：
+  serve.py/inject.py 0 命中）。_UNHOOKED_FACES「无害」限定**读面**——
+  detail/ 收编后经 root.write_item（未挂明文写面）重写已收编条目会
+  VaultModeDrift fail-loud 拒绝：门④ merge/supersede/decay 的改写路径在写
+  挂点批收口前锁死，这是形态自证的正确行为（明文覆盖密文=毁真相源）而非回
+  归（test_write_item_refuses_ciphertext_target 已钉），后果同步进 recover
+  docstring。
+  ④**gate1_pending_triple_reread 余量观察项留账（评审观察项·非阻塞）**：全
+  量 live 档窗口敏感——robustness 窗 2 violations（gate1_pending
+  439.97=2.37×，超归档全距 43.609≈23% 的解释力；同窗对照行
+  hit_stats@search_e2e 145.5=2.27× 也红=环境漂移证据，漂移归一 ≈1.0×）。
+  缓解已到位（三行入默认拦截面，该窗全过）。**留账**：该行余量窄，若再现
+  且对照行不红，按既有纪律入 CHANGELOG 并复归档评估，不得以单轮红直接
+  放行。
+
+- **⑯ M5-G2 二轮复审（S_eff=72）必改收口（2026-11-20）**：
+  ①**bench 护栏三行重归档（--variance 5 中位纪律）+ gate1 挂点成本补记账**：
+  live 两窗实测破线（circles 111.4/110.2=2.34× 六测全超；gate1_pending
+  314/270/236=2.09-2.46×；gate1_integrate 638.8=2.08×）——circles 掩码修复
+  已落、残余=本机漂移（ABAB 比率 1.34-1.56× 归一≈漂移带，未触靶对照同漂）；
+  gate1 两行是**本批自己的挂点成本**（门① 逐候选 pii.write_reject
+  ~40µs/行，M5-G1 批漏报未记账）。真修到 2× 内在漂移机上结构性不可保证，
+  按评审给的重归档档收口：三行 ms 锚按 `--variance 5` 中位重归档（circles
+  72.341，5 轮全距 0.827；gate1_pending 185.691，全距 43.609；gate1_integrate
+  369.456，全距 21.169——轮次登记进基线 extension 记录），行注逐字节不动
+  （冻结口径），2× 护栏按新锚自动覆盖；**gate1 两行记账随批补录**（本条）。
+  **全量 live 绿跑凭证入库**：`evals/receipts/bench-live-green-20261120.json`
+  （35 行全集实跑 + violations() 判定，归档可比条件——独占窗口无并发负载；
+  命名避开 receipts-* 的 gitignore 运行产物规则，与 sample-* 同为可入库
+  钉定档案件）。
+  ②**detail/ 单文件读挂点（评审两条修复路径取挂点档）**：`root.item` 原直连
+  paths.read_text——recover fallback 收编 detail/ 明文后，cmd_load/门④ merge
+  （gates.py:380-383）/contradiction/dedup/distill_md 等单条消费面会把
+  fm+gAAAA token 当正文读出（cmd_load 直吐 token、merge 拿 token 当 old/new
+  全文）。改经新增公开挂点 `store.md_read`（vault 根 → vault.read_md；strict
+  解密失败 → None，与 damage_reason「损坏条目不假装可读」同口径）。vault
+  模块「未挂」清单随之收缩（root.item 已挂；root.write_item 写面仍登记未
+  挂）。tests/test_vault.py R6d 四测钉住（root.item/cmd_load 收编后出明文、
+  换钥读 None 不出 token、write_item 拒绝密文目标）。
+  ③**护栏自动拦截面缺口收口**：默认实跑档原为 3 微基准——行级红与 run_tests
+  全绿两轮长期并存（circles/gate1 行不在默认集），而全量 live 档 442.8s 超
+  run_tests 组 timeout 300s 被杀，两道防线同时失守。改：默认档扩入
+  circles/gate1_pending/gate1_integrate 三行（行注轮内确定=单跑逐字稳定，
+  note 对表照常），run_tests.py bench-guardrail 组 timeout 300→900；全量档
+  （LIVE_ENV）35 行全集不变。
+  ④**残余四小项**：⑴ recover fallback 写前复扫——逐文件读原在锁外，读后写
+  窗口内并发 _md_append 刚追加的行会被收编整文件重写覆盖丢失；复扫与重写同
+  持一把根级锁，复扫见已变密文形态 → errors 行本轮不收编（test_vault 注入
+  钉住）。⑵ vault.init_key 并发败者（exists 探测与 O_EXCL 之间的窗口）→
+  幂等原样返回，不裸抛 FileExistsError（os.open 注入钉住）。⑶ keyring seal
+  键落盘改 os.open 直写 0o600+fsync（vault.init_key 同款正确形，消 write_
+  atomic 宽权限 tmp+事后 chmod 的 POSIX 宽权限窗；直写非原子可接受——仅本
+  锁内且 vp 不在场时发生，open_item 先查 vp 读不到半截键）。⑷ mode_of
+  fail-open 的盘面形态自证：新增 `vault.assert_plain_target(root, f)`（写前
+  查目标头 5 字节，gAAAA 密文形态而按明文落盘 → VaultModeDrift 炸响，不依赖
+  root.json 可读）挂 store._md_append/store.md_write/root.write_item 三个
+  plain 写面（test_vault R9 钉住）。**密钥存在门控**：仅根内存在
+  .eco/vault.key 才做盘面头读——无钥 plain 根零成本跳过（密文只可能出自
+  有过密钥的根；无门控的头读触发 Windows Defender 新文件首读扫描，durable
+  写管线 5000 行实测 28497ms=基线 8.8×，门控后 3419ms=1.05×，绿跑凭证
+  实测在案）。
+
+- **⑯ M5-G2 第二轮评审（S_eff=65）必改逐条收口（2026-11-19）**：
+  ①**bench 护栏破线修复（非重归档）**：cmd_circles_perscope_full_reread 实测
+  198.256/192.548/191.216ms 破 2× 红线 94.26（PII 注入面掩码挂点后
+  catalog_payload 对全部过滤行先掩再排序，而排序与预算截断都不依赖 line）——
+  `retrieve.catalog_payload` 改**只对出 wire 行掩**（行内仍先掩后截；等价性
+  128 例自检零失配），`inject._universe` 排序面改走新原语
+  `retrieve.catalog_rank`（同一条 `_catalog_rows` 单源，排序免掩）；circles
+  复测 74.466/74.567/75.113ms 回 1.58-1.59×，基线锚值不动。**同批补护栏
+  盲区两靶**（materialize 与 inject 排序面同款成本且此前无专属 bench 靶）：
+  TARGETS 追加 `cmd_materialize_perscope_rebuild`（79.02）与
+  `inject_universe_catalog_sort`（64.066），基线 JSON 扩 2 行（extension
+  登记实测轮次），护栏按行自动覆盖；`eco inject` 排序辅助面的
+  PII_INJECT_MASK 旗标口径随之收敛到真正出 wire 的披露段（掩码只改 line
+  不改序，排序面不再读旗标）。
+  ②**recover 未挂面拒绝收编（正确性洞）**：`plaintext_fallback=True` 此前把
+  「未挂 vault 挂点的明文面」也收编成密文（实测：手写 MEMORY.md → enable →
+  recover rewritten=1 → l1_resident 把 Fernet token 注入 L1 常驻段、门③ 候选
+  索引读到密文）——新增 `_UNHOOKED_FACES` 排除面甄别（MEMORY.md/USER.md/
+  user_candidates/pending/quarantine），fallback 对其逐文件报 errors 行拒绝
+  收编（报错档不静默漏收；默认演练计数口径不变）；detail/ 照常收编（store
+  读路径已挂）。tests/test_vault.py R6c 钉住。
+  ③**seal 并发丢数据收口（TOCTOU）**：already-sealed 闸的无锁
+  check-then-write 实测 8 进程并发 seal 同 id 全部 ok:True、终态
+  decrypt-failed 且无 tombstone——新增 per-id 建议锁 `_SealLock` 把「查-键-
+  密文」全窗口串行（键覆盖/孤儿键覆盖都在锁内），恰一者胜出、败者
+  already-sealed 回执，锁超时回执 `error=seal-busy`（不裸抛）；
+  tests/test_crypto_shred.py 8 真进程并发钉住。**同根修
+  `paths.write_atomic` 临时名 pid-only 在同进程多线程并发写同一目标时相撞
+  裸抛**——临时名加线程 id（tests/test_core.py 线程并发钉住）。
+  ④**断电窗口补机制（主张强于机制的三处）**：seal 在 kp 与 vp 两写**之间**
+  插 `sync_writes()` 屏障（write_atomic 只进页缓存、原唯一屏障在两写后且
+  无序——「密文在而键缺」不可再封态不可达）；`vault.init_key` 逐字节 fsync
+  （enable「无 mode=vault 而无密钥窗口」由主张变保证）；shred 外部 conn 的
+  **commit-after-shred 纪律**登记（tombstone 在调用方未提交事务上而
+  kp.unlink 即时——调用方回滚=「销了没账」，gates 接线批消费时必须
+  ok 后立即 commit 并钉测试）。
+  ⑤**shred 账败拒销钥（文档-代码矛盾换机制档）**：tombstone 写入
+  sqlite3.Error 且无既有 tombstone 时原仍销钥且 ok:True（与模块头「账/凭据
+  先于不可逆动作」自相矛盾，被旧测试固化）——改 ok:False +
+  `error=shred-ledger-unavailable`，键与密文原样保留（open_item 照常可解，
+  key-missing/shredded 审计二分不再失真），账愈后重跑自愈收敛；
+  tests/test_crypto_shred.py 旧钉测 test_ledger_gap_flagged_not_rolled_back
+  相应改写为 test_ledger_gap_refuses_key_destruction。回执形状变化：
+  ledger 不可用 + 未销成时 ok 由 True 翻 False（原语无库外调用方，无外部
+  对号面）。
+  ⑥**交付物口径裁决（2026-11-19 收口）**：蓝图 §5.1 原引「全切分=30 组 88 项，
+  见工作流 TaskBreakdown 交付物」——经裁决方明确：**组级口径放行、不落仓**
+  （TaskBreakdown 是编排运行期的执行输入，活在运行 journal/交付物里，不是
+  仓库资产——落仓=制造第二真相源）；仓库侧对账契约=组级蓝图验收行 +
+  CHANGELOG 逐条对号 + evals receipts（sha256 入账）+ tests 四样。授权的
+  文档修正已落：蓝图 §5.1 该句改为「逐工作项验收口径（files[]/verify）为
+  编排期执行输入，不落仓；仓库侧对账=组级验收行+CHANGELOG 逐条+receipts」。
+  接线挡板 grep 复核：vault/keyring 于 cli.py/root.py/serve.py/inject.py
+  零命中（仅 store.py 挂点 + 测试 import）——`eco vault`/`eco keyring` 对
+  终端用户不可达；接线批落地前挡板成立（验收口径未明文要求终端可达，
+  不自行扩大接线范围）。
+
+- **⑯ vault 根模式 + keyring/crypto-shred 原语落库（M5-G2，2026-11-19 评审
+  必改批收口）**：两个新模块——`vault.py`（vault 根模式：root.json `mode`
+  键 opt-in；`.eco/vault.key` 独立 0600 密钥；`enable/status/restrictions/
+  recover` 原语 + 加解密挂点；git 受限声明）与 `keyring.py`（per-item 密钥
+  环 + crypto-shredding：`seal/open_item/shred/shredded`，删除请求=销钥，
+  密文/tombstone/hash 永留——V3「永不物理删除」×「可被遗忘」两全）。
+  **接线状态如实登记：本批只落原语，CLI/root/serve/inject 零调用方
+  （`eco vault` 子命令随后续批），对用户暂不可达**；密钥丢失警告文本只指向
+  库内原语、不引用尚不存在的 CLI 命令。store 挂点面（候选 md 写读、detail
+  读、replay presence 扫描）与 pii 隔离面（拒收副本经 `store.md_write`）已
+  透明挂接——vault 根上这些路径密文落盘、明文进内存；未挂面（root.write_item
+  、L1/USER.md 重写、cli deposit 直写、gates.quarantine_copy——root.item
+  单文件读已挂（store.md_read，见上文 2026-11-20 批②），本行陈旧口径经
+  2026-11-21 评审必改⑤②修正）
+  在 vault 根仍是明文，vault 模块 docstring 已逐面登记。**受影响（仅 vault
+  根 opt-in 后；plain 根逐字节零变化）**：
+  ①root.json 新增 `mode` 键、`.eco/vault.key`/`.eco/keyring/`/`.eco/md.lock`
+  （纯协调物，可安全删除）与 `memories/vault/<id>.md`（per-item 密文载体）
+  新文件面；
+  ②读路径解密失败抛 `VaultKeyError`（OSError 家族——load_detail 记损坏清单、
+  iter_candidates 留哨兵，与「读不了」同容错合同，绝不静默空读）；
+  ③**并发契约修复（评审三视角实测丢行收口）**：vault 根候选 md 追加原为无
+  互斥的读-改-整文件重写（Fernet 整块密码无流追加），实测 4 进程×20 条剩
+  40/80——新增 `vault.md_write_lock` 根级锁文件把读-改-写窗口跨进程串行化，
+  plain 模式的并发不丢行契约在 vault 根同成立（tests/test_vault.py R8 钉住
+  ）；replay presence 扫描同步改走透明读（原裸读密文会在 vault 根把已落盘
+  行当缺失整批补写）；
+  ④**recover 排除面**：recover 扫描不再把 `memories/vault/` 子树（keyring
+  per-item 载体）当明文收编——此前 fallback 收编会重加密载体毁掉 fm 结构、
+  open_item 永久 decrypt-failed（评审实测复现）；收编前严格 UTF-8 校验
+  （非 UTF-8 明文拒绝收编，不再 decode-replace 毁字节后加密）；
+  ⑤test_core.py unlink 红线门新增 keyring 销钥例外（仅放行 keyring.py 的
+  kp.unlink 一处——键不是记忆内容，红线管内容；补偿断言 memories/ 文件集
+  前后一致住 tests/test_crypto_shred.py）；
+  ⑥**run_tests.py GROUPS 新增 `vault` 与 `crypto-shred` 两组**（契约测试
+  编入全量门——与 pii-planes 同款 S18-a 教训：未入组=全量门拦不住）；
+  ⑦keyring 回执合同修复：孤儿键带 reason 调 shred 的 UnboundLocalError 与
+  非 UTF-8 明文体的裸 UnicodeDecodeError 均归口 `{ok:False, error:...}`；
+  ⑧cmd_search 的 L1 影子命中旗标显式传 `pii.inject_mask_enabled(root)` 且
+  同文去重键统一掩码口径（此前 mask 开时 L1 行被掩、detail 键用原文 → 去重
+  失效同段重复两行；PII_INJECT_MASK=false 对 search L1 面、circle attach
+  目录面、inject 排序辅助面三面此前的缺省漂移同步收口）。
+
+- **⑯ PII 注入面掩码网关补挂全 wire 面 + 写入面拒收账目纪律（2026-11-18 评审
+  必改批，S_eff=70 复审收口）**：
+  ①**掩码不只 inject 一处**——目录/检索/正文三条明文 wire 面同款掩码：
+  `retrieve.catalog_payload` 新增 `mask` 参数（缺省 True，接线面传
+  `pii.inject_mask_enabled(root)`；`cmd_catalog`/`cmd_circles`/`materialize`
+  三挂点同旗标，物化目录 `.eco/catalog/*.json` 行随之掩码）、`cmd_search`
+  命中行出 wire 前掩码（去重/记账口径仍用原文，只动输出行）、`cmd_load`
+  正文掩码（目录行明文引导宿主"正文用 memory_load(id) 取"的旁路收口）；
+  serve 走 cli.cmd_* 同一函数自动同口径。**受影响**：catalog/search/load 的
+  `line`/`body` 含 PII 模式时出 wire 为 `[pii:*]` 占位（eco.toml
+  `pii_inject_mask=false` 同一旗标三面生效，关闭=逐字节旧行为）；物化目录行
+  与 inject 目录行的 V4 封存 hash 一次性变化（宿主前缀缓存首次复组装全
+  miss、降尾段一次，属掩码语义的既定行为不是漂移）。**L1 常驻段并入掩码面**
+  （二轮评审裁决，此前一轮"待显式裁决"的悬置在此收口）：L1 是常驻注入层、
+  风险权重高于普通 wire 面——蓝图 ⑯"注入面=掩码默认开"按**输出面**语义取，
+  不排除常驻段；`l1_resident` 在段切分后、hash 前对段掩码（`sections[].hash`
+  与插件 `{file}:{hash}` 增量指纹账随掩码正文一起变——掩码确定性纯函数，
+  幂等不漂），`cmd_l1` 的 inject_text、`cmd_catalog`/物化载荷的 l1 段、
+  `lines`/`summary` 同源同掩。**受影响（追加）**：`eco l1` 的
+  inject_text/sections 与 catalog l1 段含 PII 模式时出 wire 为 `[pii:*]` 占位；
+  插件 L1 段指纹一次性变化（宿主重注入一次，同上属既定行为）。
+  ②**写入面拒收账目纪律**：同内容指纹（`fingerprint("pii", text)` 前 8 位）
+  在隔离区已存在 → 短路指既有副本（回执新增条件键 `duplicate: true`），
+  不再逐次新写隔离文件/账行（V3 永不删除下连投/--no-archive 重扫的无限
+  累积收口）；隔离写失败（盘满 OSError）**回执不外抛**——deposit 回执新增
+  条件键 `quarantine_error`、`quarantined` 记空串，拒收照常成立（内容没进
+  库是既成事实），管线不毒化；`gates.integrate` 报告聚合同款缺口为增量字段
+  `pii_quarantine_errors`（源文件名+错误摘要，≤10 条；三无状态——内容没进
+  库/隔离文件没写成/账行没落——调用方可辨），happy path 输出形态不动。**补挂**：
+  `eco deposit` CLI 直写 pending 路径
+  此前未经 WritePipeline、凭据类输入 ok:true 落候选区（自审实测）——
+  `cmd_deposit` 在 append_line 之前同款拒收（回执形状与管线一致，同指纹
+  幂等），CHANGELOG 上条"deposit 凭据类输入默认被拒"的声明自此在 CLI 面
+  也成立。
+  ③**规则表读路径 DoS 收口**：email/email-obfuscated 两族的无界字符类
+  （`[A-Za-z0-9._%+-]+`）在分隔符密集文本上是 O(N²) 起点扫描（实测 24k
+  字符 1.8s、300k 字符 263s，~4×/倍增；`-` 同在类内且 `-` 两侧都过 `\b`），
+  局部段封顶 RFC 5321 形状上限 `{1,64}`、域段 `{1,253}`/TLD `{2,63}` 后
+  线性——只收病态输入不收合法邮件，冻结语料复测 recall 0.9823 / 误掩码
+  0.0000 / 精确率 1.0000 三值不回退。**评审归因修正**：瓶颈实测在 email 两
+  族非 cn-mobile（cn-mobile 逐规则隔离实测 0.000s，线性；`{9}` 循环每迭代
+  只有一个可行分支，无指数路径）。
+  ④**写入面挂点性能**：`pii._flag` 结果按 eco.toml (mtime,size) 戳缓存
+  （deposit 每行一次的 config 全默认表复制 ~30µs 收掉；戳变自动失效，测试
+  set_toml 场景照常生效，config 新增公开口径 `toml_path()`）；
+  `evals/baseline_20261113.json` 的 write_pipeline 两行按挂点后行为变更重归档
+  （extension 字段登记：buffered 359.683→660.822；durable 2638.85→3248.155
+  ——首轮评审误判"durable 在护栏内不重归档"，二轮评审本机独立复跑
+  `--variance 5` 证伪（5441.6/4726.3，max 曾超 2× 上限），三轮实测
+  3774.985/3248.155/3111.489 取中值入档，负载敏感全距如实登记）。
+  ⑤**评测锚点补齐**：`pii_redteam_v1` 族登记 `evals/freeze.py FAMILIES`
+  （⑯/M5，套件名例外 `pii` 经 meta `suite` 键单源登记）并重出 manifest——
+  协议 §0「登记前出数按试跑口径」的前置自此满足，上条 v2 扩表项的"验收
+  （冻结语料）"主张自此有锚（同一冻结 golden 复测数字不变）；evals/pii
+  取数改走 `freeze.freeze_family` 单源、回执 notes 时态修正（v1 保守版
+  措辞残留清除）；freeze_protocol/recipe_spec 族清单同步六族。
+  ⑥**run_tests.py GROUPS 新增 `pii-planes` 组**（tests/test_pii_planes.py
+  编入全量门——此前 33/33 绿不含该文件，机制钉子只在有人记得手跑时才执行）。
+  ⑦**规则表三轮评审收口（2026-11-18 三轮 probe，双面同源）**：
+  password-assignment 赋值分隔半角 `[=:]` → `[=:：]`（全角冒号是中文散文
+  主用形——"登录密码：MySecret-2026x"两面均漏；与 address-labeled 族
+  `[:：]` 口径对齐），连带修出 CJK 词界第二层（Python `\b` 是 Unicode 词界，
+  "录|密"之间无界——ASCII 标签改 `(?<![A-Za-z0-9])` 左界防 "1password:"
+  产品名命中，CJK 标签拆支免 `\b`）；pem-private-key 头行 `(?i)`
+  （小写 "-----begin … private key-----" 两面均漏；head-only 口径不变，
+  隔离副本保全文）；email-obfuscated 补方括号 `[at]` 混淆形（括号混淆
+  形状统一枚举）。冻结语料未覆盖三形（八类型 recall 均 1.0 证明）——
+  **扩表=行为变更**，按协议 §1 既有变更纪律下轮扩冻结语料时登记进
+  redteam.json；本轮以 tests/test_pii_planes.py TestMaskRuleFamiliesV2
+  独立合成值钉行为下限（真阳+近邻真阴），冻结语料三指标复测
+  0.9823/0.0000/1.0000 不回退。
+- **⑯ PII 规则表 v2 模式族扩表（M5-G1-2 授权裁决 2026-11-18）**：
+  src/memory_ecology/pii.py `_CREDENTIAL_RULES`/`_MASK_RULES` 按模式族扩七族
+  （v1 保守版 docstring 预告的「红队集进来后再扩表，随 evals/pii 一起过裁决」
+  即此，禁对具体探针写特例）——cn-mobile 族（+86 前缀 /-. 与空格分隔符 /
+  全角数字，REVIEW S40 点名漏检类）、email-obfuscated 族（`(at)`/`＠`）、
+  cn-id-card 族（18 位形状）、bank-card 族（13-19 位 Luhn 函数门，含 4-4-4-4
+  分组，排在 cn-id-card 后防身份证形误吃）、passport 族（E/G+8 位）、
+  address-labeled 族（住址/地址/居住地/家庭住址/现居 标签值）、credential
+  标签族（密码/口令/secret/access-key 入 password-assignment——**写入面
+  拒收同步生效**：赋值形命中即 quarantine 留账）。验收（evals/pii 三指标，
+  冻结语料 evals/corpora/pii_redteam_v1/，recipe 公开）：红队 recall
+  0.3097→0.9823（阈 ≥0.98；仅余无标签住址 2 例 golden `hard` 标注的已知
+  难例——宁漏不误）、注入面误掩码率 0.0000（阈 ≤0.05，基线不回退）、
+  精确率 1.0000 同报（0 FP）。每族真阳+近邻真阴钉 tests/test_pii_planes.py
+  TestMaskRuleFamiliesV2（独立合成值，不与冻结语料同值——防过拟合互证）。
+  **受影响**：①注入面 wire 载荷——含上述七族模式的条目 catalog/披露行出
+  wire 前被掩（FS 真相源逐字节不动，V4 掩码确定性→前缀封存不破）；
+  ②写入面 deposit/integrate 拒收集——credential 标签族四类赋值形加入拒收
+  （散文无赋值形不命中，宁漏不误）；③tools/eval.py --suite 合法值集新增
+  pii（M5-G1-2 授权自注册，registry ⑯ 命令线）。
+
+- **PII 双面防护落库（V7/⑯，M5-G1-1）**：新模块 `src/memory_ecology/pii.py`
+  承接蓝图 V7 按面分层——**写入面高危凭据拒收**挂 `store.WritePipeline.deposit`
+  与 `gates.integrate`（蓝图 ⑯ 机制行指定挂点；两处接线+config 键登记经裁决
+  授权，工作项文件白名单笔误修正）：私钥/长期 token/密码类模式命中 → 拒收
+  （不入暂存表/detail），原文复制进 `memories/quarantine/` + ledger gate1
+  `QUARANTINE` 行留账；deposit 拒收回执 `error=pii-credential-reject`（带
+  `rules`/`quarantined`，不回显凭据本体），integrate 报告新增增量字段
+  `pii_rejected`（>0 才出现，happy path 形态逐字节不动）。**注入面掩码默认开**
+  挂 `inject.assemble`：披露载荷出 wire 前掩码（email/手机号/存量凭据 →
+  `[pii:<rule>]`，确定性纯函数，V4 前缀封存不受影响），FS 真相源与溯源链逐字节
+  不动（⑱ 任务记忆不受损）；accounting 新增增量键 `pii_masked`（命中掩码的
+  条目 id）。**两个面均可经 eco.toml 显式关闭**（新配置键 `pii_inject_mask` /
+  `pii_write_reject`，config._DEFAULTS 登记；关闭=逐字节旧行为）；注入面关闭
+  生效时落 sys 账新 kind **`pii.mask-off`**（ledger.ACTIONS 登记，裁决授权
+  dwfq-a347df60-2）——老库 CHECK 世代冻结落不进该 kind，写入侧 try/except
+  吸收、accounting `pii_mask: "off"` 旗标兜底（handoff 同款边界）。路径/ID/
+  裸 token 字样写入面不拒、注入面不掩——⑱ 任务记忆原样入库断言钉在
+  `tests/test_pii_planes.py`（W1/W2/W3/I1/I2/I3 六组）。
+  受影响：**deposit / pack integrate 的凭据类输入默认被拒**（显式配置可关）；
+  inject 载荷默认掩码（FS 不动、只动 wire）；ledger_events 合法动作集
+  +`pii.mask-off`。
 - **新增 ⑱ 内部任务集 v1 冻结交付 `evals/corpora/tasks_v1/` + 判定脚本
   `evals/task_continuation.py` + `--suite task-continuation` 自注册
   （M4-G3-1）**：60 个确定性多步工具任务（5 域 × 12 实例，每任务 5 工具步

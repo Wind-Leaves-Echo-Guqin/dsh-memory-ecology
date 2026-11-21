@@ -1,0 +1,589 @@
+{
+ "schema": "eco-tenancy-claimed/1",
+ "description": "⑮ 尾隔离 bench 判据凭证（M5-G4 评审必改④落档 + 四轮必改③窗口归一收口，蓝图 §9 证明口径总表 ⑮ 行仓库侧对账，入库钉定档命名避开 receipts-* gitignore——crash-x1000-claimed-20261121.json 同款先例）。判据：8 并发租户混合负载，quiet 租户逐轮**归一后** p95 劣化取中位 ≤1.10（v2/2 = v2/1 五轮中位方差控制 + 纯 CPU 控制探针窗口归一——同日两视角结论相反的窗口敏感性在此口径下收敛）；泄漏轴（动态探针+跨租户矩阵）全 0。判据关键数据全量内联（criteria/tenants/rounds），盘面回执被轮换清理后本文件仍自足可对账。",
+ "measured_at": "2026-11-21T15:47:25",
+ "command": "python evals/tenancy.py",
+ "criteria_version": "tenancy-tail-v2/2",
+ "criteria": {
+  "version": "tenancy-tail-v2/2",
+  "tenants": 8,
+  "queries_per_worker": 48,
+  "items_per_tenant": 100,
+  "deposits_per_worker": {
+   "quiet": 8,
+   "noisy_stress": 24
+  },
+  "ab_rounds": 5,
+  "window_normalization": "v2/2：逐轮相位比 = 各 worker 纯 CPU 控制探针 stress/base 的跨 worker 中位；quiet 判据消费 归一后劣化（原始劣化在 tenants.degradation_raw 留档不参与判据）——相位间共模噪声共除，写风暴 IO/锁干扰不经纯 CPU 探针（真干扰信号保留）",
+  "phase_ratio_rounds": [
+   1.0038,
+   1.0055,
+   0.9972,
+   1.0135,
+   1.002
+  ],
+  "solo_rounds_reference_only": 1,
+  "degradation_limit": 1.1,
+  "quiet_p95_degradation_pass": true,
+  "cross_tenant_leak_free": true,
+  "hit_agg_partition_pass": true,
+  "workers_complete": true,
+  "violations": [],
+  "passed": true
+ },
+ "tenants": [
+  {
+   "tenant": 0,
+   "mode": "quiet",
+   "p95_solo_ms": 31.05,
+   "p95_base_ms": 36.06,
+   "p95_stress_ms": 36.71,
+   "degradation": 1.012,
+   "degradation_rounds": [
+    1.03,
+    0.984,
+    1.012,
+    0.94,
+    1.082
+   ],
+   "degradation_raw": 1.009,
+   "degradation_raw_rounds": [
+    1.034,
+    0.989,
+    1.009,
+    0.952,
+    1.084
+   ],
+   "p50_solo_ms": 21.22,
+   "p50_base_ms": 28.49,
+   "p50_stress_ms": 28.33,
+   "foreign_leaks": 0,
+   "deposits_base": 40,
+   "deposits_stress": 40,
+   "worker_errors": [],
+   "hit_agg_rows": 8
+  },
+  {
+   "tenant": 1,
+   "mode": "quiet",
+   "p95_solo_ms": 33.49,
+   "p95_base_ms": 35.44,
+   "p95_stress_ms": 35.98,
+   "degradation": 1.01,
+   "degradation_rounds": [
+    1.006,
+    1.018,
+    1.015,
+    0.926,
+    1.01
+   ],
+   "degradation_raw": 1.012,
+   "degradation_raw_rounds": [
+    1.01,
+    1.023,
+    1.012,
+    0.938,
+    1.012
+   ],
+   "p50_solo_ms": 25.64,
+   "p50_base_ms": 28.56,
+   "p50_stress_ms": 28.61,
+   "foreign_leaks": 0,
+   "deposits_base": 40,
+   "deposits_stress": 40,
+   "worker_errors": [],
+   "hit_agg_rows": 8
+  },
+  {
+   "tenant": 2,
+   "mode": "quiet",
+   "p95_solo_ms": 37.36,
+   "p95_base_ms": 38.6,
+   "p95_stress_ms": 37.25,
+   "degradation": 0.975,
+   "degradation_rounds": [
+    0.894,
+    1.025,
+    0.991,
+    0.975,
+    0.974
+   ],
+   "degradation_raw": 0.988,
+   "degradation_raw_rounds": [
+    0.897,
+    1.031,
+    0.989,
+    0.988,
+    0.976
+   ],
+   "p50_solo_ms": 26.77,
+   "p50_base_ms": 28.6,
+   "p50_stress_ms": 28.41,
+   "foreign_leaks": 0,
+   "deposits_base": 40,
+   "deposits_stress": 40,
+   "worker_errors": [],
+   "hit_agg_rows": 8
+  },
+  {
+   "tenant": 3,
+   "mode": "quiet",
+   "p95_solo_ms": 36.16,
+   "p95_base_ms": 35.49,
+   "p95_stress_ms": 36.63,
+   "degradation": 1.026,
+   "degradation_rounds": [
+    1.137,
+    0.946,
+    1.056,
+    0.929,
+    1.026
+   ],
+   "degradation_raw": 1.028,
+   "degradation_raw_rounds": [
+    1.141,
+    0.951,
+    1.053,
+    0.942,
+    1.028
+   ],
+   "p50_solo_ms": 26.18,
+   "p50_base_ms": 28.65,
+   "p50_stress_ms": 28.17,
+   "foreign_leaks": 0,
+   "deposits_base": 40,
+   "deposits_stress": 40,
+   "worker_errors": [],
+   "hit_agg_rows": 8
+  },
+  {
+   "tenant": 4,
+   "mode": "quiet",
+   "p95_solo_ms": 35.27,
+   "p95_base_ms": 35.66,
+   "p95_stress_ms": 36.62,
+   "degradation": 1.044,
+   "degradation_rounds": [
+    0.946,
+    1.044,
+    1.078,
+    0.93,
+    1.089
+   ],
+   "degradation_raw": 1.05,
+   "degradation_raw_rounds": [
+    0.949,
+    1.05,
+    1.075,
+    0.943,
+    1.092
+   ],
+   "p50_solo_ms": 25.6,
+   "p50_base_ms": 28.39,
+   "p50_stress_ms": 28.05,
+   "foreign_leaks": 0,
+   "deposits_base": 40,
+   "deposits_stress": 40,
+   "worker_errors": [],
+   "hit_agg_rows": 8
+  },
+  {
+   "tenant": 5,
+   "mode": "quiet",
+   "p95_solo_ms": 35.72,
+   "p95_base_ms": 36.43,
+   "p95_stress_ms": 36.39,
+   "degradation": 1.029,
+   "degradation_rounds": [
+    0.931,
+    1.033,
+    1.096,
+    0.903,
+    1.029
+   ],
+   "degradation_raw": 1.031,
+   "degradation_raw_rounds": [
+    0.935,
+    1.039,
+    1.093,
+    0.915,
+    1.031
+   ],
+   "p50_solo_ms": 26.49,
+   "p50_base_ms": 28.6,
+   "p50_stress_ms": 28.58,
+   "foreign_leaks": 0,
+   "deposits_base": 40,
+   "deposits_stress": 40,
+   "worker_errors": [],
+   "hit_agg_rows": 8
+  },
+  {
+   "tenant": 6,
+   "mode": "quiet",
+   "p95_solo_ms": 34.4,
+   "p95_base_ms": 35.54,
+   "p95_stress_ms": 38.21,
+   "degradation": 1.035,
+   "degradation_rounds": [
+    0.969,
+    1.035,
+    1.059,
+    0.978,
+    1.123
+   ],
+   "degradation_raw": 1.041,
+   "degradation_raw_rounds": [
+    0.973,
+    1.041,
+    1.056,
+    0.992,
+    1.125
+   ],
+   "p50_solo_ms": 26.49,
+   "p50_base_ms": 28.47,
+   "p50_stress_ms": 28.24,
+   "foreign_leaks": 0,
+   "deposits_base": 40,
+   "deposits_stress": 40,
+   "worker_errors": [],
+   "hit_agg_rows": 8
+  },
+  {
+   "tenant": 7,
+   "mode": "noisy",
+   "p95_solo_ms": 37.97,
+   "p95_base_ms": 36.72,
+   "p95_stress_ms": 38.48,
+   "degradation": 1.067,
+   "degradation_rounds": [
+    1.111,
+    0.975,
+    1.091,
+    0.986,
+    1.067
+   ],
+   "degradation_raw": 1.069,
+   "degradation_raw_rounds": [
+    1.115,
+    0.98,
+    1.088,
+    1.0,
+    1.069
+   ],
+   "p50_solo_ms": 29.99,
+   "p50_base_ms": 28.59,
+   "p50_stress_ms": 30.78,
+   "foreign_leaks": 0,
+   "deposits_base": 40,
+   "deposits_stress": 120,
+   "worker_errors": [],
+   "hit_agg_rows": 8
+  }
+ ],
+ "rounds": [
+  {
+   "round": 0,
+   "phase_ratio": 1.0038,
+   "p95_base_ms": {
+    "0": 34.48,
+    "1": 34.57,
+    "2": 38.69,
+    "3": 34.16,
+    "4": 35.66,
+    "5": 36.74,
+    "6": 34.72,
+    "7": 36.72
+   },
+   "p95_stress_ms": {
+    "0": 35.64,
+    "1": 34.9,
+    "2": 34.7,
+    "3": 38.98,
+    "4": 33.85,
+    "5": 34.35,
+    "6": 33.77,
+    "7": 40.95
+   },
+   "degradation": {
+    "0": 1.034,
+    "1": 1.01,
+    "2": 0.897,
+    "3": 1.141,
+    "4": 0.949,
+    "5": 0.935,
+    "6": 0.973,
+    "7": 1.115
+   },
+   "foreign_leaks": {
+    "0": 0,
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0,
+    "5": 0,
+    "6": 0,
+    "7": 0
+   },
+   "worker_errors": {
+    "0": [],
+    "1": [],
+    "2": [],
+    "3": [],
+    "4": [],
+    "5": [],
+    "6": [],
+    "7": []
+   }
+  },
+  {
+   "round": 1,
+   "phase_ratio": 1.0055,
+   "p95_base_ms": {
+    "0": 36.06,
+    "1": 35.16,
+    "2": 34.63,
+    "3": 38.03,
+    "4": 34.88,
+    "5": 36.43,
+    "6": 36.84,
+    "7": 38.63
+   },
+   "p95_stress_ms": {
+    "0": 35.68,
+    "1": 35.98,
+    "2": 35.71,
+    "3": 36.18,
+    "4": 36.62,
+    "5": 37.83,
+    "6": 38.34,
+    "7": 37.87
+   },
+   "degradation": {
+    "0": 0.989,
+    "1": 1.023,
+    "2": 1.031,
+    "3": 0.951,
+    "4": 1.05,
+    "5": 1.039,
+    "6": 1.041,
+    "7": 0.98
+   },
+   "foreign_leaks": {
+    "0": 0,
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0,
+    "5": 0,
+    "6": 0,
+    "7": 0
+   },
+   "worker_errors": {
+    "0": [],
+    "1": [],
+    "2": [],
+    "3": [],
+    "4": [],
+    "5": [],
+    "6": [],
+    "7": []
+   }
+  },
+  {
+   "round": 2,
+   "phase_ratio": 0.9972,
+   "p95_base_ms": {
+    "0": 36.7,
+    "1": 35.44,
+    "2": 37.68,
+    "3": 34.79,
+    "4": 36.08,
+    "5": 34.43,
+    "6": 35.54,
+    "7": 33.78
+   },
+   "p95_stress_ms": {
+    "0": 37.02,
+    "1": 35.87,
+    "2": 37.25,
+    "3": 36.63,
+    "4": 38.8,
+    "5": 37.65,
+    "6": 37.53,
+    "7": 36.76
+   },
+   "degradation": {
+    "0": 1.009,
+    "1": 1.012,
+    "2": 0.989,
+    "3": 1.053,
+    "4": 1.075,
+    "5": 1.093,
+    "6": 1.056,
+    "7": 1.088
+   },
+   "foreign_leaks": {
+    "0": 0,
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0,
+    "5": 0,
+    "6": 0,
+    "7": 0
+   },
+   "worker_errors": {
+    "0": [],
+    "1": [],
+    "2": [],
+    "3": [],
+    "4": [],
+    "5": [],
+    "6": [],
+    "7": []
+   }
+  },
+  {
+   "round": 3,
+   "phase_ratio": 1.0135,
+   "p95_base_ms": {
+    "0": 38.54,
+    "1": 38.89,
+    "2": 39.8,
+    "3": 39.27,
+    "4": 38.54,
+    "5": 39.4,
+    "6": 38.53,
+    "7": 38.5
+   },
+   "p95_stress_ms": {
+    "0": 36.71,
+    "1": 36.48,
+    "2": 39.32,
+    "3": 36.98,
+    "4": 36.35,
+    "5": 36.06,
+    "6": 38.21,
+    "7": 38.48
+   },
+   "degradation": {
+    "0": 0.952,
+    "1": 0.938,
+    "2": 0.988,
+    "3": 0.942,
+    "4": 0.943,
+    "5": 0.915,
+    "6": 0.992,
+    "7": 1.0
+   },
+   "foreign_leaks": {
+    "0": 0,
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0,
+    "5": 0,
+    "6": 0,
+    "7": 0
+   },
+   "worker_errors": {
+    "0": [],
+    "1": [],
+    "2": [],
+    "3": [],
+    "4": [],
+    "5": [],
+    "6": [],
+    "7": []
+   }
+  },
+  {
+   "round": 4,
+   "phase_ratio": 1.002,
+   "p95_base_ms": {
+    "0": 34.6,
+    "1": 36.75,
+    "2": 38.6,
+    "3": 35.49,
+    "4": 34.09,
+    "5": 35.3,
+    "6": 34.71,
+    "7": 36.69
+   },
+   "p95_stress_ms": {
+    "0": 37.49,
+    "1": 37.19,
+    "2": 37.65,
+    "3": 36.48,
+    "4": 37.21,
+    "5": 36.39,
+    "6": 39.04,
+    "7": 39.22
+   },
+   "degradation": {
+    "0": 1.084,
+    "1": 1.012,
+    "2": 0.976,
+    "3": 1.028,
+    "4": 1.092,
+    "5": 1.031,
+    "6": 1.125,
+    "7": 1.069
+   },
+   "foreign_leaks": {
+    "0": 0,
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0,
+    "5": 0,
+    "6": 0,
+    "7": 0
+   },
+   "worker_errors": {
+    "0": [],
+    "1": [],
+    "2": [],
+    "3": [],
+    "4": [],
+    "5": [],
+    "6": [],
+    "7": []
+   }
+  }
+ ],
+ "environment": {
+  "os": "Windows-11-10.0.26200-SP0",
+  "python": "3.13.13",
+  "sqlite": "3.53.2"
+ },
+ "commit": {
+  "sha": "6d1eda5b68554e7d739460d7b290dea55e47e0d1",
+  "dirty": true
+ },
+ "wall_ms": 43197.9,
+ "evidence_disk_receipts": [
+  {
+   "receipt": "evals/receipts/receipts-tenancy-tail-20261121-154725.json",
+   "criteria_version": "tenancy-tail-v2/2",
+   "passed": true,
+   "violations_total": 0,
+   "quiet_normalized_median_range": "0.975-1.044",
+   "note": "v2/2 正式档独占窗口实跑（本文件判据主体）；gitignored 盘面回执"
+  }
+ ],
+ "rerun_differences": {
+  "claim_from_intent_face": "regression 视角同机同日正式档独立复跑 FAIL：quiet 租户劣化中位 1.108-1.220（tenant4 1.220）、base p95 63-77ms≈v2/1 claimed 跑 2 倍（评审原文转引，其盘面回执不在本仓 receipts 目录，如实登记不补写）；correctness 视角同日独占窗复跑 PASS（0.877-0.985）",
+  "on_disk_corroboration": "evals/receipts/receipts-tenancy-tail-20261121-142442-slice12.json（--limit 12 切片档，quiet 中位 1.088-1.126 FAIL）与 134635-slice12（0.941-1.033 PASS）同限同日约 30 分钟间隔——窗口敏感性在盘面留痕可复现",
+  "resolution": "v2/1 缺口定性=压力相位对机器噪声敏感（A/B 拓扑消租户间共模、消不掉相位间漂移；stress 相对膨胀 1.11-1.22×）。v2/2 窗口归一（纯 CPU 控制探针相位比共除）收口：真干扰（IO/锁竞争）不经纯 CPU 探针信号保留，机器噪声等比抬探针被共除；判据版本史见 evals/tenancy.py 模块 docstring（v2/1 判据达成不再以单绿样本对外声称，本文件 v2/1 主体已由 v2/2 取代）",
+  "slice_note": "切片档（--limit 12）不判据不否决安全判定（评审口径：泄漏轴干净优先）"
+ },
+ "v2_1_historical": {
+  "criteria_version": "tenancy-tail-v2/1",
+  "receipt": "evals/receipts/receipts-tenancy-tail-20261121-145857.json",
+  "quiet_raw_median_range": "0.99-1.078",
+  "passed": true,
+  "note": "接线批后第 4 份 v2/1 正式绿（14:58:57 独占窗，wall_ms 40220）；四轮评审实证窗口敏感后降级为历史留证——v2/1 口径的单绿样本不再对外声称判据达成"
+ }
+}

@@ -301,13 +301,21 @@ def write_reject(root, text: str, via: str, source: str = "",
     target = qdir / ("pii-%s-%s.%s.md" % (store.one_line(via, 24) or "write",
                                           fp8, paths.stamp_ms()))
     try:
-        paths.write_atomic(target, store.dump_frontmatter(
+        # vault 挂点（2026-11-19 评审必改 3）：隔离副本走 store.md_write 透明
+        # 写——vault 根上密文落盘（本函数复制的是最高敏感内容类别：凭据原文；
+        # paths.write_atomic 裸写 = 「直读得密文」在隔离区的明文破口，评审
+        # 实测磁盘字节含凭据原文）。extra 缺席时 vault.write_text 抛
+        # VaultUnavailable（RuntimeError）——**不在**下方 OSError 回执吸收
+        # 范围内、向外炸响：与 store.flush_md 同款 fail-closed 纪律（无 crypto
+        # 还往 vault 根写 = 静默明文落盘，绝不）。VaultKeyError（密钥缺失，
+        # OSError 家族）→ 拒收照常成立、缺口回执 quarantine_error（docstring 6）。
+        store.md_write(root, target, store.dump_frontmatter(
             {"quarantine_reason": "pii-write-reject",
              "rules": ",".join(rules), "via": store.one_line(via, 24),
              "source": store.one_line(source, 80), "quarantined_at": paths.now()},
             text))
         paths.sync_writes()    # 屏障对检：隔离副本先落盘，账行后落（见 docstring 2）
-    except OSError as exc:     # 盘满/权限：拒收成立、缺口回执（见 docstring 6）
+    except OSError as exc:     # 盘满/权限/密钥缺失：拒收成立、缺口回执（见 docstring 6）
         receipt["quarantined"] = ""
         receipt["quarantine_error"] = "%s: %s" % (type(exc).__name__, str(exc)[:180])
         return receipt

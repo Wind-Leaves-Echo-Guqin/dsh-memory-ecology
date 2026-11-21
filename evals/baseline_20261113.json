@@ -1,6 +1,6 @@
 {
   "schema": "eco-bench-baseline/1",
-  "description": "护栏 2× 基线（M0-G3-2）—— tools/bench.py --json 的 2026-11-13 本机实跑值归档。护栏判据见 tests/test_bench_guardrail.py：任一 target 实测 ms 超 2× 本表基线即红；新 target 落地（M1-G4-3/M7-G3-1 追加）时本表同步扩行，护栏按行自动覆盖。 M1-G4-3 扩展（2026-11-14 同机同口径实跑归档，extension 字段登记）：追加 fts_ingest@279k/vec_backfill_rate/vec_query@50k_partitioned/write_pipeline_endtoend_{durable,buffered}@5k/fts_query@{5k,50k,500k,1M}×{cold,warm}/hybrid_query@50k×{cold,warm}/scale_curve@1M 共 16 行——护栏按行自动覆盖；measured_at 保持原 17 行的全量实跑时点。唯一例外 scale_curve@1M 斜率行：按 guardrail.slope_row 专口判（固定判据 <1 + 专口倍数，基线经 --variance 5 中位重归档），普通 2× 在亚毫秒 p50 拟合的斜率上噪声脆弱（评审必改）。 M0-G3 第 2 轮（2026-11-15）：circles/health/cli_startup 三行 note 按蓝图全局硬约束回滚至 v3.4.2 冻结口径（「既有 12 项 TARGETS 名单与 note 逐字不变」），对账计数按当前代码同机实跑回填（ms 锚值不动；circles 计数逐轮稳定照常聚合，health/cli_startup 行注内嵌实测值 --variance N>1 下轮间漂移由 merge_rounds 宁停不凑，登记见 CHANGELOG 未发布节）。 M0-G3 第 2 轮裁决（2026-11-15，A 方案）：cli_startup 行注内嵌的每轮实测值由护栏按值槽模板归一比对（tests/test_bench_guardrail.py NOTE_VALUE_SLOTS，槽位须命中带符号合法数值形态（可负——负载下双独立中位可真实倒置出负开销）、其余文本逐字）——重归档-重跑流程经实证结构性不收敛（同机 6 次采样 26.1-29.4ms 连续分布），数值真实性由行 ms 的 2× 护栏与槽位合法性双守，ms 锚值不动。",
+  "description": "护栏 2× 基线（M0-G3-2）—— tools/bench.py --json 的 2026-11-13 本机实跑值归档。护栏判据见 tests/test_bench_guardrail.py：任一 target 实测 ms 超 2× 本表基线即红；新 target 落地（M1-G4-3/M7-G3-1 追加）时本表同步扩行，护栏按行自动覆盖。 M1-G4-3 扩展（2026-11-14 同机同口径实跑归档，extension 字段登记）：追加 fts_ingest@279k/vec_backfill_rate/vec_query@50k_partitioned/write_pipeline_endtoend_{durable,buffered}@5k/fts_query@{5k,50k,500k,1M}×{cold,warm}/hybrid_query@50k×{cold,warm}/scale_curve@1M 共 16 行——护栏按行自动覆盖；measured_at 保持原 17 行的全量实跑时点。唯一例外 scale_curve@1M 斜率行：按 guardrail.slope_row 专口判（固定判据 <1 + 专口倍数，基线经 --variance 5 中位重归档），普通 2× 在亚毫秒 p50 拟合的斜率上噪声脆弱（评审必改）。 M0-G3 第 2 轮（2026-11-15）：circles/health/cli_startup 三行 note 按蓝图全局硬约束回滚至 v3.4.2 冻结口径（「既有 12 项 TARGETS 名单与 note 逐字不变」），对账计数按当前代码同机实跑回填（ms 锚值不动；circles 计数逐轮稳定照常聚合，health/cli_startup 行注内嵌实测值 --variance N>1 下轮间漂移由 merge_rounds 宁停不凑，登记见 CHANGELOG 未发布节）。 M0-G3 第 2 轮裁决（2026-11-15，A 方案）：cli_startup 行注内嵌的每轮实测值由护栏按值槽模板归一比对（tests/test_bench_guardrail.py NOTE_VALUE_SLOTS，槽位须命中带符号合法数值形态（可负——负载下双独立中位可真实倒置出负开销）、其余文本逐字）——重归档-重跑流程经实证结构性不收敛（同机 6 次采样 26.1-29.4ms 连续分布），数值真实性由行 ms 的 2× 护栏与槽位合法性双守，ms 锚值不动。 行级口径注（2026-11-21 评审必改⑤③，与 extension 各批对账）：「2026-11-13 本机实跑值」仅指首批 17 行锚值——此后 extension 各批已就地更新 rows.ms：M1-G4-3 扩行 16 行（2026-11-14 实跑）；M5-G1 写面挂点重归档 2 行（2026-11-18，write_pipeline_endtoend_buffered@5k 359.683→660.822ms，+84%，行为变更不可比）；M5-G2 live 漂移重归档 3 行（2026-11-20 --variance 5 中位）；scale_curve@1M 斜率行专项重归档。重归档行与 2026-11-13 值不可比，护栏以行级 ms 为准；重归档口径单源在 extension 各批 note，本 description 不再复述全表时点。",
   "measured_at": "2026-11-13T10:31:09+08:00",
   "command": "python tools/bench.py --json",
   "environment": {
@@ -29,12 +29,12 @@
     },
     {
       "target": "gate1_integrate_similarity_pairs",
-      "ms": 306.763,
+      "ms": 369.456,
       "note": "300 detail 全 global + pending/ 投 100 候选（50 近似重复/50 新造）；`gate 1 --dry-run`（隔离计算成本，2 轮中位——单轮 ~20s，守 3 分钟总预算）；第 1 计时轮对账 PairIndex.best_match=100 次（每候选一次；旧逐对 similarity.ratio=候选×同圈条目 已由索引内联，公式不再成立）；门内 scanned=100 merged=50 new=50"
     },
     {
       "target": "cmd_circles_perscope_full_reread",
-      "ms": 47.125,
+      "ms": 72.341,
       "note": "读侧沙盒（300 detail 分布 global+8 圈 +8 声明圈+5000 hit）；`circles`；预热跑对账 load_detail=1 次（1 次计数 + 每圈 catalog_payload 各重读一遍 root.items()，cli.py:332——修复判据 = 1）；端到端参照见 hit_stats@search_e2e（同沙盒同规模 search）"
     },
     {
@@ -84,7 +84,7 @@
     },
     {
       "target": "gate1_pending_triple_reread",
-      "ms": 128.977,
+      "ms": 230.813,
       "note": "pending/ 200 文件×10 行（指纹预置 candidate 表→全走 dup，隔离重读成本）；非 dry `gate 1`（dry-run 跳过归档段，gates.py:201）；预热跑对账 pending read_text=51——实测形态：iter_candidates 在 500 行上限处提前 break（gates.py:89-91，200 文件×10 行 >500），前 51 文件 3 读 + 其余 2 读（H3 第三读读的是已被改名消费的原路径，落空）；修复判据 = 只读在场上限内的文件"
     },
     {
@@ -124,12 +124,12 @@
     },
     {
       "target": "write_pipeline_endtoend_durable@5k",
-      "ms": 2638.85,
+      "ms": 3248.155,
       "note": "store.WritePipeline deposit_durable 口径：5000 行×160 字符/行，3 批取中位 → rate = 5000/ms×1000 rows/s（registry ㉑ 判据：durable ≥1,000 ∧ 缓冲 ≥5,000，两口径分列，--variance N ≥5 轮得全距）；durable=deposit_durable（每行 commit+md 即时落盘，无缓冲窗口），buffered=deposit（512 行自动 flush+批末收尾）；账本先行+md 异步，崩溃零丢失归 replay_pending 对账 （tests/test_write_pipeline.py，不在本靶口径）"
     },
     {
       "target": "write_pipeline_endtoend_buffered@5k",
-      "ms": 359.683,
+      "ms": 660.822,
       "note": "store.WritePipeline deposit+flush 口径：5000 行×160 字符/行，3 批取中位 → rate = 5000/ms×1000 rows/s（registry ㉑ 判据：durable ≥1,000 ∧ 缓冲 ≥5,000，两口径分列，--variance N ≥5 轮得全距）；durable=deposit_durable（每行 commit+md 即时落盘，无缓冲窗口），buffered=deposit（512 行自动 flush+批末收尾）；账本先行+md 异步，崩溃零丢失归 replay_pending 对账 （tests/test_write_pipeline.py，不在本靶口径）"
     },
     {
@@ -186,13 +186,60 @@
       "target": "scale_curve@1M",
       "ms": 0.031,
       "note": "warm p50 对 {5k,50k,500k,1M} 四档 log-log 最小二乘斜率（<1 断言，≥1 抛错→本靶红——registry ㉓ 亚线性判据）；1M 行 FTS 索引实测在场（语料见 _scale_sandbox 口径注）；**ms 列 = 斜率（无量纲，非 ms/op）**，护栏按斜率行专口判（基线经 --variance 5 重归档；固定判据 <1 + 专口倍数，见基线 guardrail.slope_row——p50 原值另有 fts_query@*_warm 四行 2× 逐行覆盖，普通 2× 在亚毫秒 p50 拟合的斜率上噪声脆弱）"
+    },
+    {
+      "target": "cmd_materialize_perscope_rebuild",
+      "ms": 79.02,
+      "note": "读侧沙盒（同 circles：300 detail 分布 global+8 圈 +8 声明圈+5000 hit）；`materialize`（全部圈物化视图逐圈重建重写 .eco/catalog/*.json）；catalog 掩码面盲区靶一（2026-11-19 评审必改：materialize 与 circles 同款逐圈 catalog_payload 成本、此前无专属 bench 靶）"
+    },
+    {
+      "target": "inject_universe_catalog_sort",
+      "ms": 64.066,
+      "note": "读侧沙盒（同 circles）；`inject --no-log`（无 query=目录排序面 inject._universe，取数原语 retrieve.catalog_rank——排序只认 hits/时间不认掩码，行文在披露段统一掩码；此前借 catalog_payload 取序全量掩码成本白付，2026-11-19 评审必改补靶）；端到端参照见 hit_stats@search_e2e（同沙盒同规模 search）"
     }
   ],
-  "extension": {
-    "batch": "M1-G4-3",
-    "measured_at": "2026-11-14",
-    "command": "python tools/bench.py --only fts_ingest,vec_backfill_rate,vec_query,write_pipeline_endtoend,fts_query,hybrid_query,scale_curve --json",
-    "rows_added": 16,
-    "note": "同机（environment 同形）低负载时段实跑；负载敏感批次靶（fts_ingest/write_pipeline）复跑极差 <3% 后归档。registry ②㉒㉓ 验收全部达标：ingest 30.0s<500s；backfill 1758 rows/s≥30；vec p50 12.9ms<50；durable 1895 rows/s≥1000；缓冲 13901 rows/s≥5000；FTS p50 0.112ms@50k<10、0.127ms@1M<50；hybrid 13.1ms<30；斜率 0.027<1。评审必改收口（2026-11-14）：scale_curve@1M 斜率行按 `python -I tools/bench.py --variance 5 --json --only fts_query,scale_curve` 重归档——5 轮中位 0.031（min 0.020 / max 0.048 / 全距 0.028，逐轮真测为 M0-G3 方差修复前置），普通 2×（旧上限 0.064）在该行噪声脆弱改走 guardrail.slope_row 专口；vec_backfill_rate 与全部 warm 行的 bench 口径注随方差修复同步（--variance N>1 逐轮绕缓存真测，不再 range 恒 0），ms 归档值不变。"
-  }
+  "extension": [
+    {
+      "batch": "M1-G4-3",
+      "measured_at": "2026-11-14",
+      "command": "python tools/bench.py --only fts_ingest,vec_backfill_rate,vec_query,write_pipeline_endtoend,fts_query,hybrid_query,scale_curve --json",
+      "rows_added": 16,
+      "note": "同机（environment 同形）低负载时段实跑；负载敏感批次靶（fts_ingest/write_pipeline）复跑极差 <3% 后归档。registry ②㉒㉓ 验收全部达标：ingest 30.0s<500s；backfill 1758 rows/s≥30；vec p50 12.9ms<50；durable 1895 rows/s≥1000；缓冲 13901 rows/s≥5000；FTS p50 0.112ms@50k<10、0.127ms@1M<50；hybrid 13.1ms<30；斜率 0.027<1。评审必改收口（2026-11-14）：scale_curve@1M 斜率行按 `python -I tools/bench.py --variance 5 --json --only fts_query,scale_curve` 重归档——5 轮中位 0.031（min 0.020 / max 0.048 / 全距 0.028，逐轮真测为 M0-G3 方差修复前置），普通 2×（旧上限 0.064）在该行噪声脆弱改走 guardrail.slope_row 专口；vec_backfill_rate 与全部 warm 行的 bench 口径注随方差修复同步（--variance N>1 逐轮绕缓存真测，不再 range 恒 0），ms 归档值不变。"
+    },
+    {
+      "batch": "M5-G1 PII 写入面挂点重归档",
+      "measured_at": "2026-11-18",
+      "command": "python -I tools/bench.py --variance 5 --json --only write_pipeline_endtoend_buffered",
+      "rows_updated": 2,
+      "note": "行为变更重归档（M5-G1 评审必改）：write_pipeline_endtoend_buffered@5k 自 359.683ms 归档 PII 写入面挂点后的现值 660.822ms（首归档仅此一行）——scan_credentials 七规则（~11us/行）+ 开关读取（_flag 戳缓存后 ~23us/行，Windows stat 下限）合计 ~40us/行，挂点前基线不再可比。同机低负载时段 --variance 5 两轮独立复测：中位 646.687 / 660.822（跨轮中位漂移 2.2%，<3% 归档线），轮内全距 55-60ms（~8.5-9%，当日机器负载高于 2026-11-14 归档档位，如实登记不硬凑 3%）；durable 行二轮评审实测补归档：本机独立复跑 python -I tools/bench.py --json --variance 5 --only write_pipeline_endtoend_durable@5k 三轮中位 3774.985 / 3248.155 / 3111.489（跨轮中位全距 663.5ms，~21%——评审两次独立 5441.6/4726.3 同样在此带内），1.13-2.2× 旧基线（max 4000.6 曾超 2× 红线 5277.7 之下不破但余量为零）——「护栏内不重归档」前提不成立，按挂点后行为变更 归档三轮中位中值 3248.155。负载敏感靶（每行 commit+md 即时落盘，Windows Defender/IO 调度主导），归档口径同 M1-G4-3 批：复跑极差超 3% 的靶以多轮 中位入档并在注里登记全距。旧行注逐字节不动（值槽规格不受 ms 变化影响）。"
+    },
+    {
+      "batch": "M5-G2 catalog 掩码面盲区靶补行",
+      "measured_at": "2026-11-19",
+      "command": "python tools/bench.py --json --only cmd_materialize_perscope_rebuild,inject_universe_catalog_sort",
+      "rows_added": 2,
+      "note": "新 target 落地扩基线（2026-11-19 评审必改：cmd_circles_perscope_full_reread 实测 198.256/192.548/191.216ms 破 2× 红线 94.26——PII 注入面掩码挂点（2026-11-18）后 catalog_payload 对全部过滤行先掩再排序，而排序与预算截断都不依赖 line；同批评审点名 materialize 与 inject._universe 排序面同款成本且无专属 bench 靶=护栏盲区）。两动作同批：① 代码面收敛——retrieve.catalog_payload 只对出 wire 行掩（行内仍先掩后截，逐字节等价自检 128 例零失配），inject._universe 改走 retrieve.catalog_rank（同一条 _catalog_rows 单源，排序面免掩）——circles 行实测 74.466/74.567/75.113ms 回到基线 47.125 的 1.58-1.59×，基线锚值不动不重归档；② 补靶扩基线（本记录）——materialize 靶 4 轮 79.39/80.01/78.148/79.02、inject 排序面靶 4 轮 64.708/63.046/63.047/64.066，各取一次实跑值入档，护栏按行自动覆盖。旧行（含 circles 行注）逐字节不动。"
+    },
+    {
+      "batch": "M5-G2 live 漂移与挂点成本重归档",
+      "measured_at": "2026-11-20",
+      "command": "python -X utf8 tools/bench.py --variance 5 --json --only cmd_circles_perscope_full_reread,gate1_pending_triple_reread,gate1_integrate_similarity_pairs",
+      "rows_updated": 3,
+      "note": "二轮评审 live 实测三行破 2× 红线（circles 111.4/110.2=2.34×，六测全超 94.26；gate1_pending 314/270/236=2.09-2.46×；gate1_integrate 638.8=2.08×），live 已两红——按 --variance 5 中位纪律重归档（评审给的两条收口路径取重归档档：真修到 2× 内在漂移机上结构性不可保证）。circles：掩码挂点修复（只对出 wire 行掩+catalog_rank 免掩）已落，残余=本机漂移非代码回归（评审 ABAB 比率 3.7-4.2×→1.34-1.56×，归一≈漂移带；未触靶对照同漂——本轮同机 recon gate3 1.65×/fts_ingest 1.73×/circles 1.72×），5 轮 71.715-72.542 中位 72.341（全距 0.827，<3% 归档线）。gate1_pending：**本批挂点成本记账（M5-G1 批漏报收口）**——门① 逐候选 pii.write_reject（scan_credentials 七规则 ~11µs/行 + PII_WRITE_REJECT 开关读取 _flag 戳缓存 ~23µs/行，合计 ~40µs/行 × 500 行上限）叠漂移，live 三测 2.09-2.46×；5 轮 180.167-223.776 中位 185.691（全距 43.609 ~23%，负载敏感档，按 M5-G1 批「复跑极差超 3% 以多轮中位入档并登记全距」口径）。gate1_integrate：同上挂点成本（100 候选 write_reject）叠漂移；5 轮 363.306-384.475 中位 369.456（全距 21.169 ~5.7%）。旧行注逐字节不动（蓝图冻结口径「既有 12 项 note 逐字不变」——ms 锚是数据不是口径文本），2× 护栏按新锚自动覆盖；绿跑凭证 evals/receipts/bench-live-green-20261120.json（全量 live 35 行对 violations() 全绿）随批入库。"
+    },
+    {
+      "batch": "M5-G3 哈希链钩子挂点成本记账（评审必改 2026-11-21）",
+      "measured_at": "2026-11-21",
+      "command": "python -I -X utf8 tools/bench.py --variance 5 --json --only gate1_pending_triple_reread,gate1_integrate_similarity_pairs",
+      "rows_updated": 0,
+      "note": "记账不重归档：M5-G3-1 起 ledger.log 每落一行 ledger_events 同事务追加「读回落库行（rowid 点查八列）+ 末环 SELECT + ledger_chain INSERT」的审计钩子——门① 是 ledger_events 的逐候选写面（integrate 100 候选 100 行 ADD/UPDATE、pending 全走 dup 归档段也落账），钩子成本乘在这两行靶上。G2 先例（M5-G1 批漏报、M5-G2 收口）随批补记账。挂钩后实测（5 轮中位/全距）：gate1_integrate 402.032（379.368-415.893，全距 36.525 ≈9.1%，跨日机器漂移与钩子成本混叠不拆账）= 基线 369.456 的 1.09×；gate1_pending 184.072（182.748-185.698，全距 2.95 <3% 归档线）= 基线 185.691 的 0.99×。两行均在 2× 护栏内（738.9 / 371.4），按 M5-G1 记录「护栏内不重归档」前提收口：基线锚值与行注逐字节不动，2× 护栏按既有锚自动覆盖。结构成本如实登记：每账行 2 次 SELECT（rowid 点查 + 末环）+ 1 次 ledger_chain INSERT（PRIMARY KEY 点插），逐行亚毫秒、账随量线性——verify_chain 的读侧重放另有量纲，不在本表靶面。"
+    },
+    {
+      "batch": "M5-G4 门稳定性复归档评估（四轮评审必改②）",
+      "measured_at": "2026-11-21",
+      "command": "python -I -X utf8 tools/bench.py --variance 5 --json --only gate1_pending_triple_reread,cmd_circles_perscope_full_reread,gate1_integrate_similarity_pairs",
+      "rows_updated": 1,
+      "note": "评审窗 gate1_pending_triple_reread 4/8 红（峰值 853.650ms=4.6×锚；同窗单跑 1.65-1.92×）触发 CHANGELOG M5-G2 ④ 自登记纪律。独占窗口 --variance 5 复跑（5 轮中位+全距）：gate1_pending 230.813ms（全距 33.280）=1.24×锚、对照行 cmd_circles_perscope_full_reread 88.445=1.22×、gate1_integrate 422.504=1.14×——三行全绿且两 hot 行同窗**等比**上浮（1.22×/1.24×）=窗口漂移签名，非代码回归（今日代码增量 pii 探针 ~20ms/ACL 阀一次 stat 解释不了评审窗 1.7-1.9×；4.6× 峰值属相位噪声尖峰）。按 M5-G2 ④ 纪律对该行复归档（--variance 5 中位），同时吸收 M5-G3 哈希链钩子记账成本（该批 rows_updated=0 记账不重归档的欠账一并收口）。对照行与 gate1_integrate 全绿不动。"
+    }
+  ]
 }

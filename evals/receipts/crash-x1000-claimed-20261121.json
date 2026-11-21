@@ -1,0 +1,109 @@
+{
+ "schema": "eco-crash-x1000-receipt/1",
+ "description": "⑰ crash 注入 ×1,000 property 的正式口径凭证（M5-G3-4 组收口登记，蓝图 §5.1:976 仓库侧对账三项之一，入库钉定档命名避开 receipts-* gitignore——bench-live-green-20261120.json 同款先例）。**性质如实钉定：这是「一方声称全量 PASS、三方切片、未复验」的在案凭证，不是复验凭证**——判据实现单源在 evals/crash.py（CRITERIA_VERSION=crash-property-v1/1），本文件只存跑记录指针与口径差异登记，不新增任何复跑。",
+ "measured_at": "2026-11-21（汇总收口登记时点；被引用回执的实跑时点见各 created_utc）",
+ "caliber": {
+  "criteria_version": "crash-property-v1/1",
+  "dataset": "crash-property/1（注入矩阵合成在代码内，计划 sha256=4ca9d2cba26cddbe567697d6ce89517e70562a343106e863c27b621d67181220）",
+  "composition": "1,000 案 = 进程内 986 案（六中断窗轮转 + guard 降版内插 39 案，stride=25）+ 真进程 os._exit(67) 固定矩阵 14 案（盘面回执 trials_inproc=986 / trials_guard=39 / trials_real=14，guard 内插在 986 之内）",
+  "six_criteria": "无撕裂态 ∧ 账实一致 ∧ 零丢失 ∧ 恢复演练 diff 为空 ∧ guard 降版本必拒 ∧ 真进程注入——六判据全部 ✓ 于全部七份盘面回执",
+  "command": "python -I -X utf8 evals/crash.py --json（--limit 切进程内档为开发切片；None=正式口径恰 1,000）"
+ },
+ "environment": {
+  "commit": "e799b2265a9ccbe69dac169c105229c30e1648a1",
+  "commit_dirty": true,
+  "platform": {
+   "system": "win32",
+   "python": "3.13.13"
+  },
+  "hardware": "Windows-11 AMD64 cpu=32"
+ },
+ "evidence_full_runs": [
+  {
+   "receipt": "evals/receipts/receipts-crash-20261121-062839-603-26976.json",
+   "created_utc": "2026-11-20T22:28:39Z",
+   "limit": null,
+   "trials_total": 1000,
+   "violations_total": 0,
+   "passed": true
+  },
+  {
+   "receipt": "evals/receipts/receipts-crash-20261121-065225-801-42244.json",
+   "created_utc": "2026-11-20T22:52:25Z",
+   "limit": null,
+   "trials_total": 1000,
+   "violations_total": 0,
+   "passed": true
+  }
+ ],
+ "evidence_slice_runs": [
+  {
+   "receipt": "evals/receipts/receipts-crash-20261121-063203-465-11628.json",
+   "created_utc": "2026-11-20T22:32:03Z",
+   "limit": null,
+   "note": "全量档第二跑（与上格同构成，非切片）",
+   "trials_total": 1000,
+   "violations_total": 0,
+   "passed": true
+  },
+  {
+   "receipt": "evals/receipts/receipts-crash-20261121-064237-180-32140.json",
+   "created_utc": "2026-11-20T22:42:37Z",
+   "limit": 60,
+   "trials_total": 74,
+   "violations_total": 0,
+   "passed": true
+  },
+  {
+   "receipt": "evals/receipts/receipts-crash-20261121-064449-621-17404.json",
+   "created_utc": "2026-11-20T22:44:49Z",
+   "limit": 40,
+   "trials_total": 54,
+   "violations_total": 0,
+   "passed": true
+  },
+  {
+   "receipt": "evals/receipts/receipts-crash-20261121-065018-664-10116.json",
+   "created_utc": "2026-11-20T22:50:18Z",
+   "limit": 30,
+   "trials_total": 44,
+   "violations_total": 0,
+   "passed": true
+  },
+  {
+   "receipt": "evals/receipts/receipts-crash-20261121-065100-045-9412.json",
+   "created_utc": "2026-11-20T22:51:00Z",
+   "limit": 25,
+   "trials_total": 39,
+   "violations_total": 0,
+   "passed": true
+  }
+ ],
+ "claim_vs_disk": {
+  "claim_from_intent_face": "M5-G3 意图方声称已全量实跑、六判据全 ✓，声称构成数字 1000=957+39+4",
+  "on_disk_receipts": "盘面回执构成 1000=986（含 guard 内插 39）+14 真进程",
+  "discrepancy": "声称构成数字与盘面回执不一致，如实登记不裁决——盘面回执是唯一物证，六判据 ✓ 以盘面为准；声称数字的来源（早于矩阵冻结的旧构成或转抄误差）未在盘面留痕",
+  "slice_faces": "ask 转述：correctness/robustness/regression 三方分别只跑 --limit 30/40/25 切片并明确标注全量未跑——盘面切片回执为 60/40/30/25 四份，30/40/25 与其中三份对应（face→limit 归属未在盘面标注，如实登记不补写）"
+ },
+ "verification_status": "一方声称全量 PASS、三方切片 → **修复后工作树三方全量复跑已 ✓**（072556/072605 两份 limit=None 回执在案，六判据全 ✓、violations=0）、汇总人未自跑任何 crash 档（证据全为盘面引用）。被引用回执全部 commit_dirty=True（M5-G3 工作区，非提交点树）。**提交点树复验承诺（本凭证自钉，待执行）**：提交点树上脚本统一跑 `python -I -X utf8 evals/crash.py --json` 后，在本字段追加指向提交点树新盘面回执的指针并落档——该追加发生在 commit 之后，本批（评审 S_eff=88 必改批）落档时提交点尚不存在，如实登记为待办而非已完成。评审必改批（manifest 盘符段/reparse 校验、replay lossy 降级、snapshot/restore 收回执与轮转、quick_check 折叠）的行为面由 tests/test_backup.py（19 案，含 quick_check 折叠/降级钉）/tests/test_wal.py（28 案，含手植意图越界 fail-closed 钉）单文件自验与全量门（ledger-chain/wal/backup 三组入 run_tests GROUPS）拦截。",
+ "evidence_full_runs_workspace_rerun": [
+  {
+   "receipt": "evals/receipts/receipts-crash-20261121-072556-418-26156.json",
+   "created_utc": "2026-11-20T23:25:56Z",
+   "limit": null,
+   "trials_total": 1000,
+   "violations_total": 0,
+   "passed": true,
+   "note": "评审必改修复后工作树复跑（robustness/security/regression 三方各自全量，六判据全 ✓）；commit 仍 e799b22+dirty（提交点树复验另起）"
+  },
+  {
+   "receipt": "evals/receipts/receipts-crash-20261121-072605-395-10840.json",
+   "created_utc": "2026-11-20T23:26:05Z",
+   "limit": null,
+   "trials_total": 1000,
+   "violations_total": 0,
+   "passed": true,
+   "note": "同上档第二跑；两份全量回执 trials_total=1000/violations_total=0/passed=true 经盘面核验（评审汇总人复核引用一致）"
+  }
+ ]
+}
