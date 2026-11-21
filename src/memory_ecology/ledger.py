@@ -11,6 +11,18 @@
     extrude 淹了，导致"门在跑"看起来像"门在工作"。`effective()` 只数真实动作。
   - 每张门账都有 `gate` 概念：R4 后由 `ledger_events.gate` 列承载（gate1..gate4/sys），
     旧表名只活在兼容视图里，便于迁移与 GUI 复用。
+  - **哈希链审计账（M5-G3-1，上限表·⑯）**：`ledger.log` 每写一行 `ledger_events`，
+    顺带把**实际落库行**读回、串进 sha256 链（prev=链上最后一环），落专账
+    `ledger_chain(event_rowid, chain)`——链哈希占专账的 **chain 列**（蓝图⑯
+    机制行已随 M5-G3 评审必改修正为「审计链=ledger_chain 专账」）。此 chain
+    列与统一账的 `chain` 列**同名异义**：后者是 M1-G1-1 的事件链指针
+    （SUPERSEDE→RESTORE 前后环、handoff 前驱节点），值形态被
+    test_r4_ledger/test_handoff 钉死，不能复用——防篡改链落专账同名列，两链
+    并行不混。验证走 `verify_chain()`：入链段任一
+    bit 翻转必红（账行内容/链值/账行被删三形）；未入链段（迁移裸 SQL、审计行
+    落败缺口）如实注记不计红；无钥链可被持库写权者整体重算（rebase）——如实
+    注记，不防持钥恶意者。fail-open：审计行落不上不阻断账写，缺口在 verify
+    的 uncovered 里现身，绝不静默吞成「已入链」。
 
 **只读打开**走 `paths.connect_ro`（mode=ro），GUI 与体检绝不升级为写锁。
 """
@@ -50,7 +62,9 @@ GATES = {
 #   note       人读备注（各账旧 note/reason/detail 列）
 #   evidence   结构化凭据（门② 的 L1 预览对账凭据就落这里；⑩ evidence 地基）
 #   chain      事件链指针（SUPERSEDE→RESTORE 这类前后环；随 migrate-ledger
-#              一次性迁移重建，本项先占列）
+#              一次性迁移重建，本项先占列）。防篡改哈希链**不落本列**——值
+#              形态被 test_r4_ledger/test_handoff 钉死，防篡改链落 ledger_chain
+#              专账的同名 chain 列（模块 docstring「哈希链审计账」，M5-G3-1）。
 # 物理表是普通 rowid 表——⑩「溯源到账本行号级」的地基（rowid 即行号）。
 # 枚举是全仓唯一事实源：GATES[].effective ⊆ ACTIONS[gate]（test_r4_ledger 钉住）。
 ACTIONS = {
@@ -70,7 +84,13 @@ ACTIONS = {
             # 由 ux_ledger_handoff_step 唯一索引 + handoff._land 的前驱检查
             # 承担（Report 是账行+rel 边的只读投影，无第二真相源）。
             "handoff.contract", "handoff.prepare", "handoff.ack",
-            "handoff.outcome"),
+            "handoff.outcome",
+            # PII 注入面掩码关闭留痕（V7/⑯，M5-G1-1；裁决授权 dwfq-a347df60-2）：
+            # 安全相关状态变化必须进审计账——掩码关了而账本面无账即审计漏洞。
+            # 老库 CHECK 世代冻结落不进本 kind（handoff 同款边界）：写入侧
+            # try/except 吸收、accounting 旗标兜底（inject._account），注入绝不
+            # 因审计行炸掉。
+            "pii.mask-off"),
 }
 
 # CHECK 一条式：每个账门一个 (gate, action∈枚举) 析取支——未知 (gate, action)
@@ -183,6 +203,52 @@ _LEDGER_EVENTS_SCHEMA = [
         chain TEXT NOT NULL DEFAULT '',
         CHECK (%s))""" % _LEDGER_EVENTS_CHECK,
 ]
+
+# ── 哈希链审计账（M5-G3-1，上限表·⑯）────────────────────────────────
+# ledger.log 每写一行 ledger_events 就读回**实际落库行**（哈希钉的是库里的
+# 字节，不是写侧意图——触发器/列默认值改了内容也逃不掉），串进 sha256 链：
+#
+#     chain_N = sha256( chain_{N-1} \0 rowid_N \0 八列文本 \0 连接 )
+#
+# 首环 prev=genesis（空串）。rowid 入哈希：同内容同行序的两行不共享链值，
+# 删行后 rowid 被复用也会撞上旧链值必红。chain_{N-1} 恒为 64 位 hex、rowid
+# 恒为数字，两个 \0 定界符无歧义；内容里即便出现 \0 也只是字节串拼接——
+# 哈希绑定的是落库字节本身，拆分歧义不影响翻转检测。
+#
+# **为什么落专账而不写 ledger_events.chain 列**：那列是 M1-G1-1 预占的事件链
+# 指针（cli._ledger_chain_rebuild 写前驱 rowid、handoff._land 写前驱节点），
+# 值形态被 test_r4_ledger/test_handoff 钉死——同名异义两链并行，各管各的。
+# **范围**：只罩 ledger_events（治理账本体）。hit/inject_event/cost 等
+# 遥测账不入链——量级与造证价值不成比例（inject_event 每请求一行）。
+# 兼容视图路由（log(conn, "gate_log", …)）仓库内无调用方（grep 实证）；
+# 裸 SQL/migrate-ledger 的直插绕过本钩子 → verify_chain 的 uncovered 如实
+# 注记，不假装在链上。
+# **代际与演进**：表随 open_rw 的 CREATE IF NOT EXISTS 在老库补建（watermark
+# 同款，无 CHECK 世代问题——本表无动作枚举可烘）；_CHAIN_COLS 按名钉死八列，
+# 未来 ledger_events 追加列不改变旧链值的重算输入（列演进≠全链翻红）。
+# **已知边界**（如实登记）：①ledger_events 无 INTEGER PRIMARY KEY，VACUUM
+# 可能重排 rowid——仓库内无 VACUUM 调用点（grep 实证），运维手工 VACUUM 后
+# verify 会报整段 orphaned/uncovered（红给运维看，方向安全）；②migrate-ledger
+# 的 chain 重建（cli._ledger_chain_rebuild）会 UPDATE 已入链行的 chain 列 →
+# verify 必红——升级窗口里「先写新账后迁旧账」的已知形态，verify 给出
+# broken_at 行号供人工核对，不做静默豁免。
+_LEDGER_CHAIN_SCHEMA = [
+    """CREATE TABLE IF NOT EXISTS ledger_chain(
+        event_rowid INTEGER PRIMARY KEY, chain TEXT NOT NULL)""",
+]
+
+# 链哈希覆盖的列（按名钉死，见上「代际与演进」）；与 test_r4_ledger 的八列
+# 字段集同源，但独立成常量——字段集统一是那边的验收口径，这里是哈希输入，
+# 两处钉的是同一物理列集，不互为引用免得互相牵动。
+_CHAIN_COLS = ("ts", "gate", "action", "target", "subject_id",
+               "note", "evidence", "chain")
+_CHAIN_GENESIS = ""          # 首环 prev：链表为空即从空串起链
+
+# verify 输出恒带的如实注记（蓝图⑯「不防持钥恶意者，rebase 如实注记」）：
+# 常量结构化进返回值，让注记不可能被调用方"忘掉"。
+_REBASE_NOTE = ("无钥哈希链：持库写权者可整体重算（rebase）伪造连续链——"
+                "本账防损坏、留篡改造证，不防持钥恶意者（上限表·⑯ 如实注记）")
+
 
 _INDEXES = [
     "CREATE INDEX IF NOT EXISTS ix_hit_id ON hit(id)",
@@ -311,9 +377,10 @@ def _ensure_unified_views(conn) -> None:
 
 
 def open_rw(db: Path) -> sqlite3.Connection:
-    """**唯一写入口**。建表 + 索引幂等 + 向前迁移 + 五账一形（R4）。"""
+    """**唯一写入口**。建表 + 索引幂等 + 向前迁移 + 五账一形（R4）+ 哈希链账
+    （M5-G3-1，ledger_chain 随 CREATE IF NOT EXISTS 在老库补建）。"""
     conn = paths.connect(db)
-    for stmt in _SCHEMA + _LEDGER_EVENTS_SCHEMA:
+    for stmt in _SCHEMA + _LEDGER_EVENTS_SCHEMA + _LEDGER_CHAIN_SCHEMA:
         conn.execute(stmt)
     for stmt in _INDEXES:
         conn.execute(stmt)
@@ -354,7 +421,8 @@ def open_ro(db: Path):
 # 上限 64 设防长驻进程无界增长；超限整体清空（下次 miss 多查一次 PRAGMA，
 # 只慢不对）。线程安全同 paths._TS_MEMO 口径：GIL 下 dict 读写原子，最坏是
 # 重复算一次；cursor 按连接缓存一个由 log 独占（Connection.execute 每次现建
-# Cursor 对象，复用省掉这笔；log 只写不取，与调用方的读游标互不干扰）。
+# Cursor 对象，复用省掉这笔；log 自写自取——审计钩子的账行读回与链行落账
+# 也走它（M5-G3-1），仍与调用方的读游标互不干扰）。
 # 「同一连接不存在并发写线程」这条不变式**两层钉死**：①设计层——单写入方
 # （__init__.py 不变量 2：一个根同时只有一个写者，进程内写路径都在同一线程
 # 顺序调 log）；②机制层——sqlite3.connect 默认 check_same_thread=True，跨线程
@@ -369,6 +437,39 @@ _LOG_PLAN_LIMIT = 64
 # 与调用方的字面量，这道闸把拼接注入面钉死；校验只在 (连接,表) 缓存 miss 时
 # 做一次，热路径零成本。
 _TABLE_NAME_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
+
+
+def _chain_hash(prev_chain: str, rowid: int, values) -> str:
+    """链哈希本体（写侧入链与 verify_chain 重算共用，口径只有这一份）。"""
+    import hashlib
+    h = hashlib.sha256()
+    h.update(prev_chain.encode("utf-8"))
+    h.update(b"\x00%s\x00" % str(rowid).encode("ascii"))
+    h.update("\x00".join(str(v) for v in values).encode("utf-8"))
+    return h.hexdigest()
+
+
+def _chain_append(cur, rowid: int) -> None:
+    """账行入链（M5-G3-1，log 的审计钩子本体）。
+
+    读回**实际落库行**（哈希钉库里的字节，不是写侧 dict——列默认值/触发器
+    改了内容也逃不掉）→ 取链上最后一环 → 落 ledger_chain。全程走 log 的独占
+    cursor，行不落账不入；调用方（log）的事务 commit 时账行与链行同生同死，
+    无「账在链缺」的崩溃窗口。调用方已包 try/except：钩子内不再吞——但
+    read-back 万一不见行（理论上 INSERT 成功 rowid 即在，防御性兜底）直接
+    返回，宁缺不入不猜。
+    """
+    cur.execute("SELECT %s FROM ledger_events WHERE rowid=?"
+                % ",".join(_CHAIN_COLS), (rowid,))
+    landed = cur.fetchone()
+    if landed is None:
+        return
+    cur.execute("SELECT chain FROM ledger_chain "
+                "ORDER BY event_rowid DESC LIMIT 1")
+    prev = cur.fetchone()
+    cur.execute("INSERT INTO ledger_chain(event_rowid, chain) VALUES (?,?)",
+                (rowid, _chain_hash(prev[0] if prev else _CHAIN_GENESIS,
+                                    rowid, tuple(landed))))
 
 
 def log(conn, table: str, row: dict) -> None:
@@ -418,6 +519,17 @@ def log(conn, table: str, row: dict) -> None:
     sql, getter, known = plan
     entry[1].execute(sql, getter(row) if getter is not None
                      else [row[k] for k in known])
+    if table == "ledger_events":
+        # 哈希链审计账钩子（M5-G3-1）：账行已成（lastrowid 已定），链行落
+        # 同一连接同一事务，随调用方 commit 同生同死。fail-open：钩子任何
+        # 一步 sqlite 失败（老库链表缺失/磁盘满等）都不阻断账写——缺口由
+        # verify_chain 的 uncovered 注记现身，绝不静默吞成「已入链」。
+        try:
+            rid = entry[1].lastrowid
+            if rid is not None:
+                _chain_append(entry[1], rid)
+        except sqlite3.Error:
+            pass
 
 
 # 五账落账助手（R4）：签名不变、行形统一——全部落 ledger_events，八列字段集
@@ -509,6 +621,100 @@ def last_event(conn, kind: str) -> dict | None:
     ts, target, detail = rows[0]
     return {"ts": str(ts or ""), "target": str(target or ""),
             "detail": str(detail or "")}
+
+
+# ── 读侧：哈希链验证（M5-G3-1，上限表·⑯）────────────────────────────
+
+def verify_chain(conn) -> dict:
+    """重放 ledger_chain 哈希链，账实对表（蓝图⑯证明口径：链验证必红）。
+
+    **必红三形**（ok=False，broken_at 给出首个坏点行号）：
+      1. 入链账行内容被改（任一 bit）——重算哈希 ≠ 存的链值；
+      2. 链值本身被改——同上（相邻下环会连带红：它的 prev 就是本环存值，
+         逐环独立核对而不是从坏点停止，多处翻红各自现身）；
+      3. 账行被物理删除而链行还在（orphaned）——append-only 账的红灯，
+         rowid 复用也逃不掉（复用行撞上被删行的旧链值）。
+    **注记两形**（ok=True，绝不假装在链上）：
+      · 未入链段（uncovered/uncovered_from）——迁移裸 SQL 直插、审计行落败
+        缺口、建账前的历史行；段外照常入链（写侧 prev=链上最后一环，与
+        重算口径同源）。
+      · 链表整段缺失（covered=0）——老库从未入链：如实报 0 覆盖。
+    **rebase 如实注记**（rebase_note，恒在）：无钥链对「持库写权者重算整链」
+    不设防——本账防损坏、留篡改造证，不防持钥恶意者（上限表·⑯）。
+
+    **只读、绝不抛**：conn 不可用/表不可读 → ok=False + reason——「不可验证」
+    不冒充「验证通过」（与 last_event 的 health 口径不同向：那边 fail-open
+    为不误报，这边 fail-closed 为不漏报）。逐环核对从**存值**续链（prev=
+    存的链值），坏点之后的环各自独立对表，第一处翻红即停在 broken_at，
+    broken 计数给全貌。
+    """
+    out = {"ok": True, "covered": 0, "uncovered": 0, "orphaned": 0, "broken": 0,
+           "genesis": None, "head": None, "uncovered_from": None,
+           "broken_at": None, "reason": "", "rebase_note": _REBASE_NOTE}
+    if conn is None:
+        out["ok"] = False
+        out["reason"] = "conn 不可用——账本不可验证不是验证通过"
+        return out
+    try:
+        prev = _CHAIN_GENESIS
+        cols = ",".join("e." + c for c in _CHAIN_COLS)
+        has_chain = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' "
+            "AND name='ledger_chain'").fetchone() is not None
+        # 链表不在场（老库/未经 open_rw 的连接）→ 全量注记为未入链：如实报
+        # 0 覆盖，不误报红也不冒充已验（docstring「注记两形」）。
+        rows = conn.execute(
+            ("SELECT e.rowid, %s, c.chain FROM ledger_events e "
+             "LEFT JOIN ledger_chain c ON c.event_rowid = e.rowid "
+             "ORDER BY e.rowid" if has_chain else
+             "SELECT e.rowid, %s, NULL FROM ledger_events e "
+             "ORDER BY e.rowid") % cols)
+        # 流式重放（账随量爬升，fetchall 不必要）；孤儿核查在走完后另行查。
+        for r in rows:
+            rid, stored = r[0], r[-1]
+            if stored is None:
+                # 未入链：不进重算（写侧 prev 本就取自链上最后一环，段外
+                # 行不影响续链），如实计数。
+                out["uncovered"] += 1
+                if out["uncovered_from"] is None:
+                    out["uncovered_from"] = rid
+                continue
+            out["covered"] += 1
+            if out["genesis"] is None:
+                out["genesis"] = rid
+            out["head"] = rid
+            expected = _chain_hash(prev, rid, tuple(r[1:-1]))
+            if str(stored) != expected:
+                out["broken"] += 1
+                if out["broken_at"] is None:
+                    out["broken_at"] = rid
+                    out["ok"] = False
+                    out["reason"] = ("rowid %s 链哈希不匹配——账行内容或链值"
+                                     "在入链后被改动" % rid)
+            prev = str(stored)
+        # 孤儿链行：账行没了链行还在（或 VACUUM 重排 rowid）——方向安全地红。
+        # 链表不在场则无孤儿可言。
+        if has_chain:
+            orow = conn.execute(
+                "SELECT count(*), min(c.event_rowid) FROM ledger_chain c "
+                "LEFT JOIN ledger_events e ON e.rowid = c.event_rowid "
+                "WHERE e.rowid IS NULL").fetchone()
+            out["orphaned"] = int(orow[0] or 0)
+            if out["orphaned"]:
+                out["ok"] = False
+                # broken_at 取**最小坏点**：删中段账行是双重损伤（孤儿链行 +
+                # 后环 prev 缺失），两个信号都红，首个坏点取小者。
+                orphan_min = orow[1]
+                if out["broken_at"] is None or (orphan_min is not None
+                                                and orphan_min < out["broken_at"]):
+                    out["broken_at"] = orphan_min
+                if not out["reason"]:
+                    out["reason"] = ("链行 %s 无对应账行——append-only 账行被物理"
+                                     "删除（或 VACUUM 重排 rowid）" % orphan_min)
+    except sqlite3.Error as exc:
+        out["ok"] = False
+        out["reason"] = "账本不可读（%s）" % str(exc)[:120]
+    return out
 
 
 # ── 读侧：四门实况（GUI G2 的唯一数据源）─────────────────────────────
