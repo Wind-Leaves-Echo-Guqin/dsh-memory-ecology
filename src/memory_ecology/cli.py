@@ -1305,6 +1305,51 @@ def cmd_wal_replay(root, args) -> dict:
     return out
 
 
+# ── ⑬ 技能蒸馏闭环（M7-G1-1；蓝图 §4⑬ 机制行的 CLI 面）────────────────
+# distill（挖掘一班）/list（review inbox 清单）/recall（相似任务召回）/review
+# （人审 approve+投影 / reject 留档）——机制单源在 skills.py，这里只做 CLI
+# 出口。治理/运维通道（OPS_FACE，不在工具面计数口径；授权 dwfq-83f5e66e-1，
+# CHANGELOG「CLI 新增 skills 子命令」条目是 golden 更新的合法性来源）。
+
+def cmd_skills(root, args) -> dict:
+    from . import skills
+    action = args.action
+    if action in ("distill", "review") and root.readonly:
+        # 写面入口只读阀先答（distill 落草案、review 裁决+投影）；list/recall
+        # 是读面，拒启根按「体检而非毁库」设计照常可查。
+        return root.readonly_payload()
+    if action == "distill":
+        out = skills.distill(
+            root,
+            sessions=Path(args.sessions) if args.sessions else None,
+            # is not None 判空（truthy 判定把 --min-support 0 静默吞成缺省）+
+            # 负值钳 1（cluster 支持度过滤对负值恒真=每个跨 2 会话窗口都落
+            # 草案，大日志写爆——2026-11-23 三轮评审必改；distill 机制侧同款
+            # 钳制防程序化调用直通）
+            min_support=(max(1, int(args.min_support))
+                         if args.min_support is not None
+                         else skills.MIN_SUPPORT))
+        return out if out.get("ok") else dict(out, exit=3)
+    if action == "list":
+        out = skills.list_skills(root, status=args.status)
+        return out if out.get("ok") else dict(out, exit=2)
+    if action == "recall":
+        if not str(args.query or "").strip():
+            return {"ok": False, "error": "invalid",
+                    "detail": "recall 需要 --query（任务描述）", "exit": 2}
+        return {"ok": True, "query": args.query,
+                "hits": skills.recall(root, args.query, k=args.k)}
+    if action == "review":
+        if not args.id or not args.decision:
+            return {"ok": False, "error": "invalid",
+                    "detail": "review 需要 --id 与 --decision（approve|reject）",
+                    "exit": 2}
+        out = skills.review(root, args.id, args.decision,
+                            reviewer=args.reviewer, note=args.note)
+        return out if out.get("ok") else dict(out, exit=out.get("exit", 4))
+    return {"ok": False, "error": "unknown-skill-action"}
+
+
 # ── R4 一次性迁移（蓝图 §5 M2a；M1-G1-2）──────────────────────────────
 # 旧库（五账还是实体表的形态）→ 统一账表 ledger_events 的显式搬数。与 M1-G1-1
 # 的分工（ledger._LEGACY_VIEWS 注）：老库上同名视图建不出来，保持旧形态等这里
@@ -1595,7 +1640,7 @@ TOOL_SURFACE = (
 OPS_FACE = (
     "init", "reconcile", "gate", "materialize", "prune", "bring-back",
     "circles-write", "pack", "migrate-ledger",
-    "backup", "restore", "chain-verify", "wal-replay",
+    "backup", "restore", "chain-verify", "wal-replay", "skills",
 )
 _COMPAT_FACE = ("circle-attach", "circle-detach", "memory_trace")
 
@@ -1785,6 +1830,32 @@ def build_parser() -> argparse.ArgumentParser:
                    help="哈希链审计账读侧验证（篡改必红；exit 4 = 链不连续）")
     sub.add_parser("wal-replay",
                    help="WAL 意图账重启对账（在途意图补执行；errors 在场 exit 4）")
+    sk = sub.add_parser("skills",
+                        help="技能蒸馏闭环（distill/list/recall/review 四步；M7 · ⑬）")
+    sk.add_argument("action",
+                    choices=("distill", "list", "recall", "review"),
+                    help="distill=挖掘一班（聚类重复工具序列→skill md 草案）；"
+                         "list=资产清单；recall=相似任务召回；review=人审裁决")
+    sk.add_argument("--sessions", default=None, dest="sessions",
+                    help="distill：会话日志目录/文件（缺省 = DSH_HOME 会话源）")
+    sk.add_argument("--min-support", type=int, default=None, dest="min_support",
+                    help="distill：提案支持度阈（缺省 skills.MIN_SUPPORT）")
+    sk.add_argument("--status", default=None,
+                    help="list：按状态过滤（pending/approved/rejected/retired；"
+                         "缺省全部）")
+    sk.add_argument("--k", type=int, default=None, dest="k",
+                    help="recall：返回条数（缺省 3）")
+    sk.add_argument("--query", default="",
+                    help="recall：任务描述（相似任务召回的查询面）")
+    sk.add_argument("--id", default=None,
+                    help="review：技能 id（list 输出里的 id 位）")
+    sk.add_argument("--decision", default=None,
+                    help="review：approve（置 approved+procedural 投影）| "
+                         "reject（置 rejected 留档）")
+    sk.add_argument("--reviewer", default="",
+                    help="review：审核人（缺省 human）")
+    sk.add_argument("--note", default="",
+                    help="review：裁决备注（进 frontmatter review_note 位）")
     return p
 
 
@@ -1821,6 +1892,7 @@ _DISPATCH = {
     "restore": cmd_restore,
     "chain-verify": cmd_chain_verify,
     "wal-replay": cmd_wal_replay,
+    "skills": cmd_skills,
 }
 
 # per-root ACL 操作面（⑮ 接线批，2026-11-21 评审必改②——原语在 root.py 落库
@@ -1864,6 +1936,9 @@ _ACL_FACES = {
     "circles-write": "admin", "circle-attach": "admin",
     "circle-detach": "admin", "pack": "admin", "backup": "admin",
     "restore": "admin", "migrate-ledger": "admin",
+    # skills（⑬ M7-G1-1）：distill/review 写面 + list/recall 读面的混合面——
+    # 同 gate/handoff 取强闸（收窄方向不扩权），不因子命令拆面扩表。
+    "skills": "write",
 }
 
 
