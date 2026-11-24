@@ -612,10 +612,19 @@ def render_markdown(record: dict) -> str:
     return "\n".join(lines)
 
 
-def _prune_receipts(d: Path, keep: int) -> int:
-    """回执轮换：d 下 receipts-*.json 按 mtime 只留最近 keep 份，返回删除数
-    （tools/eval.py / evals/persona.py 同款口径）。只碰 receipts-*.json。"""
-    files = sorted(d.glob("receipts-*.json"), key=lambda p: p.stat().st_mtime)
+def _prune_receipts(d: Path, keep: int, prefix: str) -> int:
+    """回执轮换（RECEIPTS_KEEP）：d 下 receipts-<prefix>-*.json 按 mtime 只留
+    最近 keep 份，返回删除数。
+
+    glob 收窄到本套件前缀（2026-11-24 评审必改⑥，multilingual/model-tiers 两
+    处已修后的第三处同款残留；tools/eval.py:208-225 同口径——tools 非
+    package、跨目录单源 import 不成立，执行体以口径注释对账，改动必须同步）：
+    宽配 receipts-*.json 时多套件共用的 receipts/ 是同一个 50 窗，本套件跑满
+    即连其他套件（含冻结基准 pinned 回执，gitignored 审计物）一起按 mtime 删
+    掉——删了即无对账凭据。收窄后各套件窗口互不相犯；非
+    receipts-<prefix>-*.json 文件绝不触碰。"""
+    files = sorted(d.glob("receipts-%s-*.json" % prefix),
+                   key=lambda p: p.stat().st_mtime)
     stale = files[:max(len(files) - keep, 0)]
     for old in stale:
         old.unlink()
@@ -626,7 +635,8 @@ if __name__ == "__main__":    # 开发自验直跑入口（python evals/xafs_har
     tmp = Path(tempfile.mkdtemp(prefix="eco-eval-xafs-"))
     try:
         rec = run(root=tmp / "sandbox", out_dir=REPO / "evals" / "receipts")
-        pruned = _prune_receipts(REPO / "evals" / "receipts", RECEIPTS_KEEP)
+        pruned = _prune_receipts(REPO / "evals" / "receipts", RECEIPTS_KEEP,
+                                 "xafs")
         print("passed=%s%s" % (rec["criteria"]["passed"],
                                "（轮换清理 %d 份旧回执）" % pruned if pruned else ""))
         print(render_markdown(rec))
