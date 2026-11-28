@@ -217,8 +217,14 @@ def _prune_receipts(d: Path, keep: int, prefix: str) -> int:
     以套件名开头（receipts-all-…/receipts-smoke-…），字典序≠时间序。
     返回删除数。
     """
-    files = sorted(d.glob("receipts-%s-*.json" % prefix),
-                   key=lambda p: p.stat().st_mtime)
+    def _mtime(p: Path):
+        try:
+            return p.stat().st_mtime
+        except OSError:          # 竞态消失（并发 eval 对手已删）——跳过不红
+            return None
+    files = sorted((p for p in d.glob("receipts-%s-*.json" % prefix)
+                    if _mtime(p) is not None),
+                   key=_mtime)
     stale = files[:max(len(files) - keep, 0)]
     for old in stale:
         old.unlink()
@@ -288,6 +294,17 @@ _EXTERNAL_SUITE_MODULES = {
                               # eval（registry ⑰ 命令=--suite crash；M5-G3-4
                               # 授权自注册——同上「谁家的套件谁注册」先例，
                               # 模块同名，无别名回退）
+    "skill-refresh": "skill_refresh",  # ⑬续 技能翻新闭环两期漂移量化门
+                              # （registry ⑬续 命令=--suite skill-refresh；
+                              # M9-G2 组修批授权自注册——授权=该评审必改条目
+                              # 本身（七判据此前不在任何闸内，判据漂移全量门
+                              # 拦不住——S18-a「契约/判据测试必须入组」家族，
+                              # 注册授权=条目本身的 eval-skills/eval-persona
+                              # 等十二套件先例）。模块同名（连字符→下划线），
+                              # 无别名回退；机制层 src/memory_ecology/
+                              # skill_refresh.py，判据面见 evals/skill_refresh.
+                              # py docstring；语料 evals/corpus/
+                              # skill_refresh_v1.jsonl）
 }
 
 

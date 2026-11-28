@@ -225,10 +225,12 @@ def provenance_complete(items: list[dict]) -> tuple[bool, list[str]]:
 
 # ── 信号采集（读账面：ledger/cost/candidate → 规则证据）───────────────
 
-def _session_of(conn, fm: dict) -> str:
+def _session_of(conn, fm: dict, degraded: list[str] | None = None) -> str:
     """条目 → 会话 id（tool-failure 的 cost 账本桥接键）。生产管线行走
     candidate 表 fp→session；种子/手工形态回退 fm.source 文件名解析
-    （pending_file_name 的 cand-YYYYMMDD-<session>.md 命名契约）。"""
+    （pending_file_name 的 cand-YYYYMMDD-<session>.md 命名契约）。``degraded``
+    出账通道（skill_refresh 保护面消费）：读败（sqlite.Error）记源名——
+    「欠采不是误报」的 fail-open 契约不变，但欠采不再静默冒充零证据。"""
     fp = str((fm or {}).get("fp") or "")
     if fp and conn is not None:
         try:
@@ -237,7 +239,8 @@ def _session_of(conn, fm: dict) -> str:
             if row and str(row[0] or "").strip():
                 return str(row[0])
         except sqlite3.Error:
-            pass
+            if degraded is not None:
+                degraded.append("candidate")
     src = str((fm or {}).get("source") or "")
     if src.startswith("cand-") and src.endswith(".md"):
         parts = src[5:-3].split("-", 1)
@@ -246,9 +249,10 @@ def _session_of(conn, fm: dict) -> str:
     return ""
 
 
-def _interrupted_tasks(conn) -> set[str]:
+def _interrupted_tasks(conn, degraded: list[str] | None = None) -> set[str]:
     """handoff 中断任务集：contract 在场而 outcome 缺席（四步断在半程）。
-    查询失败 → 空集（读账面 fail-open——显著性欠采不欠报，宁缺勿滥）。"""
+    查询失败 → 空集（读账面 fail-open——显著性欠采不欠报，宁缺勿滥；
+    ``degraded`` 出账通道记读败——skill_refresh 保护面消费）。"""
     try:
         contracted = {str(r[0] or "") for r in conn.execute(
             "SELECT DISTINCT subject_id FROM ledger_events "
@@ -258,6 +262,8 @@ def _interrupted_tasks(conn) -> set[str]:
             "WHERE gate='sys' AND action='handoff.outcome'")}
         return contracted - done
     except sqlite3.Error:
+        if degraded is not None:
+            degraded.append("handoff")
         return set()
 
 
@@ -296,8 +302,8 @@ def _signals_ctx(conn) -> dict:
     return ctx
 
 
-def signals_of(it: dict, conn=None,
-               ctx: dict | None = None) -> dict[str, list[dict]]:
+def signals_of(it: dict, conn=None, ctx: dict | None = None,
+               degraded: list[str] | None = None) -> dict[str, list[dict]]:
     """条目 → 规则源证据（规则名 → [evidence dict]；未 fire 的规则不在返回值）。
 
     只读、绝不抛：账面读不了（conn None/表缺席/sqlite.Error）→ 该规则无证据
@@ -308,6 +314,12 @@ def signals_of(it: dict, conn=None,
     ``ctx``：班前聚合预取（_signals_ctx——assign_root 班级传一次拉全，代替
     逐条查账的 O(N×|ledger|) 二次方班，成本边界见其 docstring）；缺省 None=
     逐条查账（单条目调用形态，语义与聚合路径逐字节一致）。
+
+    ``degraded``：读败出账通道（缺省 None=行为不变——既有调用方零感知）。
+    conn 路径逐源读败（sqlite.Error）记源名（candidate/cost/supersede/
+    handoff）——fail-open 契约不变，但 skill_refresh._protected 保护面须把
+    「欠采」与「真无证据」分开，欠采不再静默冒充零证据（评审必改）；ctx
+    路径的读败发生在班级聚合处，不进本通道（班级调用方自管）。
     """
     fm = it.get("fm") or {}
     name = it.get("name") or it.get("id") or ""
@@ -325,7 +337,7 @@ def signals_of(it: dict, conn=None,
     if ctx is not None and fp in ctx["fp_session"]:
         sess = ctx["fp_session"][fp]
     else:
-        sess = _session_of(conn, fm)
+        sess = _session_of(conn, fm, degraded)
     if sess:
         agg = ctx["cost"].get(sess) if ctx is not None else None
         if agg is not None:
@@ -339,7 +351,8 @@ def signals_of(it: dict, conn=None,
                 if row:
                     n, chars = int(row[0] or 0), int(row[1] or 0)
             except sqlite3.Error:
-                pass
+                if degraded is not None:
+                    degraded.append("cost")
         else:
             chars, n = 0, 0
         if chars >= TOOLFAIL_COST_CHARS:
@@ -358,6 +371,8 @@ def signals_of(it: dict, conn=None,
                 "WHERE gate='gate1' AND action='SUPERSEDE' AND subject_id=?",
                 (name,)).fetchone()[0] or 0)
         except sqlite3.Error:
+            if degraded is not None:
+                degraded.append("supersede")
             n = 0
     if n >= 1:
         out["rework-supersede"] = [
@@ -365,7 +380,7 @@ def signals_of(it: dict, conn=None,
 
     # 里程碑中断 = handoff 中断事件（条目名=任务 id 或 <task>- 前缀）
     interrupted = ctx["interrupted"] if ctx is not None else \
-        _interrupted_tasks(conn)
+        _interrupted_tasks(conn, degraded)
     hit = [t for t in sorted(interrupted)
            if name == t or name.startswith(t + "-")]
     if hit:
