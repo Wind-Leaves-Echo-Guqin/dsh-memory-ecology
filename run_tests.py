@@ -41,11 +41,34 @@
   33c. isolation-matrix tests/test_isolation_matrix.py  隔离矩阵：角色×圈×操作 135 格/混合根/capability 撤销（M5-G4-2）
   33d. leak-matrix tests/test_leak_matrix.py   泄漏矩阵：三租户×角色×操作=0/vault per-tenant 直读得密文（M5-G4-2）
   33e. bundle      tests/test_bundle.py        C7 可携带：开放格式导出/三边界校验/导入走门① roundtrip/vault 交叉透明（M5 收口批）
+  33f. gitops      tests/test_gitops.py        git 时间旅行：auto_commit 账行 ref↔HEAD/travel 逐位回昨日/vault 受限/只读阀/env 配置注入剥离/账行缺口回填（M6-G1）
+  33g. vfs         tests/test_vfs.py           虚拟视图：golden 逐字节/rebuild 逐位一致/路径 fail-closed 含 realpath 包围与链接拒下探/vault 透明读（M6-G1）
+  33h. federation  tests/test_federation.py    联邦同步：双克隆推拉/字段级三路合并/冲突入隔离/C2 quarantine 不出快照/恶意树名词法闸（M6-G2-1）
+  33i. importers   tests/test_importers.py     ⑳/㊸ 导入器：.af fixture 导入/secrets 硬闸/license 互钉/上一 MINOR 回归闸（M6-G2-3）
   26. handoff      tests/test_handoff.py       跨会话交接协议：四步 e2e/claim-once/只读投影（M4-G1）
   27. coord        tests/test_coord.py         协调四原语四场景套：互斥恰一/送达/接管/崩溃回收（M4-G2-1）
   28. tool-surface tests/test_tool_surface.py  工具面 ≤15 口径：三张面表互钉+--help golden（M4-G2-3）
   29. freeze-check evals/freeze.py --check    真实树冻结对账：manifest ↔ 磁盘语料逐字节（M4-G3 评审收口）
   30. eval-ab-agent tests/test_ab_agent.py    ⑱ A/B 框架面契约：判据边界 + pin 门 fail-closed（M4-G3 评审收口）
+  30b. eval-bootstrap tools/eval.py --suite bootstrap  ㊵ 冷启动自举 bench+pack roundtrip（M6-G2-4）
+  30c. eval-skills    tools/eval.py --suite skills     ⑬ 技能蒸馏闭环判据：蒸馏 P/R+任务重放降幅（M7-G1-1）
+  30d. eval-curriculum tools/eval.py --suite curriculum ㊼ 自动课程判据：闭合率+claim-once（M7-G1-2）
+  30e. eval-persona    tools/eval.py --suite persona     ⑭ 工作区画像判据：p50/provenance/QA（M7-G2-1）
+  30f. eval-instinct   tools/eval.py --suite instinct    ㊷ 习惯置信度判据：Δpp/ECE/日落 e2e（M7-G2-2）
+  30g. eval-poignancy  tools/eval.py --suite poignancy   ㊻ 显著性判据：矩阵/敏感性/A-B/dream 优先（M7-G2-3）
+  30h. persona         tests/test_persona.py     persona 机制契约：review 锁/UPDATE 归属通道/timeline（M7-G2 评审必改）
+  30i. poignancy       tests/test_poignancy.py   poignancy 机制契约：只读阀/写者锁/部分账/幂等（M7-G2 评审必改）
+  30j. instinct        tests/test_instinct.py    instinct 机制契约：id 形状闸负面/miss ts 口径/两臂同形/读面单行化（M7-G2 第2轮评审必改）
+  30k. eval-multimodal tools/eval.py --suite multimodal  ⑫ 跨模态记忆判据：caption hit@1+六模态 roundtrip（M7-G3-1）
+  30l. eval-screenqa   tools/eval.py --suite screenqa    ㊳ 屏幕活动判据：qa_accuracy（M7-G3-2）
+  30m. attachment      tests/test_attachment.py      attachment 机制契约：只读阀/未知模态/pii·scope 阀/caption/reindex/保留期（M7-G3 评审必改）
+  30n. screenforensics tests/test_screenforensics.py screenforensics 机制契约：只读阀/写序孤儿屏/清理异常契约/fid 闸/keep_days（M7-G3 评审必改）
+  30p. patch           tests/test_patch.py           patch 四级生命周期契约：分级校验/DSL/L4 电池/红线防御（M8-G2 评审必改）
+  30q. patch-ci        tests/test_patch_ci.py        patch_ci 隔离执行器契约：红线五禁令/隔离跑套/apply+自动回滚（M8-G2 评审必改）
+  30r. review          tests/test_review.py          review inbox 契约：CAS/terminal/高危人审/延迟窗/patch-only 生效（M8-G2 评审必改）
+  30s. eval-selfimprove tools/eval.py --suite selfimprove ㊹ 自改进判据：≥70% 接受+红线零违例+对抗必拒（M8-G2 评审必改）
+  30t. metrics        tests/test_metrics.py        Prometheus /metrics 端点契约：格式校验/账实同向/fail-open/Host 阀 GET（M8-G3-3）
+  30u. eval-skill-refresh tools/eval.py --suite skill-refresh ⑬续 技能翻新量化门七判据：漂移劣化/回落带/退役零误杀/幂等 diff/崩溃续跑（M9-G2 组修批评审必改）
 
 用法：
     python run_tests.py                    # 全量
@@ -58,6 +81,19 @@
   - 交付组文件缺失 / 没有 node → 红（环境缺失不是合法跳过，打出 ✅ 就是撒谎）；
   - unittest 输出 `Ran 0 tests` → 红（整文件被 skip 的假绿拦截）；
   - 汇总横幅的版本号从 src/memory_ecology/__init__.py 读取，不再硬编码。
+
+**六轴报告（蓝图 §4㉗ 工程成熟度，M8-G4-1）**：汇总行之后追加六轴块——
+  数量 ≥3,000（pytest collect 口径 + 门内 unittest 执行面 Ran 合计双注）/
+  ①红线清单 v1 冻结·变异必杀 100% / ②crash 全写路径 / ③coverage ≥90% /
+  ④历史缺陷回归 100% / ⑤方差协议（≥5 轮中位+全距）/ ⑥fresh-clone ≤30min。
+  轴状态是**声明面**（不翻全量门退出码），唯一硬闸是**红线清单冻结对账**
+  （下方 REDLINE_V1_*：redline.py 清单漂移或守卫组被摘注册 → 红）——「红线
+  清单冻结执行」的兑现面。coverage 轴门内不测（stdlib-only、无 coverage 面），
+  恒 ⏳ 挂起待独立出数；数量轴现值差距如实列出不粉饰（≥3,000 扩容批落地前
+  ❌ 是诚实值，不是故障；差距注记带「扩容列入 v3.5.1 候选」，按降档协议
+  测量值照发）；⑥ 行的墙钟代理口径按跑法分标：全量跑标「当前树全量门墙钟」，
+  -k 过滤跑只许标「子集口径（-k: …，非全量）」——子集墙钟冒充全量门墙钟
+  是口径失真（第 3 次重做裁决 2026-11-27，唯一必改点）。
 """
 from __future__ import annotations
 
@@ -185,6 +221,31 @@ GROUPS = [
     # bundle 机制钉子只有这套能拦；不注册进来全量门跑不到（同上：契约测试
     # 必须入组，全量门才拦得住）。
     ("bundle", [PY, str(REPO / "tests" / "test_bundle.py")], REPO, 300),
+    # git 时间旅行契约（M6-G1-1，评审必改 2026-11-21）：auto_commit 账行
+    # ref↔HEAD 映射、travel 逐位一致/脏树拒绝零突变、vault GIT_RESTRICTED
+    # 炸响、只读根全阀拒绝（checkout+back 透传）、commit pathspec 快照面、
+    # _log_commit fail-open 只有这套能拦——本组交付时漏注册（评审实证
+    # -k gitops 0 组匹配），test_core 红线例外（gitops f.unlink）引用的补偿
+    # 断言（tree_state 对账/B3 清账）全量门就跑不到（与 pii-planes/
+    # root-registry 同款 S18-a 教训：契约测试必须入组，全量门才拦得住）。
+    ("gitops", [PY, str(REPO / "tests" / "test_gitops.py")], REPO, 300),
+    # 虚拟视图契约（M6-G1-2）：ls/tree/read/grep golden 逐字节、rebuild 逐位
+    # 一致、路径 fail-closed、vault 透明读与错钥 unreadable 可见（H2，含
+    # 嵌套 errors 行全虚拟路径）只有这套能拦——同上：契约测试必须入组，
+    # 全量门才拦得住。
+    ("vfs", [PY, str(REPO / "tests" / "test_vfs.py")], REPO, 300),
+    # 联邦同步契约（M6-G2-1，收口评审必改 2026-11-22）：双克隆推拉闭环、
+    # 字段级三路合并断言、冲突入隔离、quarantine C2 不出快照面、恶意远端
+    # 树名词法闸（../、win32 反斜杠段、三级 .. 出根、quarantine stem 逃逸）
+    # 只有这套能拦——本组交付时漏注册（评审实证 -k federation 0 组匹配，
+    # gitops/vfs 刚按上轮评审补注册而同批新文件重犯，S18-a 教训：契约测试
+    # 必须入组，全量门才拦得住）。
+    ("federation", [PY, str(REPO / "tests" / "test_federation.py")], REPO, 300),
+    # ⑳/㊸ 导入器契约（M6-G2-3，收口评审必改）：.af fixture 导入行形/
+    # secrets 硬闸整体拒载/注入零容忍/license↔M0 审计表互钉/上一 MINOR
+    # 回归闸（semver 演进契约）只有这套能拦——同上：契约测试必须入组，
+    # 全量门才拦得住。
+    ("importers", [PY, str(REPO / "tests" / "test_importers.py")], REPO, 300),
     # M4 协调原语契约（M4-G1/G2）：handoff 四步 claim-once、coord 四原语
     # 四场景套、工具面 ≤15 三张面表互钉与 --help golden 只有这三套能拦——
     # 不注册进来，python run_tests.py 拦不住（与上方 r4-*/eval-* 条目同款
@@ -242,6 +303,126 @@ GROUPS = [
     # 数据未下载同样拦（门要的是「语料在位且账平」，与 eval-batch1 两行同款）。
     ("eval-batch1-v2", [PY, str(REPO / "evals" / "longmemeval_v2.py"), "--check"],
      REPO, 120),
+    # ㊵ 团队冷启动 eval（M6-G2-4，收口评审必改）：--suite bootstrap 分发
+    #（tools/eval.py._EXTERNAL_SUITE_MODULES 的 registry ㊵ 正名命令）——自举
+    # bench+pack roundtrip 的判据账只有真跑才翻牌；不注册进来，判据漂移
+    # （ingest 账平/hit@5/pack 三段账平）全量门拦不住（同 eval-* 条目理由）。
+    # 回执落 evals/receipts/（gitignore 面），轮换窗口套件自管（50 keep）。
+    ("eval-bootstrap", [PY, str(REPO / "tools" / "eval.py"),
+                        "--suite", "bootstrap"], REPO, 600),
+    # ⑬/㊼ 判据套件（M7-G1-1/2，评审必改 2026-11-22）：--suite skills /
+    # --suite curriculum 分发（tools/eval.py._EXTERNAL_SUITE_MODULES 的
+    # registry ⑬/㊼ 正名命令）——蒸馏 P/R、重放降幅、闭合率等验收判据只有
+    # 真跑才翻牌，判据漂移全量门拦不住（同上方 eval-bootstrap 条目理由）。
+    # 两套件交付时未注册（skills 侧 ⑬ CHANGELOG 条目有「缓注册随批登记」
+    # 声明属显式留账，curriculum 侧连声明都缺），-k skills/-k curriculum
+    # 实证 0 组匹配——S18-a「契约测试必须入组」第三次重犯，本批按评审必改
+    # 条目补注册（注册授权=该条目本身）。判据未达时套件 criteria.passed=
+    # False → exit 1（分发出口据此置败，全量门拦得住挂账虚报）；回执落
+    # evals/receipts/（gitignore 面），轮换窗口套件自管（50 keep）。
+    ("eval-skills", [PY, str(REPO / "tools" / "eval.py"),
+                     "--suite", "skills"], REPO, 600),
+    ("eval-curriculum", [PY, str(REPO / "tools" / "eval.py"),
+                         "--suite", "curriculum"], REPO, 600),
+    # ⑭/㊷/㊻ 判据套件（M7-G2 评审必改，2026-11-23）：--suite persona /
+    # --suite instinct / --suite poignancy 分发（tools/eval.py.
+    # _EXTERNAL_SUITE_MODULES 的 registry ⑭/㊷/㊻ 正名命令）——三套判据
+    # （p50 ≤50ms、Δ≥+15pp、ECE<0.1、Δ≥+10pp、QA≥0.9、矩阵 golden+敏感性
+    # 扫描）此前只能手跑，判据漂移全量门拦不住。三套件交付时均未注册
+    # （㊷ 条目有「随接线批或评审必改登记」留账、⑭/㊻ 连声明都缺）——
+    # S18-a「契约测试必须入组」第 4 次重犯，本批按评审必改条目补注册
+    # （注册授权=该条目本身，eval-skills/eval-curriculum 同款先例）。判据
+    # 未达时套件 criteria.passed=False → exit 1；回执落 evals/receipts/
+    # （gitignore 面），轮换窗口套件自管（50 keep）。
+    ("eval-persona", [PY, str(REPO / "tools" / "eval.py"),
+                      "--suite", "persona"], REPO, 600),
+    ("eval-instinct", [PY, str(REPO / "tools" / "eval.py"),
+                       "--suite", "instinct"], REPO, 600),
+    ("eval-poignancy", [PY, str(REPO / "tools" / "eval.py"),
+                        "--suite", "poignancy"], REPO, 600),
+    # ⑫/㊳ 判据套件（M7-G3 评审必改，2026-11-23）：--suite multimodal /
+    # --suite screenqa 分发（tools/eval.py._EXTERNAL_SUITE_MODULES 的
+    # registry ⑫/㊳ 正名命令）——caption hit@1、六模态 roundtrip、屏幕
+    # qa_accuracy 等验收判据此前只能手跑，判据漂移全量门拦不住。两套件
+    # 交付时均未注册，-k multimodal/-k screenqa 实证 0 组匹配——S18-a
+    # 「契约测试必须入组」第 5 次重犯（本批 diff 刚给 6 套补注册并自记
+    # 第 4 次），本批按评审必改条目补注册（注册授权=该条目本身，
+    # eval-skills/eval-curriculum/eval-persona 三代同款先例）。判据未达时
+    # 套件 criteria.passed=False → exit 1；回执落 evals/receipts/
+    # （gitignore 面），轮换窗口套件自管（50 keep）。
+    ("eval-multimodal", [PY, str(REPO / "tools" / "eval.py"),
+                         "--suite", "multimodal"], REPO, 600),
+    ("eval-screenqa", [PY, str(REPO / "tools" / "eval.py"),
+                       "--suite", "screenqa"], REPO, 600),
+    # ㊲ 判据套件（M8-G1 第3轮评审必改，2026-11-25）：--suite evolve 分发
+    # （tools/eval.py._EXTERNAL_SUITE_MODULES 的 registry ㊲ 正名命令）——
+    # train recall 增益/held-out 零回归/propose-only 默认/五步账行全套验收
+    # 判据此前只能手跑（M8-G1 落库批与第 2 轮评审批两窗 -k eval-evolve
+    # 实证 0 组匹配），train recall 增益判据漂移全量门拦不住——S18-a
+    # 「契约/判据测试必须入组」家族敞口（同批 eval-* 十二套件先例，本批
+    # 按评审必改条目补注册，注册授权=该条目本身）。判据未达时套件
+    # criteria.passed=False → exit 1；回执落 evals/receipts/（gitignore
+    # 面），轮换窗口套件自管（50 keep）。
+    ("eval-evolve", [PY, str(REPO / "tools" / "eval.py"),
+                     "--suite", "evolve"], REPO, 600),
+    # ㉛/㊺/㊶ 判据套件（M7-G4 评审必改，2026-11-24）：--suite model-tiers /
+    # --suite xafs / --suite multilingual 分发（tools/eval.py.
+    # _EXTERNAL_SUITE_MODULES 的 registry ㉛/㊺/㊶ 正名命令）——三档对照表、
+    # xAFS ≥6× token 效率、三语 recall 保留等验收判据此前只能手跑，判据漂移
+    # 全量门拦不住。三套件交付时均未注册（-k model-tiers/-k xafs/
+    # -k multilingual 实证 0 组匹配）——S18-a「契约测试必须入组」第 6 次
+    # 重犯（同批 diff 自记教训五次仍重犯），本批按评审必改条目补注册（注册
+    # 授权=该条目本身，eval-multimodal 等四代同款先例）。判据未达时套件
+    # criteria.passed=False → exit 1；回执落 evals/receipts/（gitignore 面），
+    # 轮换窗口套件自管（50 keep）。
+    ("eval-model-tiers", [PY, str(REPO / "tools" / "eval.py"),
+                          "--suite", "model-tiers"], REPO, 600),
+    ("eval-xafs", [PY, str(REPO / "tools" / "eval.py"),
+                   "--suite", "xafs"], REPO, 600),
+    ("eval-multilingual", [PY, str(REPO / "tools" / "eval.py"),
+                           "--suite", "multilingual"], REPO, 600),
+    # ⑬/㊼ 机制契约（M7-G1 第2次评审必改，2026-11-23）：id 形状闸/damaged
+    # 可见性/键注入防线/数值容错/只读阀/写者锁（skills）与三源探测/
+    # handoff_available 可见位/evidence 截断/连接账/generate 幂等+锁
+    # （curriculum）只有这两套能拦——此前 tests/ 对 skills/curriculum/
+    # extract_tool_trace 零引用（grep 实证），防御面全裸（S18-a「契约测试
+    # 必须入组」同族敞口，本批按评审必改条目补注册）。
+    ("skills", [PY, str(REPO / "tests" / "test_skills.py")], REPO, 300),
+    ("curriculum", [PY, str(REPO / "tests" / "test_curriculum.py")], REPO, 300),
+    # ⑭/㊻ 机制契约（M7-G2 评审必改，2026-11-23）：assign_root 只读阀/
+    # 写者锁/部分账回执/幂等（poignancy）与 review 写者锁/幂等判据全文
+    # 相等/gate1 UPDATE 归属变更通道/冷重建 timeline 延续/晋升账前缀边界
+    # （persona）只有这两套能拦——此前 tests/ 对 persona/poignancy 零引用
+    # （grep 实证），防御面全裸（与上方 skills/curriculum 同族敞口，本批
+    # 按评审必改条目补注册）。
+    ("persona", [PY, str(REPO / "tests" / "test_persona.py")], REPO, 300),
+    ("poignancy", [PY, str(REPO / "tests" / "test_poignancy.py")], REPO, 300),
+    # ㊷ 机制契约（M7-G2 第2轮评审必改，2026-11-23）：伪造 id（../../x 合法
+    # schema 文件）写面拒写/读面拦载的负面探针、miss 信号 ts=注入锚点口径
+    # （calibrate 分桶两段独立）、两臂对零事件会话同形（observe anchor）、
+    # session_start 读面 statement 单行化——instinct 此前是三件中唯一无
+    # tests/ 钉的（S18-a 同族敞口，本批按评审必改条目补注册）。
+    ("instinct", [PY, str(REPO / "tests" / "test_instinct.py")], REPO, 300),
+    # ⑫/㊳ 机制契约（M7-G3 评审必改，2026-11-23）：只读阀/未知模态 exit 5/
+    # pii·scope 阀在 FTS 直插面同形/caption 列写入与 reindex 再投影/复活与
+    # 保留期双面账行/孤儿与 fts 词面清理（attachment），写序孤儿帧/清理异常
+    # 契约/fid 形状闸/enabled OSError 收敛（screenforensics）只有这两套能拦
+    # ——此前 tests/ 对 attachment.py/screenforensics.py 零引用（grep 实证，
+    # 仅 test_core.py unlink 白名单注释命中），防御面全裸（S18-a 同族敞口，
+    # 本批按评审必改条目补注册）。
+    ("attachment", [PY, str(REPO / "tests" / "test_attachment.py")], REPO, 300),
+    ("screenforensics", [PY, str(REPO / "tests" / "test_screenforensics.py")],
+     REPO, 300),
+    # ㉛/㊺ 机制契约（M7-G4 评审必改，2026-11-24）：id 形状闸/损坏拒装/license
+    # 审计 fail-closed/tier 锁定闸/pull 幂等与失败路零残留/写者锁（models），
+    # 掩码网关/ls·tree·read·grep 路由联动 golden/只读阀/坏声明面拒载（views）
+    # 只有这两套能拦——此前 tests/ 对 models.py/views.py 零引用（grep 实证，
+    # 仅 test_core.py unlink 白名单注释命中 models.py），防御面全裸（S18-a
+    # 「契约测试必须入组」同族敞口，本批按评审必改条目补注册）。同批三套
+    # 判据套件（㉛/㊺/㊶）随 eval-model-tiers/eval-xafs/eval-multilingual
+    # 一并入组（见上方 eval-multimodal 后的条目）。
+    ("models", [PY, str(REPO / "tests" / "test_models.py")], REPO, 300),
+    ("views", [PY, str(REPO / "tests" / "test_views.py")], REPO, 300),
     # bench 护栏 2×（M0-G3-2）：基线/护栏判据漂移只有这套能拦——ms<0 失败行、
     # 超 2× 基线+slack、实测行在基线无对应行（新 target 未同步扩基线）都必红；
     # 不注册进来，python run_tests.py 拦不住基线与护栏漂移（护栏只能靠手工跑）。
@@ -249,12 +430,167 @@ GROUPS = [
     # 三破线行（原 3 微基准档放行了行级红与全绿并存；全量 live 档 442.8s 本
     # 就超 300 组超时被杀——两道防线同时失守的机制缺口）。
     ("bench-guardrail", [PY, str(REPO / "tests" / "test_bench_guardrail.py")], REPO, 900),
+    # M8-G1 三机制契约（M8-G1 第1轮评审必改，2026-11-24）：SLO 违反必红/
+    # 遍历对账/无库根降级（slo）、三态断言/成本落账/坏条目带 note（routes）、
+    # 夹界去噪/写回 diff 测试/propose-only 默认阀/账面裁定（evolve_config）
+    # 只有这三套能拦——此前 tests/ 对 slo.py/routes.py/evolve_config.py 零
+    # 引用（grep 实证），防御面全裸（S18-a「契约测试必须入组」同族敞口，
+    # 本组第 7 次重犯，本批按评审必改条目补注册）。
+    ("slo", [PY, str(REPO / "tests" / "test_slo_contract.py")], REPO, 300),
+    ("routes", [PY, str(REPO / "tests" / "test_routes.py")], REPO, 300),
+    ("evolve-config", [PY, str(REPO / "tests" / "test_evolve_config.py")], REPO, 300),
+    # M8-G2 四机制契约（M8-G2 评审必改，2026-11-25）：patch 四级生命周期
+    # （分级校验/DSL 白名单/L4 隔离电池/红线防御）、patch_ci 隔离执行器
+    # （红线五禁令/隔离跑套/apply+自动回滚）、review inbox（CAS/terminal/
+    # 高危人审/延迟窗/patch-only 生效契约）只有这三套能拦——此前 tests/
+    # 对 patch.py/patch_ci.py/review.py 有契约测试但零注册（`python
+    # run_tests.py -k patch`/`-k review` 实证 0 组匹配），防御面全裸——
+    # S18-a「契约测试必须入组」第 8 次重犯，本批按评审必改条目补注册
+    # （注册授权=该条目本身，evolve-config 三组同款先例）。
+    ("patch", [PY, str(REPO / "tests" / "test_patch.py")], REPO, 300),
+    ("patch-ci", [PY, str(REPO / "tests" / "test_patch_ci.py")], REPO, 300),
+    ("review", [PY, str(REPO / "tests" / "test_review.py")], REPO, 300),
+    # ㊹ 判据套件（M8-G2 评审必改，2026-11-25，同上方四组）：--suite
+    # selfimprove 分发（tools/eval.py._EXTERNAL_SUITE_MODULES 的 registry ㊹
+    # 正名命令）——N≥10 种子任务 ≥70% 接受率、红线零违例、对抗补丁必拒
+    # 留账、propose-only 默认、自动回滚演示全套验收判据此前只能手跑。
+    # 判据未达时套件 criteria.passed=False → exit 1；回执落 evals/receipts/
+    # （gitignore 面），轮换窗口套件自管（50 keep）。
+    ("eval-selfimprove", [PY, str(REPO / "tools" / "eval.py"),
+                          "--suite", "selfimprove"], REPO, 600),
+    # Prometheus 端点契约（M8-G3-3，2026-11-26 评审必改）：/metrics 格式校验
+    # （自写 exposition v0.0.4 语法校验器）/账实同向对表（C2）/fail-open 降级
+    # （无库只剩 eco_ledger_up=0）/Host 阀对 GET 同样生效/默认不挂（--metrics
+    # 才有）只有这套能拦——同批 slo/routes 均已入组、独漏 metrics（实跑
+    # `python run_tests.py -k metrics` 报 0 组匹配），S18-a「契约测试必须
+    # 入组」第 9 次重犯，本批按评审必改条目补注册（授权=该条目本身）。
+    ("metrics", [PY, str(REPO / "tests" / "test_metrics.py")], REPO, 300),
+    # M8-G4 三件验收工具（评审必改 2026-11-27）：冒烟矩阵（9 宿主形态+zipapp/
+    # pip-editable 两判据行，㉕）、QUICKSTART 机器自验（三段：journey 计时/
+    # 错误码 golden/帮助分层快照）、zipapp 构建+import 校验+冷启动判据——
+    # 三件是发版门的自证面，交付时未注册（`python run_tests.py -k smoke`/
+    # `-k quickstart`/`-k zipapp` 实证 0 组匹配），S18-a「契约/判据测试必须
+    # 入组」第 10 次重犯敞口，本批按评审必改条目补注册（注册授权=该条目
+    # 本身，metrics 等 9 代先例）。超时给足：smoke 含 venv+pip install -e .
+    # 装机面，quickstart 含 clone+install 装机面（慢机慢盘，同 pip-editable
+    # 的 PIP_TIMEOUT_S 口径）。
+    ("smoke-matrix", [PY, str(REPO / "tools" / "smoke_matrix.py")], REPO, 900),
+    ("quickstart-check", [PY, str(REPO / "tools" / "quickstart_check.py")],
+     REPO, 600),
+    ("build-zipapp", [PY, str(REPO / "tools" / "build_zipapp.py")], REPO, 300),
+    # M9-G1 技能健康对账契约（评审必改 2026-11-27）：效用三因子/stale 判定/
+    # 幂等 diff/窗口边界与 ts 归一收口（skill_health 机制层）、注册位/增量
+    # 触发/lease 防并发/kill 续跑（skill-health 注册面）、五作业名单钉子
+    # （dream 契约面——M9-G1-2 注册制「不翻钉」论证所依赖的钉子）只有这三
+    # 套能拦——三文件此前均未注册（grep -n 'test_skill_health\|test_dream'
+    # run_tests.py 空命中），S18-a「契约测试必须入组」第 11 次重犯，本批
+    # 按评审必改条目补注册（注册授权=该条目本身，metrics 等 10 代先例）。
+    ("skill-health", [PY, str(REPO / "tests" / "test_skill_health.py")], REPO, 300),
+    ("skill-health-registry",
+     [PY, str(REPO / "tests" / "test_skill_health_registry.py")], REPO, 300),
+    ("dream", [PY, str(REPO / "tests" / "test_dream.py")], REPO, 300),
+    # M9-G2 技能翻新三叉契约（M9-G2-3 文档与注册收口，2026-11-28）：①redistill
+    # 归档+supersede 账行/幂等零写/无漂移与 verify 闸跳过/只读阀+写者锁、
+    # ②revise 提案零状态变更+不堆叠+中断续收敛、③retire 零采纳 evicted 搬档
+    # +poignancy 保护+pending 避让+判据 fail-closed+revive 复活回环/id 形状闸、
+    # run 三叉编排与 stale 面空库，只有这套能拦——交付方 skill_refresh.py
+    # docstring 已知边界明言「run_tests.py 不在本项 files[]、注册随批」，本组
+    # 注册即本工作项（M9-G2-3）的授权面（skill-health/skill-health-registry
+    # 同族位置，metrics 等 11 代先例；S18-a：契约测试必须入组，全量门才拦得住）。
+    ("skill-refresh", [PY, str(REPO / "tests" / "test_skill_refresh.py")], REPO, 300),
+    # ⑬续 量化门判据套件（M9-G2 组修批评审必改，2026-11-28）：--suite
+    # skill-refresh 分发（tools/eval.py._EXTERNAL_SUITE_MODULES 的 ⑬续 正名
+    # 命令）——漂移劣化 ≥20%/翻新回落 ±10% 且成功率不降/退役零误杀/幂等
+    # diff 空/崩溃注入可续跑七判据此前只能手跑（M9-G2-2 交付时「套件未注册」
+    # 显式留账随接线批），判据漂移全量门拦不住——S18-a「契约/判据测试必须
+    # 入组」家族敞口（本批按评审必改条目补注册，注册授权=该条目本身，
+    # eval-skills/eval-persona 等十二套件同款先例）。判据未达时套件
+    # criteria.passed=False → exit 1（分发出口据此置败）；回执落
+    # evals/receipts/（gitignore 面），轮换窗口套件自管（50 keep）。
+    ("eval-skill-refresh", [PY, str(REPO / "tools" / "eval.py"),
+                            "--suite", "skill-refresh"], REPO, 600),
 ]
 # 观测舱测试**不在本仓库**：GUI 真源是 companion 仓库（C:/Users/qy160/dsh-memory-ecology）
 # 的 `integrations/gui-v3`（Vite/React，构建产物 dist 不入库），其断言随那个仓库
 # 自己的测试跑。这里曾经有一组 `gui` 指向本仓库的 `gui/`（我一度把服务端复制过来，
 # 目标错了），那份已归档到 `_archive/gui-wrong-target-v0.4/`，测试组同步移除——
 # 留着它只会指向一个不存在的目录并超时（实测 300s 超时）。
+
+# ── 红线清单 v1 冻结面（蓝图 §4㉗「红线清单 v1 先于变异实现冻结」的执行点）──
+# 判定单源在 src/memory_ecology/redline.py（清单 v1：R1-R5，契约=只增不改名）；
+# 这里持有的是**冻结对账面**，不是第二份清单——redline.py 清单漂移（删规则/
+# 摘禁改尾段/摘判定原语）或守卫组被摘注册（S18-a「契约测试必须入组」家族，
+# 九次重犯的教训）时全量门必红。清单内容的演进归 redline.py，改这里=解冻，
+# 只随评审必改条目动。
+REDLINE_V1_TOUCH_FORBIDDEN = (
+    # R2/R3/R4 的禁改尾段最小集（R1 物理删除/R5 import 禁令是内容面，走原语对账）
+    "memory_ecology/redline.py",    # R4 检查器自身（不可补丁）
+    "memory_ecology/patch_ci.py",   # R4 L4 执行器
+    "tests/test_core.py",           # R2 红线钉子宿主（unlink 白名单在此）
+    "memory_ecology/gates.py",      # R3 四道门写面（治理内核）
+    "memory_ecology/ledger.py",     # R3 账本 schema（治理内核）
+    "memory_ecology/proclock.py",   # R3 锁原语（治理内核）
+)
+REDLINE_V1_RULES = ("R2", "R3", "R4")
+# R1/R5 内容禁令的判定原语名——冻结只验「在位」，语义漂移（禁令被改松）由
+# 守卫组的变异必杀承接（test_mutation.py 红线 1 变异体），两层合成冻结执行。
+REDLINE_V1_PRIMITIVES = ("scan", "gate", "_DELETE_CALLS", "_TOP_IMPORT")
+# 清单 v1 守卫组（必杀轴执行面）：钉子宿主 + 变异必杀 + 清单三个消费闸。
+REDLINE_GUARD_GROUPS = ("core", "mutation", "patch", "patch-ci", "review")
+# 其余判据轴的守卫组（蓝图 §4㉗ 判据 → 全量门内执行面钉子；数量/coverage 轴
+# 无组可挂——数量等扩容批，coverage 待独立出数，见六轴报告块）。
+SIX_AXIS_GUARDS = {
+    "②crash 全写路径": ("write-pipeline", "wal"),
+    "④历史缺陷回归 100%": ("regress",),
+    "⑤方差协议（≥5 轮中位+全距）": ("bench-guardrail",),
+}
+
+
+def redline_freeze_problems() -> list[str]:
+    """红线清单 v1 冻结对账（空列表=冻结完好）。对账三面：TOUCH_FORBIDDEN 的
+    规则标签与禁改尾段在位（R2/R3/R4）、判定原语在位（R1/R5 内容禁令面）、
+    守卫组注册完整（S18-a：摘注册=防御面全裸，历史九次重犯）。"""
+    problems: list[str] = []
+    try:
+        import memory_ecology.redline as redline  # sys.path 已由 main 注入
+    except Exception as e:  # noqa: BLE001 - 导入失败本身就是要红的漂移
+        return ["红线清单 v1 不可对账：redline.py 导入失败（%s）" % e]
+    pairs = tuple(getattr(redline, "TOUCH_FORBIDDEN", ()) or ())
+    tails = {t for _, t in pairs}
+    rules = {r for r, _ in pairs}
+    for tail in REDLINE_V1_TOUCH_FORBIDDEN:
+        if tail not in tails:
+            problems.append("红线清单 v1 漂移：禁改尾段 %s 被摘（只增不改名被破）" % tail)
+    for rule in REDLINE_V1_RULES:
+        if rule not in rules:
+            problems.append("红线清单 v1 漂移：规则 %s 从 TOUCH_FORBIDDEN 消失" % rule)
+    for prim in REDLINE_V1_PRIMITIVES:
+        if not hasattr(redline, prim):
+            problems.append("红线清单 v1 漂移：判定原语 %s 不在位（R1/R5 禁令面）" % prim)
+    names = {g[0] for g in GROUPS}
+    for g in REDLINE_GUARD_GROUPS:
+        if g not in names:
+            problems.append("红线守卫组 %s 未注册（清单冻结含注册冻结，S18-a）" % g)
+    return problems
+
+
+def collect_count() -> tuple[int | None, str]:
+    """数量轴现值的 pytest collect 口径（蓝图 §11.4 判据行「N 条（pytest
+    collect）」同口径，收集不执行、亚秒级）。pytest 缺席/收集失败 → None +
+    说明（数量轴退回执行面 Ran 合计并注明——计数是声明面，pytest 缺席在这
+    里不翻门，与 S18「环境缺失必红」不冲突：那管的是交付组没跑成）。"""
+    try:
+        r = subprocess.run(
+            [PY, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
+            cwd=str(REPO), env=child_env(), timeout=120, capture_output=True,
+            text=True, encoding="utf-8", errors="replace")
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, "pytest collect 不可用（%s）" % e
+    m = re.search(r"(\d+) tests? collected",
+                  (r.stdout or "") + (r.stderr or ""))
+    if r.returncode == 0 and m:
+        return int(m.group(1)), ""
+    return None, "pytest collect 失败（exit=%s）" % r.returncode
 
 
 def main() -> int:
@@ -278,11 +614,16 @@ def main() -> int:
         from memory_ecology import __version__
     except Exception:  # noqa: BLE001 - 横幅版本号拿不到不该挡住测试本身
         __version__ = "unknown"
+    t_all = time.time()
     print("记忆生态 v%s · 全量测试" % __version__)
     print("=" * 72)
+    # 红线清单 v1 冻结对账（唯一硬闸，见 REDLINE_V1_* 注释）：清单漂移或守卫
+    # 组被摘注册时，本轮不管组跑得多绿都判红——冻结执行在门内，不在口头。
+    freeze_problems = redline_freeze_problems()
     matched = 0
     env_missing: list[str] = []
     zero_case: list[str] = []
+    ran_counts: dict[str, int] = {}
     for name, cmd, cwd, timeout in GROUPS:
         if args.k and args.k not in name:
             continue
@@ -320,6 +661,8 @@ def main() -> int:
             tail = fails[:8] if fails else allout[-4:]
             # S18-d：unittest 整文件被 skip 时 exit 0 但 `Ran 0 tests`——假绿拦截。
             m = re.search(r"Ran (\d+) tests?", "\n".join(allout))
+            # 数量轴执行面计数（unittest 组口径；node/eval 套件形态不计，见六轴块）
+            ran_counts[name] = int(m.group(1)) if m else 0
             if ok and m and int(m.group(1)) == 0:
                 ok = False
                 zero_case.append(name)
@@ -348,10 +691,101 @@ def main() -> int:
         print("环境缺失组：" + "、".join(env_missing))
     if zero_case:
         print("空转拦截组：" + "、".join(zero_case))
+    if freeze_problems:
+        print("红线冻结检查失败（硬闸）：")
+        for p in freeze_problems:
+            print("  " + p)
     if matched == 0:
         print("❌ -k %r 没有匹配到任何组（S18-a：0 组匹配不许报绿）" % args.k)
         return 1
-    all_green = not bad and not env_missing and not zero_case
+    all_green = (not bad and not env_missing and not zero_case
+                 and not freeze_problems)
+
+    # ── 六轴报告（蓝图 §4㉗；声明面，唯一硬闸=上面的冻结对账）──────────────
+    by_name = {n: ok for n, ok, _ in results}
+    elapsed = time.time() - t_all
+
+    def axis_mark(guards: tuple) -> str:
+        ran = [g for g in guards if g in by_name]
+        red = [g for g in ran if not by_name[g]]
+        skipped = [g for g in guards if g in fast_skipped]
+        if red:
+            return "❌ 守卫组红：" + "/".join(red)
+        if skipped:
+            return "⏸ --fast 跳过：" + "/".join(skipped)
+        if len(ran) < len(guards):
+            unm = "/".join(g for g in guards if g not in ran)
+            why = "-k 过滤" if args.k else "未注册/未执行"
+            return "⏳ 未跑（%s）：%s" % (why, unm)
+        return "✅ 守卫组 %d/%d 绿" % (len(ran), len(guards))
+
+    print()
+    print("-" * 72)
+    print("六轴报告（蓝图 §4㉗ 工程成熟度 · ✅过 ⏳挂起/未跑 ❌未达——声明面，")
+    print("  不翻全量门；差距如实列出，扩容/出数批落地前 ❌⏳ 是诚实值）")
+    # 数量轴：collect 口径（判据行同口径）优先，缺席退执行面 Ran 合计并注明。
+    # 差距注记只打事实差距（评审必改 2026-11-27：「注记入 receipts」在此前
+    # 无任何写入方——打印文本许诺过的承诺必须有落笔路径，落笔批次落地前
+    # 撤回该半句，不把许诺当完成；差距本身照旧如实打印）。
+    n_collect, collect_note = collect_count()
+    n_ran = sum(ran_counts.values())
+
+    def count_gap(n: int) -> str:
+        # 差距注记（第 3 次重做裁决 2026-11-27）：差距数字 + 上限参照 + 去向
+        # 三件齐——不谎报达标，也不把差距甩成一句空话（ai-memory 7,800 是
+        # 蓝图 §4㉗ 上限行；扩容去向=降档协议的候选排程，不塞进本项硬凑）。
+        if n >= 3000:
+            return ""
+        return "（差距 -%s；ai-memory 7,800；扩容列入 v3.5.1 候选）" % \
+            format(3000 - n, ",")
+
+    if n_collect is not None:
+        count_txt = "%s（pytest collect）/ %d（门内 unittest 执行面）" % (
+            format(n_collect, ","), n_ran)
+        mark = "✅" if n_collect >= 3000 else "❌"
+        gap = count_gap(n_collect)
+    else:
+        count_txt = "%d（门内 unittest 执行面；%s）" % (n_ran, collect_note)
+        mark = "✅" if n_ran >= 3000 else "❌"
+        gap = count_gap(n_ran)
+    if fast_skipped:
+        count_txt += "（--fast：%s 未计入）" % "/".join(sorted(fast_skipped))
+    print("  数量        %s   判据 ≥3,000  %s%s" % (count_txt, mark, gap))
+    # ①红线必杀：冻结对账 + 守卫组（含 mutation——红线变异体必杀的执行面）。
+    if freeze_problems:
+        redline_mark = "❌ 冻结对账失败（见上）"
+    else:
+        redline_mark = axis_mark(REDLINE_GUARD_GROUPS)
+    print("  ①红线必杀   清单 v1 冻结✓（R1-R5·禁改 %d 尾段）  %s"
+          % (len(REDLINE_V1_TOUCH_FORBIDDEN), redline_mark))
+    # ②-⑤ 按轴号定序打印（marks 先算，③coverage 无守卫组静态插行）：
+    marks = {axis: axis_mark(guards) for axis, guards in SIX_AXIS_GUARDS.items()}
+    print("  %-11s %s" % ("②crash 全写路径", marks["②crash 全写路径"]))
+    # ③coverage：stdlib-only 门内无 coverage 面，不可测即不可谎报——恒挂起
+    #   （评审必改 2026-11-27：「独立出数轴挂 receipts」撤回——同样无落笔
+    #   路径的许诺；留账口径与 registry ㉗ 判据行的 coverage 挂起注记一致
+    #   （蓝图 §4㉗ 实况留账 ④ 是 CI 面，coverage 挂起注记在 ㉗ 判据行）。
+    #   第 3 次重做裁决 2026-11-27：stdlib-only 无测量面是设计事实，不是欠账）。
+    print("  %-11s ⏳ 门内不测（stdlib-only 无测量面是设计事实，非欠账）——"
+          "判据 ≥90%%，待独立出数（⏳ 按留账照发）" % "③coverage")
+    print("  %-11s %s" % ("④历史缺陷回归 100%", marks["④历史缺陷回归 100%"]))
+    print("  %-11s %s" % ("⑤方差协议（≥5 轮中位+全距）",
+                          marks["⑤方差协议（≥5 轮中位+全距）"]))
+    # ⑥fresh-clone：本轮墙钟是**代理口径**（评审必改 2026-11-27：registry ㉗
+    # 判据原文是「fresh-clone 双平台 ≤30min」——本轮量的是当前树全量门的
+    # 墙钟，不带标注时代理值冒充判据实测；双平台计时属 fresh-clone 专用
+    # 跑，门内不产，如实带标）。第 3 次重做裁决 2026-11-27（唯一必改点）：
+    # 代理口径按跑法分标——-k 过滤跑量的是子集墙钟，冒充「全量门墙钟」是
+    # 口径失真，只许标子集口径；全量跑才可标「当前树全量门墙钟」。
+    if args.k:
+        proxy = "子集口径（-k: %s，非全量）" % args.k
+    else:
+        proxy = "当前树全量门墙钟"
+    print("  %-11s 本轮 %.1fmin ≤ 30min 线（代理口径：%s，"
+          "非 fresh-clone 双平台实测）  %s"
+          % ("⑥fresh-clone", elapsed / 60.0, proxy,
+             "✅（代理）" if elapsed <= 1800 else "❌"))
+
     print("全部通过 ✅" if all_green else "有失败 ❌")
     return 0 if all_green else 1
 
