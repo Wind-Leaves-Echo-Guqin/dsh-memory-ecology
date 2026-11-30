@@ -50,7 +50,10 @@ from . import paths
 # ── 一级：局部 hop 的有界旋钮 ─────────────────────────────────────────
 HOP_DEPTH = 2          # 扩张层数（默认路径的"局部"定义：种子邻域两层）
 HOP_DECAY = 0.5        # 距离衰减：score = HOP_DECAY ** dist（dist=0 即种子本身）
-HOP_MAX_NODES = 1000   # 访问节点上限（邻域失控的保险丝，超限截断）
+# 访问节点上限（邻域失控的保险丝）。检查在**层间**（_hop_bfs 循环条件，
+# 2026-11-30 二轮评审：措辞「超限截断」曾强于机制——单层扩张可整层越限，
+# 单层的硬界是装载闸 HOP_EDGE_CAP 与 deadline，不是本值）。
+HOP_MAX_NODES = 1000
 HOP_EDGE_CAP = 20000   # 单次装载边数上限（rel 全表行数的一倍保险；装载是 hop
                        # 的主要成本，20k 行 :memory: 实测 ~5ms，30ms 预算内）
 HOP_DEADLINE_MS = 25.0  # hop 自身软闸：混合档预算 30ms 是**整次检索**的，图通道
@@ -232,7 +235,9 @@ def hop(items: list[dict], query: str, limit: int = 32, scope: str | None = None
     进排名——词面通道已举它一次，图通道再举是 redundant 但无害的 RRF 票）。
     **结构上不做全图迭代**：不调用 PPR 机器（测试以「_ppr_scores 被调用即炸」
     钉住）、不碰种子缓存（配方专属）；代价 = 有界装载（edge_cap，默认
-    HOP_EDGE_CAP）+ 有界邻域（HOP_MAX_NODES 截断）+ 软闸（deadline_ms，默认
+    HOP_EDGE_CAP）+ 有界邻域（HOP_MAX_NODES **层间**检查——超限只是下层不再
+    扩，单层扩张可整层越限、单层实际界=装载闸 HOP_EDGE_CAP）+ 软闸
+    （deadline_ms，默认
     HOP_DEADLINE_MS——30ms 是整次混合检索的预算，图通道只占一份）。
 
     账面 LAST：{level:"hop", ms, seeds, seed_cache:"bypass", edges_loaded,
@@ -277,7 +282,9 @@ def hop(items: list[dict], query: str, limit: int = 32, scope: str | None = None
                         deadline_hit=state["hit"],
                         reason=("deadline：%.0fms 软闸触发，返回已访问邻域" % dl_ms)
                                if state["hit"] else "")
-    except sqlite3.Error as exc:
+    except Exception as exc:  # noqa: BLE001 — 读侧 fail-open 不止 sqlite3.Error
+        # （二轮评审 2026-11-30：错型 conn 的 AttributeError 等非 sqlite3 异常
+        # 曾穿透「绝不抛」措辞——docstring 与机制对齐取 except 面扩宽。）
         return _account("hop", t0, [], seeds=len(seeds), seed_cache="bypass",
                         edges_loaded=0, truncated=False, visited=0,
                         deadline_hit=False,
@@ -290,9 +297,10 @@ def hop(items: list[dict], query: str, limit: int = 32, scope: str | None = None
 
 def _hop_bfs(adj: dict, seeds: list[str], deadline: float, state: dict) -> dict:
     """多源分层 BFS：node → 最小跳距（首触即最短——逐层扩张、先到先占）。
-    有界：层数 HOP_DEPTH、访问节点 HOP_MAX_NODES、deadline 逐层检查（超闸出旗
-    返回已访问部分——软闸只截断扩张，不假装跑完）。frontier sorted：扩张序
-    确定，截断发生时截谁也是确定的。"""
+    有界：层数 HOP_DEPTH、访问节点 HOP_MAX_NODES（**层间**检查——单层扩张可
+    整层越限，单层界=HOP_EDGE_CAP 装载闸；2026-11-30 二轮评审措辞收敛）、
+    deadline 逐层检查（超闸出旗返回已访问部分——软闸只截断扩张，不假装跑完）。
+    frontier sorted：扩张序确定，截断发生时截谁也是确定的。"""
     dist = {s: 0 for s in seeds}
     frontier = sorted(seeds)
     while frontier and len(dist) < HOP_MAX_NODES:
@@ -377,7 +385,8 @@ def deep(items: list[dict], query: str, limit: int = 32, scope: str | None = Non
                         deadline_hit=state["hit"],
                         reason=("deadline：%.0fms 预算触发，返回部分收敛排名"
                                 % dl_ms) if state["hit"] else "")
-    except sqlite3.Error as exc:
+    except Exception as exc:  # noqa: BLE001 — 读侧 fail-open 不止 sqlite3.Error
+        # （二轮评审 2026-11-30：与 hop 同款——except 面扩宽对齐「绝不抛」。）
         return _account("deep", t0, [], seeds=len(seeds), seed_cache=cache_state,
                         edges_loaded=0, truncated=False, iters=0,
                         converged=False, deadline_hit=False,
@@ -399,8 +408,10 @@ def _ppr_scores(adj: dict, seed_dist: dict, deadline: float,
     cur = dict(seed_dist)
     iters, converged = 0, False
     for _ in range(PPR_ITERS):
-        # deadline 在**轮首**检查：装载吃掉预算时 iters=0 直接返回种子序
-        # （种子本身就是合法的退化排名）——一整轮迭代都不许超闸白跑。
+        # deadline 在**轮首**检查（每轮仅此一查——轮尾的重复查询已去，
+        # 2026-11-30 二轮评审：超闸在下轮轮首出旗，返回面与 iters 口径不变）：
+        # 装载吃掉预算时 iters=0 直接返回种子序（种子本身就是合法的退化
+        # 排名）——一整轮迭代都不许超闸白跑。
         if time.perf_counter() > deadline:
             state["hit"] = True
             break
@@ -424,9 +435,6 @@ def _ppr_scores(adj: dict, seed_dist: dict, deadline: float,
         cur = nxt
         if delta < PPR_TOL:
             converged = True
-            break
-        if time.perf_counter() > deadline:
-            state["hit"] = True
             break
     return cur, iters, converged
 

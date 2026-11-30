@@ -380,16 +380,25 @@ class TestPoolExclusion(Base):
 
     def test_fts_pool_excludes_attach_prefix(self):
         """同词面的 attach-<sha> 行不入 retrieve._fts_channel 池（SQL 层
-        NOT LIKE，取池之前排除——修后过滤拦不住），detail 条目照常入池；
-        附件 caption 直查面（fts_index.search 缺省不排除）照旧可见。"""
+        NOT GLOB，取池之前排除——修后过滤拦不住），detail 条目照常入池；
+        附件 caption 直查面（fts_index.search 缺省不排除）照旧可见。
+        排除面是精确形状 attach-<64hex>（2026-11-30 二轮评审必改①）——写面
+        _SAFE_ID 合法的 attach- 短名/同长非 hex 条目**不得**被池面误伤。"""
         f = self.fixture("pool.txt", "pool")
         rep = attachment.ingest(self.root, f, caption="向量库快照冲突现场留证")
         self.assertTrue(rep["ok"])
-        # detail 索引面：同词面的条目（生产 rebuild 口径，id 拍平进 _row）
+        # detail 索引面：同词面的条目（生产 rebuild 口径，id 拍平进 _row）；
+        # attach-short / attach-+64 非 hex 是排除面收窄的判别力钉子
         c = self.root.connect()
         try:
             fts_index.rebuild(c, [{"id": "needle-1", "kind": "semantic",
                                    "scope": "global",
+                                   "body": "向量库快照冲突处置记录"},
+                                  {"id": "attach-short", "kind": "semantic",
+                                   "scope": "global",
+                                   "body": "向量库快照冲突处置记录"},
+                                  {"id": "attach-" + "x" * 64,
+                                   "kind": "semantic", "scope": "global",
                                    "body": "向量库快照冲突处置记录"}])
             attachment.reindex(self.root, c)   # rebuild 清附件行 → 再投影原语
             c.commit()
@@ -401,8 +410,15 @@ class TestPoolExclusion(Base):
             self.assertTrue(avail)
             self.assertTrue(pool)   # detail 条目在池
             self.assertFalse([i for i in (r["id"] for r in pool)
-                              if str(i).startswith(attachment.FTS_ID_PREFIX)],
-                             "attach- 行混进混合通道池（修前白占池深的洞）")
+                              if str(i).startswith(attachment.FTS_ID_PREFIX)
+                              and str(i) != "attach-short"
+                              and str(i) != "attach-" + "x" * 64],
+                             "attach-<sha> 行混进混合通道池（修前白占池深的洞）")
+            pool_ids = {str(r["id"]) for r in pool}
+            self.assertIn("needle-1", pool_ids)
+            # 排除面收窄（二轮评审必改①）：合法同前缀 detail 条目不被误伤
+            self.assertIn("attach-short", pool_ids)
+            self.assertIn("attach-" + "x" * 64, pool_ids)
             # 直查面不排除：附件 caption 词面仍可 MATCH（multimodal 口径）
             direct = fts_index.search(conn, "向量库快照冲突", limit=8)
             self.assertTrue(any(str(h["id"]).startswith(attachment.FTS_ID_PREFIX)

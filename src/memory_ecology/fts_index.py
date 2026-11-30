@@ -162,18 +162,22 @@ def _match_expr(query: str) -> str:
 
 
 def search(conn, query: str, limit: int = 20, scope: str | None = None,
-           exclude_prefix: str = "") -> list:
+           exclude_glob: str = "") -> list:
     """FTS5 词面检索。返回行形与 retrieve.search 逐键一致
     （id/kind/scope/score/line/chars）——调用方可以在两套检索之间无感切换。
 
     排序：bm25 升序（FTS5 约定越小越优，实测负值），并列以 id 升序破——
     确定性输出。scope 口径与 retrieve.search 逐字对齐：给定 scope 时
-    本圈 + global 可见。``exclude_prefix``：id 前缀排除（SQL 层 NOT LIKE，
-    评审④ 2026-11-23）——供混合通道池面用：attach-<sha> 附件词面行不属于
-    detail 检索宇宙（id 空间不相交），入池后必被宇宙过滤整批丢弃白占池深
-    （2101 条目库探针实证 32/32 全为附件行、真条目零命中）；排除在**取池
-    之前**才有效，取池后过滤拦不住。附件 caption 的直查面（multimodal 等）
-    不传本参照旧可见。**只读、绝不抛**：连接/索引/查询任何一步失败 → []
+    本圈 + global 可见。``exclude_glob``：id 形状排除（SQL 层 NOT GLOB；
+    评审④ 2026-11-23 引入为宽前缀 NOT LIKE，2026-11-30 二轮组修评审收窄为
+    精确形状）——供混合通道池面用：attach-<sha256> 附件词面行不属于 detail
+    检索宇宙（id 空间不相交），入池后必被宇宙过滤整批丢弃白占池深（2101
+    条目库探针实证 32/32 全为附件行、真条目零命中）。形状由调用方传全
+    （attachment.FTS_ROW_GLOB=attach-+64hex 精确形）——宽前缀 'attach-%'
+    会把写面 _SAFE_ID 合法的 attach- 短名 detail 条目整批误伤（>2000 条目
+    大库池恒排除=自面不可检索）。排除在**取池之前**才有效，取池后过滤拦
+    不住。附件 caption 的直查面（multimodal 等）不传本参照旧可见。
+    **只读、绝不抛**：连接/索引/查询任何一步失败 → []
     （兜底是 retrieve.search 线性扫描，见模块 docstring 3）。
     """
     if conn is None:
@@ -184,9 +188,9 @@ def search(conn, query: str, limit: int = 20, scope: str | None = None,
     sql = ("SELECT id, kind, scope, line, chars, bm25(%s) FROM %s "
            "WHERE %s MATCH ?" % (FTS_TABLE, FTS_TABLE, FTS_TABLE))
     params: list = [expr]
-    if exclude_prefix:
-        sql += " AND id NOT LIKE ?"
-        params.append(exclude_prefix + "%")
+    if exclude_glob:
+        sql += " AND id NOT GLOB ?"
+        params.append(exclude_glob)
     if scope:
         sql += " AND scope IN (?, 'global')"
         params.append(scope)

@@ -559,6 +559,10 @@ class TestTraceAndAccess(Base):
             empty = {"up": [], "down": []}
             self.assertEqual(rel.trace(conn, "b", limit=0), empty)
             self.assertEqual(rel.trace(conn, "b", limit=-3), empty)
+            # 坏 limit 不裸抛（二轮评审 2026-11-30：int() 曾在 try 外，
+            # 编程面 ValueError 穿透「绝不抛」措辞）——空账
+            self.assertEqual(rel.trace(conn, "b", limit="x"), empty)
+            self.assertEqual(rel.trace(conn, "b", limit=None), empty)
             full = rel.trace(conn, "b")                      # 缺省 200=全量
             self.assertEqual(sum(len(v) for v in full.values()), 2)
             clipped = rel.trace(conn, "b", limit=1)

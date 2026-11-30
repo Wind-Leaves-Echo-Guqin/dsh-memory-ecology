@@ -75,6 +75,13 @@ SUFFIX_MODALITY = {
 
 RETENTION_DAYS = 7         # V3 例外条款：附件二进制保留期（默认 7 天，opt-in 收集）
 FTS_ID_PREFIX = "attach-"  # 附件 FTS 行 id 前缀（与 detail 条目 id 空间不相交）
+# 池面排除的精确形状（2026-11-30 二轮组修评审必改①）：附件词面行 id 恒为
+# attach-<sha256>（64 位小写 hex）——混合通道池的排除面收窄到这个形状，
+# 写面 _SAFE_ID 合法的 attach- 短名 detail 条目不再被整批误伤（宽前缀排除
+# =该类合法条目在 >2000 条目大库池恒排除、自面不可检索）。GLOB 字符类精确
+# 钉 64hex（sha256 hexdigest 恒小写，GLOB 大小写敏感正好同向）；残余碰撞
+# 只剩「attach-+恰 64 hex 的条目名」这一种 68 字符同形，如实登记。
+FTS_ROW_GLOB = FTS_ID_PREFIX + "[0-9a-f]" * 64
 _CAPTION_CAP = 600         # caption 截断（BODY_MAX=800 内留 marker 余量不截尾）
 
 # 门① 派生条目正文的附件标记（chain() 的解析源；sha256 恒 64hex，定界无歧义）
@@ -801,12 +808,14 @@ def retention(root, keep_days: int | None = None, dry_run: bool = False) -> dict
             # （screenforensics.cleanup 派生文本同批清空同款理由）。集合差一次
             # 清（逐行 DELETE 走 UNINDEXED 全表扫是 O(N²)，20k 行单发不可收）；
             # 删不动的行没写 tombstone → 其词面行保留，自洽。派生索引
-            # fail-open，删失败不挡 tombstone/账行。
+            # fail-open，删失败不挡 tombstone/账行。删除面用 FTS_ROW_GLOB
+            # 精确形（2026-11-30 二轮评审必改①同款收窄）——宽前缀 LIKE 会把
+            # 写面合法的 attach- 短名 detail 条目词面行一并误删。
             try:
-                c.execute("DELETE FROM %s WHERE id LIKE ? AND id NOT IN "
+                c.execute("DELETE FROM %s WHERE id GLOB ? AND id NOT IN "
                           "(SELECT ?||sha256 FROM attachment WHERE tombstone='')"
                           % fts_index.FTS_TABLE,
-                          (FTS_ID_PREFIX + "%", FTS_ID_PREFIX))
+                          (FTS_ROW_GLOB, FTS_ID_PREFIX))
             except sqlite3.Error:
                 pass
             c.commit()

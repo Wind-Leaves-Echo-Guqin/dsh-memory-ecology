@@ -1573,6 +1573,29 @@
   _prune_receipts 与 tools/eval.py 同步（per-suite 前缀 glob——宽配
   receipts-*.json 在共享 evals/receipts/ 目录按 mtime 连删其他套件回执 +
   stat 竞态跳过；docstring 自书「改动必须两边同步」的同步纪律收口）。
+
+  **二轮组修批评审必改收口（2026-11-30，S_eff=88 四条）**：①attach-* 命名
+  空间碰撞收口（security 抬分主面；上轮 advisory 未采纳的残余，本轮采纳
+  「二选一」中的排除面收窄、写面零变化）：混合通道池排除面由宽前缀
+  NOT LIKE 'attach-%' 收窄为精确形状 NOT GLOB attach-<64hex>
+  （attachment.FTS_ROW_GLOB——sha256 hexdigest 恒小写、GLOB 大小写敏感
+  正好同向；fts_index.search 排除参照改名 exclude_glob、形状由调用方传
+  全）——写面 _SAFE_ID 合法的 attach- 短名 detail 条目不再被池面整批
+  误伤（宽前缀排除=该类合法条目在 >2000 条目大库自面不可检索）；同形
+  收窄随 retention 的 FTS 词面清理 DELETE（宽前缀 LIKE 会把合法 attach-
+  短名条目词面行一并误删）；残余碰撞只剩 attach-+恰 64 hex 的 68 字符
+  条目名一种，如实登记。钉面：池面排除钉子扩 attach-short / attach-+64
+  非 hex 两判别锚（探针实证宽前缀语义下两锚整批消失=修前必红）。②
+  「只读/绝不抛」措辞与机制对齐：rel.trace 的 int(limit) 移入 try、
+  except 扩 (sqlite3.Error, ValueError, TypeError)——非数值 limit 编程面
+  曾 ValueError 裸抛（CLI 面 type=int 已挡，仅编程面敞口）；graphsearch
+  hop/deep 的 fail-open except 由 sqlite3.Error 扩宽 Exception（错型
+  conn 的 AttributeError 等穿透）。③登记面小项：HOP_MAX_NODES 层间检查
+  措辞收敛（单层扩张可整层越限、单层实际界=HOP_EDGE_CAP——注释
+  「超限截断」曾强于机制）；_ppr_scores 每轮轮尾重复 perf_counter 查询
+  去除（每轮仅轮首一查，返回面与 iters 口径不变）。④全量门与 bench
+  护栏本轮未跑（62 组全量与 mutation 1800s 量级组由统一脚本执行），
+  本提交不作过闸声明。
 - **新增引擎侧两级图检索原语：hop 局部扩张 / deep PPR（M2-G2-1，蓝图 §4③ /
   上限表 ③ 延迟判据）**（src/memory_ecology/graphsearch.py 新文件）：一级
   `hop()` 默认路径——从查询种子沿 rel 边走 HOP_DEPTH 层邻域扩张

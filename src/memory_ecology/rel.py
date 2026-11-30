@@ -347,15 +347,17 @@ def trace(conn, ident: str, limit: int = 200) -> dict:
     印证它的会话），down=它发出的边（src=ident）。每条边
     {kind, other, ts, valid_at, invalid_at, evidence}。limit 收口与
     graphsearch._clip 同语义（2026-11-30 评审：max(1, int(limit)) 把 0=调用方
-    明说要空钳成 1 条，是静默变形）——≤0 → 空，正数 = 前 limit 条。只读、绝不抛。"""
+    明说要空钳成 1 条，是静默变形）——≤0 → 空，正数 = 前 limit 条。
+    只读、绝不抛：读败/坏 limit（非数值，int() 在 try 内，二轮评审 2026-11-30——
+    CLI 面 type=int 已挡、编程面曾 ValueError 裸抛）一律空账。"""
     out: dict = {"up": [], "down": []}
     ident = str(ident or "").strip()
     if conn is None or not ident:
         return out
-    n = int(limit)
-    if n <= 0:
-        return out
     try:
+        n = int(limit)
+        if n <= 0:
+            return out
         for kind, src, dst, ts, va, ia, ev in conn.execute(
                 "SELECT kind, src, dst, ts, valid_at, invalid_at, evidence "
                 "FROM rel WHERE dst=? OR src=? ORDER BY ts LIMIT ?",
@@ -363,7 +365,7 @@ def trace(conn, ident: str, limit: int = 200) -> dict:
             edge = {"kind": kind, "other": src if dst == ident else dst,
                     "ts": ts, "valid_at": va, "invalid_at": ia, "evidence": ev}
             (out["up"] if dst == ident else out["down"]).append(edge)
-    except sqlite3.Error:
+    except (sqlite3.Error, ValueError, TypeError):
         return {"up": [], "down": []}
     return out
 
