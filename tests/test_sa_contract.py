@@ -6,8 +6,8 @@
   no-role 套件（现在就必须全绿）：
     重建临时 root（init → circles-write → deposit×2 → reconcile 固定种子），
     逐条重放 GOLDEN 里的基线命令——route --cwd / catalog / l1 / health /
-    circle-attach / load，及 golden[6] gate all、golden[7] search（两条仅在
-    D 仓参与重放，两仓差异见下方 SA-CONTRACT-DIVERGENCE 标记），输出与
+    circle-attach / gate all / load（镜像仓同重放），及 golden[7] search
+    （仅 D 仓参与重放，两仓差异见下方 SA-CONTRACT-DIVERGENCE 标记），输出与
     2026-11-12 抓取的基线 **逐字节**一致（UTF-8 字节级比对）。
 
   role 套件（enforcement：ROLE_PENDING=False，任何红都算失败）：
@@ -43,6 +43,9 @@
 core/tests/test_sa_contract.py）是同一契约的两份副本，**golden 单源在本仓**。
 剥掉 SA-CONTRACT-DIVERGENCE 标记段后两份必须逐字节一致；对拍/同步跑
 本仓 `python tools/sync_sa_contract.py --check`（不一致即退出码 1）。
+2026-11-26 评审批收口：标记段收窄到 search 一条——镜像仓 core 已实有
+auto_prune（gate all 重放实跑全绿，原段注释「镜像仓 3.4.1 钉不了」系漂移，
+已按实测改写），search 输出仍缺五键账（重放实跑第 209 字节起分歧）继续缺席。
 """
 from __future__ import annotations
 
@@ -155,21 +158,13 @@ GOLDEN = [
      '- mem-20261112-7da9e181 │ semantic │ 契约基线测试条目：路由最长前缀匹配验证用\\n'
      '- mem-20261112-8191c5b6 │ semantic │ 全局圈候选：契约基线第二条"}',
      False),
-    # >>> SA-CONTRACT-DIVERGENCE（两仓唯一差异段：剥掉本段（含标记行）后，
-    #     两仓副本必须逐字节一致；对拍/同步见 tools/sync_sa_contract.py）
     # golden[6]（gate all）：钉住 v3.4.2 新增的 auto_prune 字段（成功形态
     # skipped=""；失败形态 skipped="error:…" 由 tests/test_core.py 的回归
     # 断言钉）。抓取与重放都必须在 no-role 根、前五条重放之后（同状态）。
-    # 本条在 D 仓（3.4.2）抓取——镜像仓 core（3.4.1）尚无 auto_prune 字段，
-    # 钉不了 gate all。两仓 core 同步 3.4.2 后：删掉两侧标记行（本条保留为
-    # 普通内容），再跑 tools/sync_sa_contract.py --sync --full 整文件收口。
-    # golden[7]（search）：M0-G3-3 评审必改补钉——本批清洗的正是 load wire
-    # 面，GOLDEN 却不含 load/search，「契约过」的声明覆盖不到自己的改动面
-    # （上一轮失实的根因）。镜像仓（3.4.1）search 输出还没有 backend/
-    # channels/degraded/reason/ms 五键账，逐字节钉不了 → 与 gate all 同段、
-    # 仅 D 仓重放；ms 值归一化见上方第 5 条（耗时不是契约值，键在场性才是）。
-    # 2026-11-15 抓取（种子根无 FTS 索引，scan 降级档就是今天的真 wire 形；
-    # 冻结时钟不变，字节任何一天可复现）。
+    # （2026-11-26 评审批收口：本条原在 SA-CONTRACT-DIVERGENCE 段内「仅 D 仓
+    # 重放」——镜像仓 core 实有 auto_prune、重放实跑全绿（原段注释停留在
+    # 「镜像仓 3.4.1 钉不了」已漂移），标记段收窄到 search 一条，本条转为
+    # 两仓共享的普通内容。）
     (["gate", "all"], 0,
      '{"ok":true,"gate1":{"ok":true,"scanned":0,"new":0,"dups":0,"merged":0,"s'
      'uperseded_total":0,"consumed_files":0,"ids":[],"rescoped":[],"blocked":['
@@ -190,6 +185,19 @@ GOLDEN = [
      'e":{"skipped":"","hit_rows_deleted":0,"circle_hit_rows_deleted":0,"backu'
      'ps_archived":0}}',
      False),
+    # >>> SA-CONTRACT-DIVERGENCE（两仓唯一差异段：剥掉本段（含标记行）后，
+    #     两仓副本必须逐字节一致；对拍/同步见 tools/sync_sa_contract.py。
+    #     镜像仓本段=缺席说明、不含本条；排位是状态序约束——search 不得
+    #     插进前五条之前，缺席也不改变共享段的排位。）
+    # golden[7]（search）：M0-G3-3 评审必改补钉——本批清洗的正是 load wire
+    # 面，GOLDEN 却不含 load/search，「契约过」的声明覆盖不到自己的改动面
+    # （上一轮失实的根因）；ms 值归一化见上方第 5 条（耗时不是契约值，键
+    # 在场性才是）。2026-11-15 抓取（种子根无 FTS 索引，scan 降级档就是
+    # 今天的真 wire 形；冻结时钟不变，字节任何一天可复现）。
+    # （2026-11-26 收口实跑镜像仓重放：第 209 字节起分歧——镜像仓 core 的
+    # search 输出仍无 backend/channels/degraded/reason/ms 五键与 items[].tier
+    # 键（"chars":20}]} 即收口），逐字节钉不了，维持仅 D 仓重放；镜像仓
+    # 补齐五键账后再按 --sync --full 整文件收口。）
     (["search", "路由"], 0,
      '{"ok":true,"query":"路由","count":1,"items":[{"id":"mem-20261112-7da9e181",'
      '"kind":"semantic","scope":"projdemo","score":0.2236,"line":"契约基线测试条目：'
@@ -198,10 +206,10 @@ GOLDEN = [
      '（未传 conn 且 items 根上没有可用索引）","ms":2.11}',
      False),
     # <<< SA-CONTRACT-DIVERGENCE
-    # golden[8]（load）：同上评审必改补钉。镜像仓（3.4.1）load 输出键集同形
+    # golden[8]（load）：同上评审必改补钉。load 输出键集同形
     # （ok/id/kind/scope/status/body/chars/truncated，含 LOAD_MAX 截断面），
-    # 清洗口径差异只在正文真含控制字符时可见——种子正文干净，两侧逐字节同形
-    # → 共享段（两仓都重放）。排段后是状态序约束：load 落 hit/inject_event
+    # 清洗口径差异只在正文真含控制字符时可见——种子正文干净。排位是状态序
+    # 约束：load 落 hit/inject_event
     # 行会改后跑命令的 occ/hits 账面，排进前五条会迫使重抓 gate all 基线。
     # 2026-11-15 抓取。
     (["load", "mem-20261112-7da9e181"], 0,
