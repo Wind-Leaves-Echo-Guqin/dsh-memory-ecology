@@ -1616,7 +1616,13 @@
   universe）。已知边界（docstring 如实）：门④ 第三去向与 `eco sea` CLI、
   海宇宙进 mem_fts 词面索引、「唤醒 N 次提回」的 N 判定与自动触发属后继
   接线（词面通道对海宇宙「咨询了但宇宙过滤后为零」如实出账，实际排序由
-  scan 通道承担）。
+  scan 通道承担）。**组注册留账（2026-11-30 M2-G1 组修批评审必改）**：两套
+  契约测试（tests/test_rel_bi_temporal.py 26 测 / tests/test_sea.py 33 测）
+  交付组提交 9234785 时均未注册进 run_tests.py GROUPS（`-k rel`/`-k sea` 实
+  证 0 组匹配，而该提交组闸门声明「全量+契约 过」——组闸门声明与实际执行面
+  不符的未申报敞口，本条目此前对此零留账），S18-a「契约测试必须入组」第 12
+  次重犯；本批补注册 rel-bi-temporal/sea 两组入全量门（注册授权=评审必改
+  条目本身，skill-refresh 等 11 代先例），单文件自验 26/26、33/33 双绿。
 - **store.py 新增段：items_true_at 时点条目宇宙 + one_line 自由文本收口
   （M2-G1 配套）**（src/memory_ecology/store.py）：① `items_true_at(items,
   conn, at)`——detail 行宇宙中在时点 at（YYYY-MM-DD）事实仍成立的子集，

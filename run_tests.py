@@ -509,6 +509,16 @@ GROUPS = [
     # evals/receipts/（gitignore 面），轮换窗口套件自管（50 keep）。
     ("eval-skill-refresh", [PY, str(REPO / "tools" / "eval.py"),
                             "--suite", "skill-refresh"], REPO, 600),
+    # M2-G1 两面契约（M2-G1 组修批评审必改，2026-11-30）：rel 双时态图（五边
+    # 触发器产边/账行重放逐位一致/双时态三列语义钉/true_at 有效时间轴）与
+    # 记忆海（零并行存储/is_sea 双钉/海不进 catalog universe/sink·bring_up
+    # 移动非复制）只有这两套能拦——交付组提交 9234785 未注册（`-k rel`/
+    # `-k sea` 实证 0 组匹配，而该提交组闸门声明「全量+契约 过」：声明与
+    # 实际执行面不符的未申报敞口），S18-a「契约测试必须入组」第 12 次重犯，
+    # 本批按评审必改条目补注册（注册授权=该条目本身，skill-refresh 等
+    # 11 代先例）。
+    ("rel-bi-temporal", [PY, str(REPO / "tests" / "test_rel_bi_temporal.py")], REPO, 300),
+    ("sea", [PY, str(REPO / "tests" / "test_sea.py")], REPO, 300),
 ]
 # 观测舱测试**不在本仓库**：GUI 真源是 companion 仓库（C:/Users/qy160/dsh-memory-ecology）
 # 的 `integrations/gui-v3`（Vite/React，构建产物 dist 不入库），其断言随那个仓库
