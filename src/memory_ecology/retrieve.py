@@ -280,11 +280,17 @@ def _fts_channel(conn, query: str, pool: int, scope: str | None) -> tuple:
     if conn is None:
         return False, []
     try:
-        from . import fts_index
+        from . import attachment, fts_index
         if conn.execute("SELECT rowid FROM %s LIMIT 1" % fts_index.FTS_TABLE
                         ).fetchone() is None:
             return False, []
-        return True, fts_index.search(conn, query, limit=pool, scope=scope)
+        # 附件词面行池面排除（评审④，2026-11-23）：attach-<sha> 行是附件
+        # caption 的直查面（multimodal 口径），id 空间与 detail 不相交——
+        # 不排除则入池后被 _search_hybrid 的 by_id 宇宙过滤整批丢弃白占池深
+        # （>2000 条目库上 scan 通道不入融合 → 大库检索假零命中）；排除在
+        # fts_index.search 的 SQL 层做（取池之前才有效）。
+        return True, fts_index.search(conn, query, limit=pool, scope=scope,
+                                      exclude_prefix=attachment.FTS_ID_PREFIX)
     except Exception:  # noqa: BLE001 — 通道缺席/损坏一律降级，绝不阻塞检索
         return False, []
 
