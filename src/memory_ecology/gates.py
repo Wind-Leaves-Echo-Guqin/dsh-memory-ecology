@@ -1445,15 +1445,38 @@ def maintain(root, dry_run: bool = False, llm=None, scope_judge=None) -> dict:
     → 最后复核（门④降级用不到的）。反过来会把刚进来的条目当场降级。
 
     非 dry-run 收尾顺带 `_auto_prune`（每天至多一次，hit/circle_hit 账本与备份
-    归档的自动调度——见该函数 docstring）。
+    归档的自动调度——见该函数 docstring）；再顺带 ⑪ SLO 契约实测（slo.survey，
+    只读）：各段 p50/p95 落 `<root>/.eco/slo_receipts.json`（fail-open——证明物
+    写不了不挡四门），**有违反才带 `sla-violated` 键**（条件出现键：无违反零新增
+    键，sa 契约 golden[6] gate all 逐字节前提）。dry-run 全跳（零副作用面）。
     """
     g1 = integrate(root, archive=True, dry_run=dry_run, scope_judge=scope_judge)
     g2 = quota(root, dry_run=dry_run)
     g3 = distill(root, dry_run=dry_run, llm=llm)
     g4 = review(root, dry_run=dry_run)
-    return {"ok": True, "gate1": g1, "gate2": g2, "gate3": g3, "gate4": g4,
-            "dry_run": dry_run,
-            "auto_prune": None if dry_run else _auto_prune(root)}
+    rep = {"ok": True, "gate1": g1, "gate2": g2, "gate3": g3, "gate4": g4,
+           "dry_run": dry_run,
+           "auto_prune": None if dry_run else _auto_prune(root)}
+    if not dry_run:
+        from . import slo   # 惰性（仓库惯例）：slo→gates（_read_l1 单源复用）
+        try:
+            sla = slo.survey(root)
+            wr = slo.write_receipts(root, sla)
+            if not wr.get("ok"):
+                # 证明物写盘失败（盘满/权限）必须可见（M8-G1 第3轮评审必改，
+                # 2026-11-25）：write_receipts 是 fail-open 回执不外抛，忽略
+                # 返回值时失败路零痕迹（只有异常路带 sla-error）——routes.
+                # recorded / evolve_config.ledger_error 的失败可见面同款纪律。
+                rep["sla-error"] = "receipts-write-failed:%s" % wr.get("error", "")
+            if sla.get("violations"):
+                rep["sla-violated"] = {
+                    "status": sla["status"],
+                    "count": sla["violations"],
+                    "segments": [s["segment"] for s in sla["segments"]
+                                 if s["violated"]]}
+        except Exception as exc:  # noqa: BLE001 - SLO 实测失败不挡四门，留账可见
+            rep["sla-error"] = str(exc)[:120]
+    return rep
 
 
 # ── L1 消费端对账（v17 对照 · 第 10 步思路：账实核对）──────────────────

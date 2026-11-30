@@ -422,5 +422,32 @@ class TestCrossSessionProjection(Base):
             conn.close()
 
 
+class TestWritePathReadFailure(Base):
+    """M4-G1 二轮必改：写路径的读失败 ≠ 协议违约——_land 前驱检查的读不动
+    原样上浮 sqlite3.Error（cli main 兜底译 internal/exit 4），不借只读
+    fail-open 形态误诊「前驱步未落」（ValueError → exit 5 handoff-rejected：
+    可重试的瞬时库故障被编排层当成交接坏了而不重试，失败状态不一致）。"""
+
+    def test_predecessor_read_failure_raises_not_protocol_violation(self):
+        # 判别力锚：ledger_events 表在但 schema 坏（列全对不上）——读路径
+        # 必炸。修前：_steps 吞成 [] → prepare 报 ValueError「前驱步未落」；
+        # 修后：sqlite3.Error 上浮（ValueError 不是 sqlite3.Error 子类，
+        # 本断言在旧语义下必红）。
+        conn = sqlite3.connect(str(self.tmp / "broken.db"))
+        try:
+            conn.execute("CREATE TABLE ledger_events (x)")
+            with self.assertRaises(sqlite3.Error):
+                handoff.prepare(conn, "task-1", "sess-A")
+        finally:
+            conn.close()
+        # 对照：协议违约（真跳步）仍走 ValueError，两形态不混。
+        conn = self.connect()
+        try:
+            with self.assertRaises(ValueError):
+                handoff.ack(conn, "task-2", "sess-B")   # 无 contract 直 ack
+        finally:
+            conn.close()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

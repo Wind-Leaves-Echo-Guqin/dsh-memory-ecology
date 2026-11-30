@@ -42,6 +42,23 @@ rel 边走既有 derived_from（演化，src=新、dst=来源——rel.KINDS 唯
     内单写者下无窗口（不变量 2）；跨进程的乱序竞态由唯一索引兜住「同步重复」
     这一半，「先 outcome 后 contract」这类跨进程乱序不在库层设防——协议的
     调用方（会话编排）是顺序的，机制层不替编排层兜底。
+  - **'#' 节点撞名（只读投影面）**：步节点 = ``<task>#<step>`` 是拼接词汇，
+    任务字面名自带 ``#`` 时跨任务撞串——任务名叫 ``a#prepare`` 的 contract
+    节点与任务 ``a`` 的 prepare 步节点同串，_chain 演化链把两任务的边并进
+    同一投影（探针实测：task a#prepare 的 chain 混入 a#prepare→a 边）。仅
+    污染投影/报告面，不破 claim-once、不写坏账本（账行主键=subject_id+
+    action，互不相干）；任务 id 约定避开 ``#`` 即免（编排层纪律）。
+  - **PII 拒收网关不覆盖 handoff 自由文本**：contract/prepare 的 evidence
+    （≤2000）/note（≤500）直落 ledger_events，不经 pii.write_reject
+    （pii.py:244；本文件零 pii 引用，grep 实证），敏感正文写进契约/快照即
+    永久留存。缓解：sys 账不进注入面（inject.py 零 ledger_events SELECT、
+    serve.build_registry 只映射命令面，grep 实证）——留存的正文不会被投喂
+    回提示词，但 eco.db 直读可见；敏感正文调用方自行脱敏后再立契。
+  - **claim-once ≠ claim-by-authorized**：ack 的承接方（session）是调用方
+    自报字符串，无凭证绑定——任何知道任务 id 的写连接都能抢 ack，得手即
+    永久锁死合法承接方（唯一索引只认「先到」，不认「该到」）。跨进程恰一
+    成立、授权恰一不成立；需要授权绑定的编排层须在调用前自校身份（机制层
+    不替编排层兜底，同「顺序检查是读后写」纪律）。
 """
 from __future__ import annotations
 
@@ -78,15 +95,21 @@ def _action(step: str) -> str:
 
 
 def _steps(conn, task: str) -> list[dict]:
-    """某任务已落的账行（rowid 序=落账序；只读）。读不动 → []。"""
-    try:
-        rows = conn.execute(
-            "SELECT action, ts, target, note, evidence FROM ledger_events "
-            "WHERE gate='sys' AND action IN (%s) AND subject_id=? "
-            "ORDER BY rowid" % ",".join("?" * len(STEPS)),
-            (*(_action(s) for s in STEPS), _tid(task))).fetchall()
-    except sqlite3.Error:
-        return []
+    """某任务已落的账行（rowid 序=落账序；只读 SELECT）。
+
+    **读失败上浮 sqlite3.Error，不吞**（M4-G1 二轮必改）：本函数全库唯一
+    消费方是 _land 的写路径前驱检查，借只读投影的 fail-open（读不动 →
+    []）会把连接 busy/locked 等瞬时读失败误诊成「前驱步未落」的确定性
+    协议违约（CLI 译 exit 5 handoff-rejected）——可重试的库故障伪装成
+    协议坏了，编排层据此不重试。两种失败形态分开：协议违约走 _land 的
+    ValueError，库故障走 sqlite3.Error 原样上浮（cli main 兜底译
+    internal/exit 4）。
+    """
+    rows = conn.execute(
+        "SELECT action, ts, target, note, evidence FROM ledger_events "
+        "WHERE gate='sys' AND action IN (%s) AND subject_id=? "
+        "ORDER BY rowid" % ",".join("?" * len(STEPS)),
+        (*(_action(s) for s in STEPS), _tid(task))).fetchall()
     return [{"step": str(a)[len("handoff."):], "ts": str(ts or ""),
              "session": str(t or ""), "note": str(n or ""),
              "evidence": str(e or "")}
@@ -113,6 +136,9 @@ def _land(conn, step: str, task: str, session: str, note: str = "",
     # 其余步的前驱是上一步节点。
     prev_node = _node(task) if i == 1 else _node(task, STEPS[i - 1])
     if i > 0:
+        # 前驱在场检查（读后写，docstring「顺序检查是读后写」）：读失败上浮
+        # sqlite3.Error（_steps 不 fail-open——二轮必改），不与「前驱未落」
+        # 的 ValueError 协议违约混形。
         prev = _steps(conn, task)
         if not any(s["step"] == STEPS[i - 1] for s in prev):
             raise ValueError("handoff.%s: 前驱步 %s 未落（任务 %s）——协议顺序 "
