@@ -42,6 +42,12 @@ commit」收口）。
 runner 同批入库——判定基准的冻结 commit 携 ⑱ 实现面，freeze_isolated 红、
 state=co-committed；按 recipe.md §5 以本判定基准单独先行 commit 重冻结
 （只含判定基准文件，判据本体零改动），实现面收尾 commit 晚于冻结点。）
+（重冻结登记 2026-11-30：M5 收尾落库 db85f69 曾把本脚本两处 docstring 更名
+（「freeze_protocol 五族注册表」→「freeze_protocol 族注册表」，随 freeze 族
+注册表五族→六族重构批次）与 48 文件实现批次同批入库——冻结点自此落
+db85f69、freeze_isolated 红、state=co-committed；同一 recipe.md §5 口径再次
+以本脚本单独先行 commit 重冻结（只含本文件，判据本体零改动、
+CRITERIA_VERSION /3 不变），实现面收尾 commit 晚于冻结点。）
 非 pinned 态出数一律 ``trial_run=true``（试跑口径，不据
 其宣称达成，freeze_protocol §0 同款纪律），且 ``judge_pinned_pass`` 红、
 退出码非零——只看退出码/stdout 的消费方不与正式达成无异。实现面首入库
