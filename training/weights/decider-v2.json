@@ -1,0 +1,86 @@
+{
+ "classes": [
+  "conflict",
+  "merge",
+  "keep"
+ ],
+ "data_sha256": "527098440c46dec3fb92f450d4349d3f42cb74dd6e7cb5ca8d8fad22e9b583ac",
+ "dense_features": [
+  "bias",
+  "sim",
+  "value_conflict",
+  "value_same",
+  "negation_flip",
+  "neg_any",
+  "tdays",
+  "src_min",
+  "src_gap",
+  "claim_auto",
+  "same_claim",
+  "len_gap",
+  "jac2",
+  "key_overlap"
+ ],
+ "gd": {
+  "epochs": 120,
+  "l2": 1e-05,
+  "lr": 0.5,
+  "seed": 20261123
+ },
+ "gram_dim": 0,
+ "license": "Apache-2.0",
+ "model": "eco-decider",
+ "recipe": "training/train_decider.py docstring（softmax SGD，固定种子；特征/超参/标签语义=⑤冻结裁决+⑧重复面对账，全在 recipe 与 training/freeze_retrieval_logs.py）",
+ "recipe_version": "decider-recipe/2",
+ "version": "decider-weights/2",
+ "w": [
+  [
+   -5.502631,
+   -1.241944,
+   -0.039354,
+   -0.991971,
+   -0.008455,
+   -0.008455,
+   -2.111558,
+   13.230149,
+   0.226339,
+   6.557204,
+   0.226339,
+   -0.021455,
+   -0.674738,
+   -0.649919
+  ],
+  [
+   0.034088,
+   -1.722144,
+   -3.32884,
+   4.180855,
+   -2.618897,
+   -2.618897,
+   5.905609,
+   -1.147811,
+   -3.881842,
+   -1.705734,
+   -3.881842,
+   -0.302852,
+   -1.087655,
+   0.266025
+  ],
+  [
+   5.468544,
+   2.964088,
+   3.368195,
+   -3.188884,
+   2.627352,
+   2.627352,
+   -3.794051,
+   -12.082338,
+   3.655503,
+   -4.85147,
+   3.655503,
+   0.324307,
+   1.762392,
+   0.383894
+  ]
+ ]
+}

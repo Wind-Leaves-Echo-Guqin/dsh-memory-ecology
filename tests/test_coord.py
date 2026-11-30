@@ -38,7 +38,7 @@ REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / "src"
 sys.path.insert(0, str(SRC))
 
-from memory_ecology import coord  # noqa: E402
+from memory_ecology import coord, paths  # noqa: E402
 from memory_ecology import root as rootmod  # noqa: E402
 
 PY = sys.executable
@@ -299,18 +299,35 @@ class TestScenarioExpiry(Base):
         self.assertTrue(coord.lease_release(self.root, "res", b["token"])["ok"])
 
     def test_peek_reports_expiry(self):
-        self.assertTrue(coord.lease_acquire(self.root, "res", "agent-a",
-                                            ttl_s=1)["ok"])
+        # 全程显式 now 测试缝（评审必改 2026-11-26 第二轮：第一轮 ttl=2+
+        # sleep 2.5 仍留「立租→peek 间 ≥2s 调度停顿」的残余假阳窗——本
+        # 文件同型事故已两见（2026-11-17 TestScenarioCrash、2026-11-26 本
+        # 测试），按 2026-11-17 先例改缝修法收口：零 sleep 零墙钟窗。
+        # lease_peek 无 now 缝（判定恒用 paths.now()），缝从立租侧进：
+        #  · 未到期相：now = 实时 +60s → expires_at 在未来 62s，peek 恒
+        #    「在持未到期」（实时不可能追平未来 62s 的秒精度串）；
+        #  · 到期相：now = 固定过去时（2026-11-17 先例同款）→ expires_at
+        #    早已过，peek 恒「已到期」。两相各自独立资源名（同名的在期
+        #    行会挡第二相立租）。
+        live = paths.now()
+        from datetime import datetime, timedelta
+        future = (datetime.fromisoformat(live)
+                  + timedelta(seconds=60)).isoformat(timespec="seconds")
+        self.assertTrue(coord.lease_acquire(self.root, "res-live", "agent-a",
+                                            ttl_s=2, now=future)["ok"])
         ro = self.conn_ro()
         try:
-            self.assertTrue(coord.lease_peek(ro, "res")["held"])
-            self.assertFalse(coord.lease_peek(ro, "res")["expired"])
+            pk = coord.lease_peek(ro, "res-live")
+            self.assertTrue(pk["held"])
+            self.assertFalse(pk["expired"])
         finally:
             ro.close()
-        time.sleep(1.2)
+        self.assertTrue(coord.lease_acquire(self.root, "res-expired",
+                                            "agent-a", ttl_s=2,
+                                            now="2020-01-01T00:00:00")["ok"])
         ro = self.conn_ro()
         try:
-            pk = coord.lease_peek(ro, "res")
+            pk = coord.lease_peek(ro, "res-expired")
             self.assertFalse(pk["held"])    # 到期即不可再算「在持」
             self.assertTrue(pk["expired"])
         finally:
@@ -484,6 +501,192 @@ class TestFailOpenAndReadonly(Base):
         out = coord.lease_acquire(ro_root, "r", "a")
         self.assertFalse(out["ok"])
         self.assertTrue(out.get("readonly"))
+
+
+class _LockFaceRoot:
+    """只供 _mutate 走临界区形态的最小 root 替身：readonly=False + 真实锁面
+    路径（proclock.acquire 要 root.path，目录按需自建）+ connect 返回注入
+    的连接——专测「行读失败在 fn 内」的写路径形态，与只读根替身不混。"""
+    readonly = False
+
+    def __init__(self, lock_path, conn):
+        self.path = lock_path
+        self._conn = conn
+
+    def connect(self):
+        return self._conn
+
+
+class _NoCoordReadConn:
+    """行读翻车替身（busy/locked 持续期确定性替身）：所有
+    「SELECT ... FROM coord」翻车，写语句与事务控制直通（ensure 的 CREATE /
+    _grant 的 INSERT 照常过）。判别力锚：坏 schema 在 INSERT 面也炸、殊途
+    同归上浮不判别；本替身配**合法表+在账行**才把「读失败被吞成缺席」的
+    误诊形态单独钉出来（修前必红）。"""
+    def __init__(self, conn):
+        self._conn = conn
+
+    def execute(self, sql, *a):
+        if "FROM coord" in sql:
+            raise sqlite3.OperationalError("database is locked")
+        return self._conn.execute(sql, *a)
+
+    def commit(self):
+        return self._conn.commit()
+
+    def rollback(self):
+        return self._conn.rollback()
+
+    def close(self):
+        return self._conn.close()
+
+
+class TestWritePathReadFailure(Base):
+    """M4-G1 二轮必改（handoff._land 前驱检查同款）：写路径行读失败 ≠
+    「缺席」语义——读不动原样上浮 sqlite3.Error（_mutate 回滚后不吞，
+    cli main 兜底译 internal/exit 4），不并入 not-held / no-signal /
+    未立基线；None 只保留「表里真无此行」一个含义（只读投影口径不变）。
+    M4-G2 二轮收口补钉三面：lease_acquire 预检（不误报 another-holder）、
+    _grant 分发读（checkpoint_save/watcher_watch 重挂不误诊
+    coord-unique-backstop）、reclaim 批量 SELECT（不吞成
+    coord-tables-unavailable）。"""
+
+    def _broken_coord_conn(self):
+        # 判别力锚：coord 表在但 schema 坏（列全对不上）——ensure 的
+        # CREATE TABLE IF NOT EXISTS 幂等放过，行读必炸（修前被吞成
+        # None = 假「无历史」）。坏 schema 模拟的是「读不动」（busy/locked
+        # 等瞬时故障的确定性替身），不是「表缺席」。
+        conn = sqlite3.connect(":memory:")
+        conn.execute("CREATE TABLE coord (x)")
+        return conn
+
+    def test_lease_release_read_failure_not_not_held(self):
+        # 修前：读失败吞成 None → 在期租约被报 {ok:False, not-held}
+        # （lease_peek 真相 held=True——持有方据回执会重复释放/误判资源
+        # 空闲）；修后：sqlite3.Error 上浮。
+        conn = self._broken_coord_conn()
+        try:
+            root = _LockFaceRoot(self.tmp / "lockface-lease", conn)
+            with self.assertRaises(sqlite3.Error):
+                coord.lease_release(root, "r", "tok")
+        finally:
+            conn.close()
+
+    def test_signal_receive_read_failure_not_no_signal(self):
+        conn = self._broken_coord_conn()
+        try:
+            root = _LockFaceRoot(self.tmp / "lockface-signal", conn)
+            with self.assertRaises(sqlite3.Error):
+                coord.signal_receive(root, "s", receiver="recv")
+        finally:
+            conn.close()
+
+    def test_signal_send_read_failure_not_unique_backstop(self):
+        # 三轮必改（二轮残余名单漏计的第三处）：signal_send 预检 strict。
+        # 坏 schema 锚在此不判别（INSERT 本身也会炸、殊途同归上浮）——真
+        # 判别面 = 合法表 + 行读翻车（busy/locked 持续期替身）：修前预检吞
+        # 成「无历史」→ 重复投递走 INSERT 撞 PRIMARY KEY → 误诊
+        # coord-unique-backstop（真语义 already-sent/可重试）；修后预检
+        # 原样上浮 sqlite3.Error。
+        self.assertTrue(coord.signal_send(self.root, "s", payload="p",
+                                          sender="send-A")["ok"])   # 信号已在账
+        conn = _NoCoordReadConn(self.connect())
+        try:
+            root = _LockFaceRoot(self.tmp / "lockface-resend", conn)
+            with self.assertRaises(sqlite3.Error):
+                coord.signal_send(root, "s", payload="p", sender="send-A")
+        finally:
+            conn.close()
+
+    def test_watcher_changed_read_failure_not_missing_baseline(self):
+        # 修前：读失败误报 ValueError「未立基线」（确定性语义）；修后：
+        # sqlite3.Error——库故障与「未立基线」两形态分开。
+        conn = self._broken_coord_conn()
+        try:
+            with self.assertRaises(sqlite3.Error):
+                coord.watcher_changed(conn, "w", self.tmp / "any.txt")
+        finally:
+            conn.close()
+
+    def test_lease_acquire_read_failure_not_another_holder(self):
+        # M4-G2 二轮必改①：在账（已到期）租约 + 行读持续翻车——修前预检吞
+        # 成「无历史」→ INSERT 撞 PRIMARY KEY → 误报
+        # {ok:False, held:True, reason:'another-holder'}（held:True 是假
+        # 凭据：lease_peek 真相 held=False/expired=True，正确语义是「读过
+        # 期接管」；「接管」被伪装成「被占」）；修后：sqlite3.Error 上浮。
+        self.assertTrue(coord.lease_acquire(self.root, "r", "old", ttl_s=1,
+                                            now="2020-01-01T00:00:00")["ok"])
+        peek = self.conn_ro()
+        self.assertFalse(coord.lease_peek(peek, "r")["held"])   # 真相：已到期
+        self.assertTrue(coord.lease_peek(peek, "r")["expired"])
+        peek.close()
+        conn = _NoCoordReadConn(self.connect())
+        try:
+            root = _LockFaceRoot(self.tmp / "lockface-acquire", conn)
+            with self.assertRaises(sqlite3.Error):
+                coord.lease_acquire(root, "r", "new", ttl_s=30)
+        finally:
+            conn.close()
+
+    def test_grant_read_failure_not_unique_backstop(self):
+        # M4-G2 二轮必改①（_grant 分发读同型）：checkpoint_save 重挂在账行
+        # + 行读持续翻车——修前 _grant 择路读吞成「无历史」→ INSERT 撞
+        # PRIMARY KEY → 误诊 coord-unique-backstop（真语义：读不动，可重试；
+        # 存档没坏、旧断点还在）；修后：sqlite3.Error 上浮（_mutate 回滚后
+        # 不吞）。watcher_watch 重挂同走 _grant 择路，同款收口一并钉。
+        self.assertTrue(coord.checkpoint_save(self.root, "cp", data="v1",
+                                              owner="a")["ok"])
+        target = self.tmp / "watched.txt"
+        target.write_text("x", encoding="utf-8")
+        self.assertTrue(coord.watcher_watch(self.root, "w", target)["ok"])
+        # 注意：_mutate 每次自开自关连接——同型两探各配一份新连接替身
+        # （复用同一份会被首次回执的 conn.close() 关掉，二次 ensure 报
+        # closed-database → 误形 coord-tables-unavailable，钉不住本形）。
+        conn = _NoCoordReadConn(self.connect())
+        try:
+            root = _LockFaceRoot(self.tmp / "lockface-grant", conn)
+            with self.assertRaises(sqlite3.Error):
+                coord.checkpoint_save(root, "cp", data="v2", owner="a")
+        finally:
+            conn.close()
+        conn = _NoCoordReadConn(self.connect())
+        try:
+            root = _LockFaceRoot(self.tmp / "lockface-grant", conn)
+            with self.assertRaises(sqlite3.Error):
+                coord.watcher_watch(root, "w", target)   # 重挂 = ack 路径
+        finally:
+            conn.close()
+
+    def test_reclaim_read_failure_not_tables_unavailable(self):
+        # M4-G2 二轮必改②（reclaim 裸 SELECT 吞点）：在账已到期租约 + 行读
+        # 持续翻车——修前批量 SELECT 吞成 {ok:False, error:
+        # 'coord-tables-unavailable'}（可重试的库故障被误报成结构性缺席，
+        # 且不经 _row 漏出残余名单清点网）；修后：sqlite3.Error 原样上浮
+        # （表真缺席由 _mutate 的 ensure 收口为 coord-tables-unavailable，
+        # 两形态分开）。
+        self.assertTrue(coord.lease_acquire(self.root, "r", "old", ttl_s=1,
+                                            now="2020-01-01T00:00:00")["ok"])
+        conn = _NoCoordReadConn(self.connect())
+        try:
+            root = _LockFaceRoot(self.tmp / "lockface-reclaim", conn)
+            with self.assertRaises(sqlite3.Error):
+                coord.reclaim(root)
+        finally:
+            conn.close()
+
+    def test_row_strict_vs_projection_read(self):
+        # 双口径钉：投影口径（fail_open=True 默认）读不动仍 → None——
+        # lease_peek/signal_peek/checkpoint_load 的「绝不抛」契约不破；
+        # strict 口径（写路径判定）读不动上浮。
+        conn = self._broken_coord_conn()
+        try:
+            self.assertIsNone(coord._row(conn, "lease", "r"))
+            with self.assertRaises(sqlite3.Error):
+                coord._row(conn, "lease", "r", fail_open=False)
+            self.assertEqual(coord.lease_peek(conn, "r"),
+                             {"found": False, "held": False})
+        finally:
+            conn.close()
 
 
 if __name__ == "__main__":

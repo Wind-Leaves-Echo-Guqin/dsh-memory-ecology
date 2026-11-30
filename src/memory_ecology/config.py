@@ -82,6 +82,20 @@ PACK_MAX_CHARS = 20000          # → packs.install()
 # 显式配置 false——注入面关闭生效时由消费点落 sys 账 pii.mask-off 留痕。
 PII_INJECT_MASK = True          # → pii.inject_mask_enabled()（inject.assemble 掩码网关）
 PII_WRITE_REJECT = True         # → pii.write_reject_enabled()（store.deposit / gates.integrate 拒收）
+# 附件 V3 例外（M7-G3-1）：二进制保留期覆盖键（缺省 7 天，与
+# attachment.RETENTION_DAYS 同值；坏值回缺省）
+ATTACHMENT_RETENTION_DAYS = 7   # → attachment.retention()（保留期 sweep 水位）
+# 生命周期 SLO 契约（⑪，M8-G1-4）：九态状态机每段的预算（天）。唯一消费者
+# = slo.py（SEGMENTS 段表按名现读，[slo] 段小写覆盖，坏值回缺省）——本文件
+# 只声明，不复制第二份检查口径。
+SLO_INTEGRATE_DAYS = 7          # → slo.survey() candidate→active（pending 驻留）
+SLO_QUARANTINE_DAYS = 7         # → slo.survey() candidate→quarantined（structural）
+SLO_PROMOTE_DAYS = 14           # → slo.survey() active→promoted（=门② 稳路径判据同源）
+SLO_EXTRUDE_PERSIST_DAYS = 1    # → slo.survey() promoted→extruded（挤出持久化延迟）
+SLO_SUPERSEDE_DAYS = 7          # → slo.survey() active→superseded（structural）
+SLO_MERGE_DAYS = 7              # → slo.survey() active→merged（structural）
+SLO_DEMOTE_DAYS = 30            # → slo.survey() active→dormant（structural）
+SLO_ARCHIVE_DAYS = 180          # → slo.survey() dormant→archived（dormant 驻留）
 
 _DEFAULTS = {k: v for k, v in list(globals().items())
              if k.isupper() and not k.startswith("_")}

@@ -1,0 +1,61 @@
+{
+ "data_sha256": "21218e86ae58903ba77503e2fa1922da22654f446d824fe2cbc2233dc10bd072",
+ "features": [
+  "bias",
+  "rrf_recip",
+  "rrf_score",
+  "fts_norm",
+  "qcov",
+  "age",
+  "log_access",
+  "poignancy",
+  "vec_cos",
+  "cooccur"
+ ],
+ "gd_epochs": 400,
+ "gd_lr": 1.0,
+ "lambda": 0.0001,
+ "license": "Apache-2.0",
+ "model": "eco-ranker-ltr",
+ "mu": [
+  1.0,
+  0.157080663,
+  0.842302413,
+  0.620044523,
+  0.497723566,
+  1.0,
+  0.0,
+  0.0,
+  0.222111476,
+  0.000121389
+ ],
+ "now_anchor": "2026-11-23T00:00:00",
+ "pool": 24,
+ "recipe": "training/train_ranker.py docstring（pairwise LTR （RankNet 梯度），全批 GD 零随机；特征/超参/真源蒸馏数据 split 口径全在 recipe 与 training/freeze_retrieval_logs.py）",
+ "recipe_version": "ranker-recipe/2",
+ "sd": [
+  1e-09,
+  0.20507935,
+  0.079800815,
+  0.209724929,
+  0.143146547,
+  1e-09,
+  1e-09,
+  1e-09,
+  0.058234409,
+  0.002241748
+ ],
+ "version": "ranker-weights/3",
+ "w": [
+  0.0,
+  0.791979102,
+  -0.245429383,
+  -0.211862712,
+  1.539994065,
+  0.0,
+  0.0,
+  0.0,
+  -0.023722378,
+  0.088842679
+ ]
+}

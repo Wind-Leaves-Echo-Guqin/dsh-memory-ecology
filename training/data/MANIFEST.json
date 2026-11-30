@@ -1,0 +1,56 @@
+{
+  "version": "model-tiers-distill/3",
+  "now_anchor": "2026-11-23T00:00:00",
+  "sources": {
+    "ranker": {
+      "dataset": "longmemeval-s",
+      "version": "2024-10-14",
+      "sha256": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442",
+      "pin": "evals/datasets/fetch_longmemeval.py::PINNED（audit_batch1.md §1 一批审计）",
+      "baseline_backend": "hybrid",
+      "questions": 470
+    },
+    "decider": {
+      "contradictions": {
+        "sha256": "4b76eaee9325d22522c6db536371cb848c5bce161a61d7f6a5b2d0f5188b6922",
+        "scenarios": 108,
+        "negatives": 24
+      },
+      "dream_delta": {
+        "sha256": "47db6d24a00a98fa850c506175db6fd08a534c507f3f85294f975cab4609714a"
+      }
+    }
+  },
+  "splits": {
+    "ranker": {
+      "non_abs_questions": 470,
+      "heldout_every": 3,
+      "heldout": 157,
+      "train": 313
+    },
+    "decider": {
+      "heldout_every": 3,
+      "group_offset": 3,
+      "heldout": 60,
+      "train": 116
+    }
+  },
+  "files": {
+    "ranker_train.jsonl": {
+      "sha256": "21218e86ae58903ba77503e2fa1922da22654f446d824fe2cbc2233dc10bd072",
+      "lines": 313
+    },
+    "ranker_heldout.jsonl": {
+      "sha256": "970e6fc4d6f3db9ea4b373630c48e3695b15951ed12144788690f711cf9d7906",
+      "lines": 157
+    },
+    "decider_train.jsonl": {
+      "sha256": "527098440c46dec3fb92f450d4349d3f42cb74dd6e7cb5ca8d8fad22e9b583ac",
+      "lines": 116
+    },
+    "decider_heldout.jsonl": {
+      "sha256": "e7ad0780b8a46e8fb387bfe8905cd396ee919fa9c7bbab8b0de5cb6cdceddf3a",
+      "lines": 60
+    }
+  }
+}

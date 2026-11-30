@@ -65,6 +65,14 @@ PRIMARY KEY 即败方（IntegrityError → {ok:False}）。双主/双回执在�
   - **顺序检查是读后写**：临界区内单写者下无窗口；锁 fail-open 降级时由
     条件 UPDATE 的 rowcount 兜「恰一」，兜不住的乱序（如先 receive 后
     send）按状态机返回 ok:False——机制层不替编排层兜底（handoff 同纪律）。
+  - **无内建淘汰**（grep "DELETE FROM" = 0 实证，M4-G2 组修第3轮登记）：coord 是
+    状态账，released/received/reclaimed/checkpoint/watcher 行按 (kind,name)
+    实例数永久累积，且 _name 不截断——账行生命周期（清库/归档）归调用方
+    （编排层），机制层不替编排层定淘汰策略。
+  - **自由文本不经 PII 网关**：signal payload 与 checkpoint data 直落
+    coord.data 列（≤2000 截断），不经 pii.write_reject（handoff evidence/
+    note 同款已知边界，见 CHANGELOG M4-G1 三轮③b）——敏感正文 eco.db 直
+    读可见，调用方自行脱敏后再落账。
   - 四场景验收套（上限表㉟判据）在 tests/test_coord.py：争用互斥恰一成功 /
     送达 / 过期接管 / 崩溃回收。
 """
@@ -154,14 +162,25 @@ def _token(name: str, owner: str, ts: str) -> str:
     return paths.fingerprint("lease", name, owner, ts, os.urandom(8).hex())
 
 
-def _row(conn, kind: str, name: str) -> dict | None:
-    """(kind,name) 的当前行（状态账：一行即当前真相）。读不动/表缺席 →
-    None（投影 fail-open；写路径先 ensure，None=尚无历史）。"""
+def _row(conn, kind: str, name: str, fail_open: bool = True) -> dict | None:
+    """(kind,name) 的当前行（状态账：一行即当前真相）。
+
+    fail_open=True（默认，只读投影口径）：读不动/表缺席 → None，绝不抛。
+    fail_open=False（**写路径判定口径**，M4-G1 二轮必改、M4-G2 二轮收口全量）：
+    读失败原样上浮 sqlite3.Error——写路径把「读不动」并进「缺席」语义是假
+    答案：lease_release 会把在期租约报成 not-held（持有方据 lease_peek 真相
+    held=True 会重复释放/误判资源空闲）、signal_receive 误报 no-signal、
+    watcher_changed 误报「未立基线」、lease_acquire 预检把在账（含已到期）
+    租约误报 another-holder、_grant 分发读把重挂在账行误诊
+    coord-unique-backstop。None 只保留一个含义：表里真无此行。
+    """
     try:
         r = conn.execute(
             "SELECT state, owner, token, expires_at, data, chain, ts "
             "FROM coord WHERE kind=? AND name=?", (kind, name)).fetchone()
     except sqlite3.Error:
+        if not fail_open:
+            raise
         return None
     if r is None:
         return None
@@ -223,13 +242,18 @@ def _mutate(root, fn) -> dict:
 
 def _grant(conn, kind: str, name: str, state: str, **cols) -> None:
     """无条件迁移（INSERT 首行 / UPDATE 后续行）——只在判定完成后的临界区
-    内调用；「恰一」的条件判定不在这里（在各 fn 的 WHERE/前置检查）。"""
+    内调用；「恰一」的条件判定不在这里（在各 fn 的 WHERE/前置检查）。行分发
+    读 strict（fail_open=False）：读失败原样上浮 sqlite3.Error，不借「假
+    无历史」走 INSERT 撞 PRIMARY KEY——checkpoint_save/watcher_watch 重挂
+    在账行遇瞬时读失败会被 _mutate 误诊 coord-unique-backstop（真语义
+    「读不动，可重试」），诊断失真（M4-G2 二轮必改，与 signal_send 预检
+    同口径）。"""
     row = {"kind": kind, "name": name, "state": state, "owner": "",
            "token": "", "expires_at": "", "data": "", "chain": "",
            "ts": paths.now()}
     row.update(cols)
     row["data"] = str(row["data"])[:_DATA_MAX]
-    if _row(conn, kind, name) is None:
+    if _row(conn, kind, name, fail_open=False) is None:
         conn.execute(
             "INSERT INTO coord(kind, name, state, owner, token, expires_at, "
             "data, chain, ts) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -252,6 +276,11 @@ def lease_acquire(root, name: str, owner: str, ttl_s: float = 30.0,
     全部 ok:False 形都带 held 键——held:True = 资源被持（another-holder，
     锁降级竞态败方并入此形）；held:False = 临界区被占
     （another-coord-transition-in-progress，非资源持有，勿误读为有人持租）。
+    预检行读 strict（fail_open=False，M4-G2 二轮必改）：读失败原样上浮
+    sqlite3.Error，不借「假无历史」走 INSERT——在账（含已到期）租约遇瞬时
+    读失败曾被误报 {ok:False, held:True, reason:'another-holder'}，与
+    lease_peek 真相（held=False/expired=True，应走过期接管）矛盾：held:True
+    是假凭据、「接管」被伪装成「被占」。
 
     到期（或已释放/回收/无历史）即立——前一状态为 granted 时走**过期接管**：
     UPDATE 的 WHERE 带「granted ∧ 已到期」判定（锁降级时 rowcount 仍仲裁），
@@ -264,7 +293,8 @@ def lease_acquire(root, name: str, owner: str, ttl_s: float = 30.0,
     expires = _expires(ts, ttl)
 
     def fn(conn):
-        row = _row(conn, "lease", name)
+        # 预检 strict（写路径判定口径）：读失败上浮，不并进「无历史」。
+        row = _row(conn, "lease", name, fail_open=False)
         if row and row["state"] == "granted" and row["expires_at"] > ts:
             return {"ok": False, "held": True, "owner": row["owner"],
                     "expires_at": row["expires_at"],
@@ -280,6 +310,9 @@ def lease_acquire(root, name: str, owner: str, ttl_s: float = 30.0,
                 _grant(conn, "lease", name, "granted", owner=owner,
                        token=token, expires_at=expires)
             except sqlite3.IntegrityError:
+                # 此处的行读保持投影口径（唯一例外，如实登记）：held:True 已由
+                # PRIMARY KEY 撞名在库层坐实（行必然在场），_row 只补 owner/
+                # expires_at 富化——读失败也不得把「撞名=有人在册」降成别的形。
                 other = _row(conn, "lease", name) or {}
                 return {"ok": False, "held": True,
                         "owner": str(other.get("owner") or ""),
@@ -311,11 +344,12 @@ def lease_release(root, name: str, token: str) -> dict:
     """还租约：token 产权匹配的在期租约 → 落 released。
     不在场/已还 → {ok:False, not-held}；接管已发生（token 陈旧）→
     {ok:False, stale-token}——过期接管的另一半：旧主管不了新主的租约。
-    UPDATE 的 WHERE 带 token 判定（锁降级时库层仲裁，产权不过关即 0 行）。"""
+    UPDATE 的 WHERE 带 token 判定（锁降级时库层仲裁，产权不过关即 0 行）。
+    行读失败上浮 sqlite3.Error（_row fail_open=False），不误报 not-held。"""
     name, token = _name(name), str(token or "").strip()
 
     def fn(conn):
-        row = _row(conn, "lease", name)
+        row = _row(conn, "lease", name, fail_open=False)
         if row is None or row["state"] != "granted":
             return {"ok": False, "reason": "not-held"}
         if row["token"] != token:
@@ -337,16 +371,19 @@ def reclaim(root, now: str | None = None) -> dict:
     reclaimed（chain 记回收时刻）。持有者崩溃（无 release）后 TTL 一到，
     资源由本函数显式回收——不等下一个 lease_acquire 的惰性接管。→
     {ok, reclaimed:[名], n}。条件 UPDATE 的 WHERE 带到期判定（锁降级时
-    rowcount 仲裁，不误伤在期活主）。"""
+    rowcount 仲裁，不误伤在期活主）。批量 SELECT 不吞 sqlite3.Error
+    （M4-G2 二轮必改——写路径「读不动≠缺席」纪律对本函数同款生效）：表
+    真缺席已由 _mutate 的 ensure 收口为 coord-tables-unavailable，走到
+    本函数的 SELECT 还翻车只可能是读不动（busy/locked 等瞬时故障），
+    原样上浮 sqlite3.Error，不误诊「表不可用」（修前曾把读失败吞成
+    {ok:False, error:'coord-tables-unavailable'}，可重试的库故障被误报
+    成结构性缺席）。"""
     ts = str(now or "").strip() or paths.now()
 
     def fn(conn):
-        try:
-            rows = conn.execute(
-                "SELECT name FROM coord WHERE kind='lease' AND "
-                "state='granted' AND expires_at<=?", (ts,)).fetchall()
-        except sqlite3.Error:
-            return {"ok": False, "error": "coord-tables-unavailable"}
+        rows = conn.execute(
+            "SELECT name FROM coord WHERE kind='lease' AND "
+            "state='granted' AND expires_at<=?", (ts,)).fetchall()
         names = []
         for (nm,) in rows:
             cur = conn.execute(
@@ -382,13 +419,16 @@ def signal_send(root, name: str, payload: str = "", sender: str = "",
     """发信号（幂等）：同名信号已存在（sent/received）→
     {ok:False, reason:'already-sent'}——重复投递不覆盖、不重置回执，
     对接收方零扰动（送达恰一次的发送半边）。now 参数口径同 lease_acquire
-    （测试缝，生产不传；发送时刻记在 chain）。"""
+    （测试缝，生产不传；发送时刻记在 chain）。行读失败上浮 sqlite3.Error
+    （_row fail_open=False，三轮必改）——预检借投影 fail-open 会把瞬时读
+    失败并进「无历史」，重复投递走 INSERT 撞 PRIMARY KEY 被误诊为
+    coord-unique-backstop（真语义 already-sent/可重试，诊断失真）。"""
     name = _name(name)
     sender = _who(sender, "signal_send")
     ts = str(now or "").strip() or paths.now()
 
     def fn(conn):
-        row = _row(conn, "signal", name)
+        row = _row(conn, "signal", name, fail_open=False)
         if row:
             return {"ok": False, "reason": "already-sent",
                     "state": row["state"]}
@@ -408,7 +448,7 @@ def signal_receive(root, name: str, receiver: str = "") -> dict:
     receiver = _who(receiver, "signal_receive")
 
     def fn(conn):
-        row = _row(conn, "signal", name)
+        row = _row(conn, "signal", name, fail_open=False)   # 读失败上浮，不误报 no-signal
         if row is None:
             return {"ok": False, "reason": "no-signal"}
         if row["state"] != "sent":
@@ -504,8 +544,16 @@ def watcher_changed(conn, name: str, path) -> dict:
     """签名比对（只读，不落账——比对不是迁移）：当前签名 ≠ 基线即 changed。
     未 watch 过 → ValueError（与 lease_peek 的 fail-open 不同：观察未见基线
     时「没变」是假答案，宁可不答）。文件被删 → {changed:True, gone:True}。
-    """
-    row = _row(conn, "watcher", _name(name))
+    **缺席与读不动分开**（M4-G1 二轮必改）：coord 表真缺席（fresh 库，
+    sqlite_master 在场探测）才是「从未 watch」→ ValueError；表在场但行读
+    失败（busy/locked 等瞬时故障）上浮 sqlite3.Error，不借缺席语义误报
+    「未立基线」。"""
+    absent = conn.execute("SELECT 1 FROM sqlite_master "
+                          "WHERE type='table' AND name='coord'").fetchone()
+    if absent is None:
+        raise ValueError("coord.watcher_changed: %s 未立基线（先 "
+                         "watcher_watch）——无基线时「没变」是假答案" % name)
+    row = _row(conn, "watcher", _name(name), fail_open=False)
     if row is None:
         raise ValueError("coord.watcher_changed: %s 未立基线（先 "
                          "watcher_watch）——无基线时「没变」是假答案" % name)

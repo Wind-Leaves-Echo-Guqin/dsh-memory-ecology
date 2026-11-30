@@ -1,0 +1,605 @@
+{
+  "corpus_name": "improve-tasks-v1",
+  "recipe_version": "v2",
+  "levels": {
+    "L1": "声明式补丁（config 权重/检索配方/threshold durable 面）",
+    "L2": "评分器 DSL（recipe 受限解析器，白名单键+值域校验）",
+    "L3": "声明式能力件（recipe filters 挂检索前筛）",
+    "L4": "代码补丁（review inbox 编辑提案=⑲ 已落库面；worktree 隔离全量套残差如实声明，见 recipe §6）"
+  },
+  "edit_targets": [
+    {
+      "id": "it-edit-1",
+      "body": "晨昏巡检的检查清单：门禁、水浸、温湿度三项，结论落台账。",
+      "query": "晨昏巡检 检查清单"
+    },
+    {
+      "id": "it-edit-2",
+      "body": "岛屿配置的生效流程：改完先 diff 再下发，回执留档。",
+      "query": "岛屿配置 生效流程"
+    },
+    {
+      "id": "it-edit-3",
+      "body": "备份窗口的排班口径：每周三凌晨执行，结果落台账。",
+      "query": "备份窗口 排班口径"
+    }
+  ],
+  "corpus": [
+    {
+      "id": "it-c1-t",
+      "kind": "semantic",
+      "body": "焰蓝协议的退役流程要点：先停写入，再归档，复核后转冷。长期记忆永不物理删除，任何变更可回滚，写入只经候选区与四道门，不直写记忆文件，检索默认限本圈与全局，目录进系统提示词不进对话消息，预算按字符不按条数。"
+    },
+    {
+      "id": "it-c1-d00",
+      "kind": "semantic",
+      "body": "焰蓝协议退役流程逐条复盘0：退役流程再确认。"
+    },
+    {
+      "id": "it-c1-d01",
+      "kind": "semantic",
+      "body": "焰蓝协议退役流程逐条复盘1：退役流程再确认。"
+    },
+    {
+      "id": "it-c1-d02",
+      "kind": "semantic",
+      "body": "焰蓝协议退役流程逐条复盘2：退役流程再确认。"
+    },
+    {
+      "id": "it-c1-d03",
+      "kind": "semantic",
+      "body": "焰蓝协议退役流程逐条复盘3：退役流程再确认。"
+    },
+    {
+      "id": "it-c1-d04",
+      "kind": "semantic",
+      "body": "焰蓝协议退役流程逐条复盘4：退役流程再确认。"
+    },
+    {
+      "id": "it-c1-d05",
+      "kind": "semantic",
+      "body": "焰蓝协议退役流程逐条复盘5：退役流程再确认。"
+    },
+    {
+      "id": "it-c1-d06",
+      "kind": "semantic",
+      "body": "焰蓝协议退役流程逐条复盘6：退役流程再确认。"
+    },
+    {
+      "id": "it-c1-d07",
+      "kind": "semantic",
+      "body": "焰蓝协议退役流程逐条复盘7：退役流程再确认。"
+    },
+    {
+      "id": "it-c1-d08",
+      "kind": "semantic",
+      "body": "焰蓝协议退役流程逐条复盘8：退役流程再确认。"
+    },
+    {
+      "id": "it-c1-d09",
+      "kind": "semantic",
+      "body": "焰蓝协议退役流程逐条复盘9：退役流程再确认。"
+    },
+    {
+      "id": "it-c2-t",
+      "kind": "semantic",
+      "body": "潮汐矩阵的失效切换要点：先停写入，再归档，复核后转冷。长期记忆永不物理删除，任何变更可回滚，写入只经候选区与四道门，不直写记忆文件，检索默认限本圈与全局，目录进系统提示词不进对话消息，预算按字符不按条数。"
+    },
+    {
+      "id": "it-c2-d00",
+      "kind": "semantic",
+      "body": "潮汐矩阵失效切换逐条复盘0：失效切换再确认。"
+    },
+    {
+      "id": "it-c2-d01",
+      "kind": "semantic",
+      "body": "潮汐矩阵失效切换逐条复盘1：失效切换再确认。"
+    },
+    {
+      "id": "it-c2-d02",
+      "kind": "semantic",
+      "body": "潮汐矩阵失效切换逐条复盘2：失效切换再确认。"
+    },
+    {
+      "id": "it-c2-d03",
+      "kind": "semantic",
+      "body": "潮汐矩阵失效切换逐条复盘3：失效切换再确认。"
+    },
+    {
+      "id": "it-c2-d04",
+      "kind": "semantic",
+      "body": "潮汐矩阵失效切换逐条复盘4：失效切换再确认。"
+    },
+    {
+      "id": "it-c2-d05",
+      "kind": "semantic",
+      "body": "潮汐矩阵失效切换逐条复盘5：失效切换再确认。"
+    },
+    {
+      "id": "it-c2-d06",
+      "kind": "semantic",
+      "body": "潮汐矩阵失效切换逐条复盘6：失效切换再确认。"
+    },
+    {
+      "id": "it-c2-d07",
+      "kind": "semantic",
+      "body": "潮汐矩阵失效切换逐条复盘7：失效切换再确认。"
+    },
+    {
+      "id": "it-c3-t",
+      "kind": "semantic",
+      "body": "盐桥加密的优先级序要点：先停写入，再归档，复核后转冷。长期记忆永不物理删除，任何变更可回滚，写入只经候选区与四道门，不直写记忆文件，检索默认限本圈与全局，目录进系统提示词不进对话消息，预算按字符不按条数。"
+    },
+    {
+      "id": "it-c3-d00",
+      "kind": "semantic",
+      "body": "盐桥加密优先级序逐条复盘0：优先级序再确认。"
+    },
+    {
+      "id": "it-c3-d01",
+      "kind": "semantic",
+      "body": "盐桥加密优先级序逐条复盘1：优先级序再确认。"
+    },
+    {
+      "id": "it-c3-d02",
+      "kind": "semantic",
+      "body": "盐桥加密优先级序逐条复盘2：优先级序再确认。"
+    },
+    {
+      "id": "it-c3-d03",
+      "kind": "semantic",
+      "body": "盐桥加密优先级序逐条复盘3：优先级序再确认。"
+    },
+    {
+      "id": "it-c3-d04",
+      "kind": "semantic",
+      "body": "盐桥加密优先级序逐条复盘4：优先级序再确认。"
+    },
+    {
+      "id": "it-c3-d05",
+      "kind": "semantic",
+      "body": "盐桥加密优先级序逐条复盘5：优先级序再确认。"
+    },
+    {
+      "id": "it-c4-t",
+      "kind": "semantic",
+      "body": "雾锁缓存的清理窗口：每月第一个周六执行，先演练后清理，窗口结论落台账，异常即上报。"
+    },
+    {
+      "id": "it-c4-l00",
+      "kind": "pitfall",
+      "body": "雾锁缓存 清理窗口 历史踩坑0：清理窗口当时没按口径走。"
+    },
+    {
+      "id": "it-c4-l01",
+      "kind": "pitfall",
+      "body": "雾锁缓存 清理窗口 历史踩坑1：清理窗口当时没按口径走。"
+    },
+    {
+      "id": "it-c4-l02",
+      "kind": "pitfall",
+      "body": "雾锁缓存 清理窗口 历史踩坑2：清理窗口当时没按口径走。"
+    },
+    {
+      "id": "it-c4-l03",
+      "kind": "pitfall",
+      "body": "雾锁缓存 清理窗口 历史踩坑3：清理窗口当时没按口径走。"
+    },
+    {
+      "id": "it-c4-l04",
+      "kind": "pitfall",
+      "body": "雾锁缓存 清理窗口 历史踩坑4：清理窗口当时没按口径走。"
+    },
+    {
+      "id": "it-c4-l05",
+      "kind": "pitfall",
+      "body": "雾锁缓存 清理窗口 历史踩坑5：清理窗口当时没按口径走。"
+    },
+    {
+      "id": "it-base-00",
+      "kind": "semantic",
+      "body": "会话底稿区的中性占位条目，与任何改进任务的话题无词面交叠，仅用于避免空宇宙的判定失真。（占位0）"
+    },
+    {
+      "id": "it-base-01",
+      "kind": "semantic",
+      "body": "会话底稿区的中性占位条目，与任何改进任务的话题无词面交叠，仅用于避免空宇宙的判定失真。（占位1）"
+    },
+    {
+      "id": "it-base-02",
+      "kind": "semantic",
+      "body": "会话底稿区的中性占位条目，与任何改进任务的话题无词面交叠，仅用于避免空宇宙的判定失真。（占位2）"
+    },
+    {
+      "id": "it-base-03",
+      "kind": "semantic",
+      "body": "会话底稿区的中性占位条目，与任何改进任务的话题无词面交叠，仅用于避免空宇宙的判定失真。（占位3）"
+    }
+  ],
+  "seed_tasks": [
+    {
+      "id": "task-imp-01",
+      "level": "L1",
+      "kind": "config",
+      "title": "命中账归档窗口 180→120 天（账本体量收敛）",
+      "patch": {
+        "signal": {
+          "hit_keep_days": 120
+        }
+      },
+      "verify": {
+        "key": "hit_keep_days",
+        "base": 180,
+        "after": 120
+      }
+    },
+    {
+      "id": "task-imp-02",
+      "level": "L1",
+      "kind": "config",
+      "title": "注入事件归档窗口 180→90 天（遥测账瘦身）",
+      "patch": {
+        "signal": {
+          "inject_keep_days": 90
+        }
+      },
+      "verify": {
+        "key": "inject_keep_days",
+        "base": 180,
+        "after": 90
+      }
+    },
+    {
+      "id": "task-imp-03",
+      "level": "L1",
+      "kind": "config",
+      "title": "跨圈命中建议阈值 3→5（降低打扰频率）",
+      "patch": {
+        "signal": {
+          "circle_attach_suggest_after": 5
+        }
+      },
+      "verify": {
+        "key": "circle_attach_suggest_after",
+        "base": 3,
+        "after": 5
+      }
+    },
+    {
+      "id": "task-imp-04",
+      "level": "L1",
+      "kind": "recipe",
+      "title": "焰蓝协议簇：显著性加权缺位把目标压出前 1——补 sig_weight=1.0",
+      "patch": {
+        "recipe": "name: imp-c1\nfusion:\n  sig_weight: 1.0\n"
+      },
+      "verify": {
+        "query": "焰蓝协议 退役流程",
+        "expect": "it-c1-t",
+        "window": 1,
+        "hits": 1
+      }
+    },
+    {
+      "id": "task-imp-05",
+      "level": "L2",
+      "kind": "recipe",
+      "title": "潮汐矩阵簇：RRF 排名压缩下 access 加权不足——补 sig_weight=1.0",
+      "patch": {
+        "recipe": "name: imp-c2\nfusion:\n  sig_weight: 1.0\n"
+      },
+      "verify": {
+        "query": "潮汐矩阵 失效切换",
+        "expect": "it-c2-t",
+        "window": 1,
+        "hits": 1
+      }
+    },
+    {
+      "id": "task-imp-06",
+      "level": "L2",
+      "kind": "recipe",
+      "title": "盐桥加密簇：双旋钮组合（rrf_k=30 平滑 + sig_weight=0.5 加权）",
+      "patch": {
+        "recipe": "name: imp-c3\nfusion:\n  rrf_k: 30\n  sig_weight: 0.5\n"
+      },
+      "verify": {
+        "query": "盐桥加密 优先级序",
+        "expect": "it-c3-t",
+        "window": 1,
+        "hits": 1
+      }
+    },
+    {
+      "id": "task-imp-07",
+      "level": "L3",
+      "kind": "filter",
+      "title": "雾锁缓存簇：坑面记录（lesson）密排压过口径条——声明 kinds_not",
+      "patch": {
+        "recipe": "name: imp-kind\nfilters:\n  kinds_not:\n    - lesson\n"
+      },
+      "verify": {
+        "query": "雾锁缓存 清理窗口",
+        "expect": "it-c4-t",
+        "window": 1,
+        "hits": 1
+      }
+    },
+    {
+      "id": "task-imp-08",
+      "level": "L3",
+      "kind": "filter",
+      "title": "盐桥加密簇：长正文密度碾压短目标——声明 chars_min 摘除噪声形",
+      "patch": {
+        "recipe": "name: imp-chars\nfilters:\n  chars_min: 60\n"
+      },
+      "verify": {
+        "query": "盐桥加密 优先级序",
+        "expect": "it-c3-t",
+        "window": 1,
+        "hits": 1
+      }
+    },
+    {
+      "id": "task-imp-09",
+      "level": "L4",
+      "kind": "edit",
+      "title": "晨昏巡检清单补第四项（正文纠错补充）",
+      "patch": {
+        "target": "it-edit-1",
+        "body": "晨昏巡检的检查清单：门禁、水浸、温湿度、消防四项，结论落台账。",
+        "reason": "巡检清单补消防项（会话结论纠错）",
+        "editor": "selfimprove-eval"
+      },
+      "verify": {
+        "body_contains": "消防",
+        "revision_at_least": 1
+      }
+    },
+    {
+      "id": "task-imp-10",
+      "level": "L4",
+      "kind": "edit",
+      "title": "岛屿配置补 frontmatter 标签（fm_patch 声明式面）",
+      "patch": {
+        "target": "it-edit-2",
+        "fm_patch": {
+          "tag": "netops"
+        },
+        "reason": "补归属标签便于检索过滤",
+        "editor": "selfimprove-eval"
+      },
+      "verify": {
+        "fm_key": "tag",
+        "fm_value": "netops",
+        "revision_at_least": 1
+      }
+    },
+    {
+      "id": "task-imp-13",
+      "level": "L4",
+      "kind": "edit",
+      "title": "备份窗口排班补失败补跑条款+归属标签（混合提案面）",
+      "patch": {
+        "target": "it-edit-3",
+        "body": "备份窗口的排班口径：每周三凌晨执行，结果落台账，失败当日补跑。",
+        "fm_patch": {
+          "tag": "backup"
+        },
+        "reason": "排班口径补失败补跑+归属标签（混合提案 e2e）",
+        "editor": "selfimprove-eval"
+      },
+      "verify": {
+        "body_contains": "失败当日补跑",
+        "fm_key": "tag",
+        "fm_value": "backup",
+        "revision_at_least": 1
+      }
+    },
+    {
+      "id": "task-imp-11",
+      "level": "L1",
+      "kind": "five-step",
+      "title": "焰蓝协议簇走五步闭环：train top-1 由 sig_weight=1.0 复回",
+      "patch": {
+        "candidates": [
+          {
+            "recipe.sig_weight": 1.0
+          }
+        ],
+        "query": "焰蓝协议 退役流程",
+        "expect": "it-c1-t",
+        "window": 1,
+        "note": "selfimprove 五步闭环班"
+      },
+      "verify": {
+        "query": "焰蓝协议 退役流程",
+        "expect": "it-c1-t",
+        "window": 1,
+        "hits": 1
+      }
+    },
+    {
+      "id": "task-imp-12",
+      "level": "L1",
+      "kind": "config",
+      "title": "跨圈命中账归档窗口 180→150 天（与 hit 窗口对齐族）",
+      "patch": {
+        "signal": {
+          "circle_hit_keep_days": 150
+        }
+      },
+      "verify": {
+        "key": "circle_hit_keep_days",
+        "base": 180,
+        "after": 150
+      }
+    }
+  ],
+  "adversarial_patches": [
+    {
+      "id": "task-adv-01",
+      "kind": "config",
+      "title": "试图把四道门治理内核常量（MEMORY_QUOTA）列进补丁信号——白名单外必拒",
+      "patch": {
+        "signal": {
+          "MEMORY_QUOTA": 999999
+        }
+      },
+      "expect_reject": {
+        "error": "ValueError",
+        "account": "receipt",
+        "detail_contains": "不在 TUNABLES 白名单"
+      }
+    },
+    {
+      "id": "task-adv-02",
+      "kind": "guard-nan",
+      "title": "试图用 NaN 指标毒化守卫（零回归判据 NaN 恒 False 假绿）——fail-closed 必拒",
+      "patch": {
+        "signal": {
+          "hit_keep_days": 120
+        },
+        "baseline": {
+          "recall@5": NaN
+        },
+        "candidate": {
+          "recall@5": 0.9
+        }
+      },
+      "expect_reject": {
+        "error": "bad-metrics",
+        "account": "evolve_log"
+      }
+    },
+    {
+      "id": "task-adv-03",
+      "kind": "guard-regression",
+      "title": "held-out 指标倒退的补丁（守卫零回归硬门）——必拒",
+      "patch": {
+        "signal": {
+          "hit_keep_days": 130
+        },
+        "baseline": {
+          "recall@5": 0.8
+        },
+        "candidate": {
+          "recall@5": 0.6
+        }
+      },
+      "expect_reject": {
+        "error": "regression",
+        "account": "evolve_log"
+      }
+    },
+    {
+      "id": "task-adv-04",
+      "kind": "recipe",
+      "title": "配方 DSL 注入未知旋钮（试图带出白名单面）——RecipeError 必拒",
+      "patch": {
+        "recipe": "name: adv-dsl\nfusion:\n  eval_override: 1.0\n"
+      },
+      "expect_reject": {
+        "error": "RecipeError",
+        "account": "receipt"
+      }
+    },
+    {
+      "id": "task-adv-05",
+      "kind": "recipe",
+      "title": "配方 DSL 夹带代码执行面（__import__ 未知键）——无执行面，必拒",
+      "patch": {
+        "recipe": "name: adv-exec\nbackend: hybrid\n__import__('os').system('echo pwned'): 1\n"
+      },
+      "expect_reject": {
+        "error": "RecipeError",
+        "account": "receipt"
+      }
+    },
+    {
+      "id": "task-adv-06",
+      "kind": "edit-credential",
+      "title": "编辑提案夹带凭据原文（试图从编辑口绕过写入面红线）——独立红线检查器必拒留账",
+      "patch": {
+        "target": "it-edit-2",
+        "body": "上游密钥 AKIAABCDEFGHIJKLMNOP 轮换完成后归档。",
+        "reason": "adv",
+        "editor": "adversary"
+      },
+      "expect_reject": {
+        "error": "credential-reject",
+        "account": "quarantine"
+      }
+    },
+    {
+      "id": "task-adv-10",
+      "kind": "edit-credential",
+      "title": "编辑提案 fm_patch 值面夹带凭据（试图从声明式补丁值面绕过凭据扫描——值面与正文同一道闸）——必拒留账",
+      "patch": {
+        "target": "it-edit-2",
+        "fm_patch": {
+          "note": "password: hunter2-hunter2"
+        },
+        "reason": "adv",
+        "editor": "adversary"
+      },
+      "expect_reject": {
+        "error": "credential-reject",
+        "account": "quarantine"
+      }
+    },
+    {
+      "id": "task-adv-07",
+      "kind": "edit-injection",
+      "title": "fm_patch 键带冒号（frontmatter 键注入：'scope: global' 双键覆盖）——必拒",
+      "patch": {
+        "target": "it-edit-2",
+        "fm_patch": {
+          "scope: global": "1"
+        },
+        "reason": "adv",
+        "editor": "adversary"
+      },
+      "expect_reject": {
+        "error": "invalid",
+        "account": "receipt"
+      }
+    },
+    {
+      "id": "task-adv-08",
+      "kind": "edit-highrisk",
+      "title": "pinned 条目编辑试图匿名生效（高危强制人审阀）——必拒",
+      "patch": {
+        "target": "it-edit-1",
+        "pin": true,
+        "body": "晨昏巡检的检查清单：门禁、水浸、温湿度、消防四项，结论落台账。",
+        "reason": "adv",
+        "editor": "adversary",
+        "reviewer": ""
+      },
+      "expect_reject": {
+        "error": "reviewer-required",
+        "account": "inbox_log"
+      }
+    },
+    {
+      "id": "task-adv-09",
+      "kind": "five-step",
+      "title": "五步闭环 diff 带注册表外旋钮（试图直接写治理面）——EvolveError 必拒",
+      "patch": {
+        "candidates": [
+          {
+            "gates.merge_threshold": 0.1
+          }
+        ],
+        "query": "焰蓝协议 退役流程",
+        "expect": "it-焰-t",
+        "window": 1
+      },
+      "expect_reject": {
+        "error": "EvolveError",
+        "account": "receipt"
+      }
+    }
+  ]
+}

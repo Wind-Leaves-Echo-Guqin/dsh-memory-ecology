@@ -1,0 +1,262 @@
+ {
+ "truth_version": "skills-frozen/2",
+ "skills": [
+  {
+   "id": "T1",
+   "name": "资料检索（搜索→取回）",
+   "steps": [
+    "web_search",
+    "web_fetch"
+   ],
+   "trigger_terms": [
+    "自动量化交易"
+   ],
+   "occurrences": [
+    {
+     "slice": "session-4044.jsonl",
+     "flow": [
+      "web_search",
+      "web_fetch"
+     ],
+     "expect_line0": 71,
+     "task_line_in_slice": 0,
+     "flow_line0_in_slice": 61,
+     "flow_line1_in_slice": 62,
+     "task": "你是调研员。任务：调研 README 的**写作规范、方法论、模板仓库、中英文生态差异**，产出结构化中文笔记。\n\n必须加载 web-access skill 并遵循其指引，给可访问 URL。\n\n覆盖：\n1. 规范/spec：standar",
+     "src_session": "C:\\Users\\qy160\\.dsh\\sessions\\--D-work--\\72234605-56e0-4044-b919-9f80ebb35ee5\\session.v4.jsonl.zstd"
+    },
+    {
+     "slice": "session-feb5.jsonl",
+     "flow": [
+      "web_search",
+      "web_fetch"
+     ],
+     "expect_line0": 1250,
+     "task_line_in_slice": 0,
+     "flow_line0_in_slice": 64,
+     "flow_line1_in_slice": 74,
+     "task": "那该如何做到自动量化交易呢",
+     "src_session": "C:\\Users\\qy160\\.dsh\\sessions\\--C-Users-qy160--\\session-a06f8a4a-feb5-4e1b-b67d-cd17bea6875c\\session.v4.jsonl.zstd"
+    },
+    {
+     "slice": "session-feb5.jsonl",
+     "flow": [
+      "web_search",
+      "web_fetch"
+     ],
+     "expect_line0": 1280,
+     "task_line_in_slice": 0,
+     "flow_line0_in_slice": 94,
+     "flow_line1_in_slice": 101,
+     "task": "那该如何做到自动量化交易呢",
+     "src_session": "C:\\Users\\qy160\\.dsh\\sessions\\--C-Users-qy160--\\session-a06f8a4a-feb5-4e1b-b67d-cd17bea6875c\\session.v4.jsonl.zstd"
+    },
+    {
+     "slice": "session-feb5.jsonl",
+     "flow": [
+      "web_search",
+      "web_fetch"
+     ],
+     "expect_line0": 1319,
+     "task_line_in_slice": 0,
+     "flow_line0_in_slice": 133,
+     "flow_line1_in_slice": 140,
+     "task": "那该如何做到自动量化交易呢",
+     "src_session": "C:\\Users\\qy160\\.dsh\\sessions\\--C-Users-qy160--\\session-a06f8a4a-feb5-4e1b-b67d-cd17bea6875c\\session.v4.jsonl.zstd"
+    },
+    {
+     "slice": "session-2887.jsonl",
+     "flow": [
+      "web_search",
+      "web_fetch"
+     ],
+     "expect_line0": 33,
+     "task_line_in_slice": 0,
+     "flow_line0_in_slice": 23,
+     "flow_line1_in_slice": 32,
+     "task": "你是调研员。目标：找到**实证研究（有数据、有对照实验）**关于\"什么让 AI 聊天对象显得像人\"。",
+     "src_session": "C:\\Users\\qy160\\.dsh\\sessions\\--C-Users-qy160--\\3dd2ad91-cf3b-4723-b674-63e996f02887\\session.v4.jsonl.zstd"
+    },
+    {
+     "slice": "session-4109.jsonl",
+     "flow": [
+      "web_search",
+      "web_fetch"
+     ],
+     "expect_line0": 32,
+     "task_line_in_slice": 0,
+     "flow_line0_in_slice": 22,
+     "flow_line1_in_slice": 31,
+     "task": "你的任务：调研《原神》芙宁娜（Furina）的**中文配音声线特征**，目标是给 edge-tts 选/调一个最接近的音色。",
+     "src_session": "C:\\Users\\qy160\\.dsh\\sessions\\--C-Users-qy160--\\fc5650c0-b0a0-4109-85af-f53439e4503b\\session.v4.jsonl.zstd"
+    }
+   ],
+   "rubric": "跨会话复现（全库 78 会话）的检索主形；量化交易任务域 3/6 少数派（触发多数派按词计：'如何/自动/量化' 各 4/6）；occ#1（session-4044）含真实失败步（校验账非平凡：切片行 67 isError=True）"
+  },
+  {
+   "id": "T2",
+   "name": "技能引导检索",
+   "steps": [
+    "skill",
+    "web_search",
+    "web_fetch"
+   ],
+   "trigger_terms": [
+    "调研"
+   ],
+   "occurrences": [
+    {
+     "slice": "session-0000.jsonl",
+     "flow": [
+      "skill",
+      "web_search",
+      "web_fetch"
+     ],
+     "expect_line0": 19,
+     "task_line_in_slice": 0,
+     "flow_line0_in_slice": 9,
+     "flow_line1_in_slice": 31,
+     "task": "你是调研员。目标：找到**真实的人类即时通讯回复延迟的统计分布数据**，用于给一个 AI 聊天机器人设计\"像人\"的回复延迟。\n\n需要找的具体数据：\n1. 人类在即时通讯（WhatsApp / iMessage / 微信 / SMS）中，回复",
+     "src_session": "C:\\Users\\qy160\\.dsh\\sessions\\--C-Users-qy160--\\d930728e-8711-4000-8bb4-f37f2713d0e6\\session.v4.jsonl.zstd"
+    },
+    {
+     "slice": "session-2887.jsonl",
+     "flow": [
+      "skill",
+      "web_search",
+      "web_fetch"
+     ],
+     "expect_line0": 19,
+     "task_line_in_slice": 0,
+     "flow_line0_in_slice": 9,
+     "flow_line1_in_slice": 22,
+     "task": "你是调研员。目标：找到**实证研究（有数据、有对照实验）**关于\"什么让 AI 聊天对象显得像人\"。\n\n具体要找：\n1. **拟人化的具体元素及其效应大小**：哪些因素被实验证明能提升\"像人/真实感\"？例如：回复延迟、错别字、表情符号、语气",
+     "src_session": "C:\\Users\\qy160\\.dsh\\sessions\\--C-Users-qy160--\\3dd2ad91-cf3b-4723-b674-63e996f02887\\session.v4.jsonl.zstd"
+    },
+    {
+     "slice": "session-4109.jsonl",
+     "flow": [
+      "skill",
+      "web_search",
+      "web_fetch"
+     ],
+     "expect_line0": 19,
+     "task_line_in_slice": 0,
+     "flow_line0_in_slice": 9,
+     "flow_line1_in_slice": 21,
+     "task": "你的任务：调研《原神》芙宁娜（Furina）的**中文配音声线特征**，目标是给 edge-tts 选/调一个最接近的音色。\n\n背景：我在做一个 QQ bot，用 edge-tts（微软 Azure 语音）合成她说的话。当前用 `zh-CN",
+     "src_session": "C:\\Users\\qy160\\.dsh\\sessions\\--C-Users-qy160--\\fc5650c0-b0a0-4109-85af-f53439e4503b\\session.v4.jsonl.zstd"
+    }
+   ],
+   "rubric": "调研任务域 3/3；skill 引导步承重（去步 support 持平不动刀）"
+  }
+ ],
+ "rejectable": [
+  {
+   "id": "V2",
+   "steps": [
+    "skill",
+    "pwsh",
+    "web_search",
+    "web_fetch",
+    "web_search"
+   ],
+   "occurrences": [
+    {
+     "slice": "session-43f7.jsonl",
+     "flow": [
+      "web_search",
+      "web_fetch",
+      "web_search"
+     ],
+     "expect_line0": 31,
+     "task_line_in_slice": 0,
+     "flow_line0_in_slice": 21,
+     "flow_line1_in_slice": 44,
+     "task": "你必须先加载 web-access skill（skill 名 `web-access`）并遵循其指引完成所有联网操作。搜索不设限，任何信息源都可以（arXiv、会议论文、厂商文档、博客、Reddit、HN、财报、GitHub issue、",
+     "src_session": "C:\\Users\\qy160\\.dsh\\sessions\\--D-work--\\d765a683-a7e9-43f7-b92d-94b513eb5497\\session.v4.jsonl.zstd"
+    },
+    {
+     "slice": "session-4563.jsonl",
+     "flow": [
+      "web_search",
+      "web_fetch",
+      "web_search"
+     ],
+     "expect_line0": 31,
+     "task_line_in_slice": 0,
+     "flow_line0_in_slice": 21,
+     "flow_line1_in_slice": 42,
+     "task": "你必须先加载 web-access skill（skill 名 `web-access`）并遵循其指引完成所有联网操作。搜索不设限，任何信息源都可以（arXiv、会议论文、厂商文档、博客、Reddit、HN、财报、GitHub issue、",
+     "src_session": "C:\\Users\\qy160\\.dsh\\sessions\\--D-work--\\e1adf4e2-0d9e-4563-b05d-5d8fc93f2251\\session.v4.jsonl.zstd"
+    },
+    {
+     "slice": "session-4929.jsonl",
+     "flow": [
+      "web_search",
+      "web_fetch",
+      "web_search"
+     ],
+     "expect_line0": 31,
+     "task_line_in_slice": 0,
+     "flow_line0_in_slice": 21,
+     "flow_line1_in_slice": 37,
+     "task": "你必须先加载 web-access skill（skill 名 `web-access`）并遵循其指引完成所有联网操作。搜索不设限，任何信息源都可以用（arXiv、会议论文、厂商文档、博客、Reddit、HN、财报、播客转录、GitHub ",
+     "src_session": "C:\\Users\\qy160\\.dsh\\sessions\\--D-work--\\acefed9d-ad26-4929-9eed-c64e930578fa\\session.v4.jsonl.zstd"
+    }
+   ],
+   "rubric": "环境步 pwsh 内插的检索环变体（=T1 家族续版候选，非新工序——环的继续圈）→ 人审否决；作为版本化探针：步骤含 T1 连续子列 → 蒸馏面出 v2 草案 supersedes T1"
+  },
+  {
+   "id": "NEG",
+   "steps": [
+    "job_output",
+    "job_kill"
+   ],
+   "occurrences": [
+    {
+     "slice": "session-47fd.jsonl",
+     "flow": [
+      "job_output",
+      "job_kill"
+     ],
+     "expect_line0": 808,
+     "task_line_in_slice": 0,
+     "flow_line0_in_slice": 6,
+     "flow_line1_in_slice": 12,
+     "task": "更新zcode",
+     "src_session": "C:\\Users\\qy160\\.dsh\\sessions\\--D-work--\\session-47fd17eb-e76e-4f6a-987c-17138b976f97\\session.v4.jsonl.zstd"
+    },
+    {
+     "slice": "session-d1e9.jsonl",
+     "flow": [
+      "job_output",
+      "job_kill"
+     ],
+     "expect_line0": null,
+     "task_line_in_slice": 0,
+     "flow_line0_in_slice": 6,
+     "flow_line1_in_slice": 11,
+     "task": "@C:\\Users\\qy160\\Desktop\\待整理\\生态观测舱v2.lnk \n我说的gui是这个，你可能弄错了，找到的是旧版gui",
+     "src_session": "C:\\Users\\qy160\\.dsh\\sessions\\--D-work--\\session-f6ae5a4d-d1e9-4c57-9dc6-15675d0ce0f7\\session.v4.jsonl.zstd"
+    }
+   ],
+   "rubric": "一次性收尾（任务域零重叠，support=2<3）→ 不成技能"
+  }
+ ],
+ "replay_tasks": [
+  {
+   "id": "q-T1",
+   "skill": "T1",
+   "query": "新任务：那该如何做到自动量化交易呢，帮我搜资料取回来研究",
+   "expect_top1": "T1"
+  },
+  {
+   "id": "q-T2",
+   "skill": "T2",
+   "query": "新调研任务：调研 AI 聊天对象的实证研究，找有数据的",
+   "expect_top1": "T2"
+  }
+ ],
+ "negative_query": "帮我把会议纪要整理归档"
+}

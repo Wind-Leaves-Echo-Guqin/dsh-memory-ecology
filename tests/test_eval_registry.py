@@ -12,7 +12,9 @@
 """
 from __future__ import annotations
 
+import json
 import shlex
+import importlib.util
 import shutil
 import subprocess
 import sys
@@ -200,6 +202,117 @@ class TestCommandFilesTracked(unittest.TestCase):
                                   "%s 未入库（staged 或 committed 都算）——闸门"
                                   " %s 判定面命令指向库外文件，registry 声明面与"
                                   "库内现实断裂" % (tok, dim["glyph"]))
+
+    def test_suite_dispatch_targets_are_tracked(self):
+        # 钉子扩一层（评审必改 2026-11-30 S_eff=85）：tools/eval.py 把 --suite
+        # 外部套件 importlib 直载分发到 evals/<模块>.py（_EXTERNAL_SUITE_
+        # MODULES 单源）——只钉命令自身的 .py token 时，分发目标漏提交同样
+        # 造成「闸门命令指向库外文件」断裂（修前 evals/evolve.py 等六个分发
+        # 目标全部未跟踪，fresh clone 上 ⑫/㊳/㊶/㊷/㉛/㊹ 六闸 import 即炸，
+        # 上一轮钉子只完成一半）。此处解析每维 --suite 的分发目标模块文件
+        # 并钉 tracked（staged 或 committed 都算）；非外部套件名（内置分发
+        # 面/all）不在映射 → 无文件面可钉，跳过。spec 直载形态与 test_eval_
+        # harness 同款（模块级仅 sys.path 注入，无副作用）；git 不可用同
+        # 上款先例跳过。
+        if shutil.which("git") is None or not (REPO / ".git").exists():
+            self.skipTest("git 不可用（非 git 环境）——入库配对改由提交流程自查")
+        spec = importlib.util.spec_from_file_location(
+            "eco_eval_tools", REPO / "tools" / "eval.py")
+        eval_tools = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(eval_tools)
+        p = subprocess.run(["git", "ls-files"], cwd=str(REPO),
+                           capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        tracked = set(p.stdout.split())
+        self.assertTrue(tracked, "git ls-files 无输出——索引异常，配对钉失真")
+        seen = set()
+        for dim in reg.load():
+            argv = shlex.split(dim["command"])
+            if "--suite" not in argv:
+                continue
+            for suite in argv[argv.index("--suite") + 1].split(","):
+                mod = eval_tools._EXTERNAL_SUITE_MODULES.get(suite)
+                if mod is None:          # 内置分发面（eval.py 单源），无文件钉
+                    continue
+                rel = "evals/%s.py" % mod
+                if rel in seen:
+                    continue
+                seen.add(rel)
+                with self.subTest(glyph=dim["glyph"], suite=suite, file=rel):
+                    self.assertIn(rel, tracked,
+                                  "%s 未入库（staged 或 committed 都算）——闸门"
+                                  " %s 的 --suite %s 经 tools/eval.py 分发到此"
+                                  "模块，漏提交=闸门命令指向库外文件"
+                                  % (rel, dim["glyph"], suite))
+
+    def test_corpus_files_are_tracked(self):
+        # 钉子再扩一层（M4-G2 二轮必改，S_eff=82）：冻结语料文件本体必须
+        # 已入库——manifest.json 已声明 frozen 的族（curriculum/skills，带
+        # corpus_sha256）由 tracked 的 curriculum.py/skills.py 按 fail-closed
+        # 从对应目录加载（curriculum.py 冻结语料段「随 git 入库」自述，
+        # _read_json OSError→RuntimeError 拒跑），修前
+        # evals/corpora/curriculum|skills|improve_tasks_v1 三目录整族未
+        # 跟踪（git status ?? 实证），fresh clone 上 eval-curriculum/
+        # eval-skills 两闸门即断；improve_tasks_v1 同理（selfimprove.py
+        # _load_corpus fail-closed，虽未登记 manifest，同一「语料在库外」
+        # 断裂）。此处把 evals/corpora/ 下全部语料文件（manifest.json
+        # 登记面与 __pycache__ 产物除外）钉 tracked（staged 或 committed
+        # 都算）——语料面漏提交从此与模块面同一张网。git 不可用同上款
+        # 先例跳过。
+        if shutil.which("git") is None or not (REPO / ".git").exists():
+            self.skipTest("git 不可用（非 git 环境）——入库配对改由提交流程自查")
+        p = subprocess.run(["git", "ls-files"], cwd=str(REPO),
+                           capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        tracked = set(p.stdout.split())
+        self.assertTrue(tracked, "git ls-files 无输出——索引异常，配对钉失真")
+        corpora = REPO / "evals" / "corpora"
+        for f in sorted(corpora.rglob("*")):
+            if not f.is_file() or "__pycache__" in f.parts or f.suffix == ".pyc":
+                continue
+            rel = f.relative_to(REPO).as_posix()
+            if rel == "evals/corpora/manifest.json":
+                continue
+            with self.subTest(file=rel):
+                self.assertIn(rel, tracked,
+                              "%s 未入库（staged 或 committed 都算）——冻结"
+                              "语料本体在库外，fail-closed 加载方（curriculum/"
+                              "skills/selfimprove 等按 manifest/常量目录直读）"
+                              "在 fresh clone 上闸门即断" % rel)
+
+    def test_data_dependency_files_are_tracked(self):
+        # 钉子再扩一层（M4-G2 组修第3轮必改②）：tracked 文件引用的**非 .py
+        # 数据依赖**必须已入库——修前两处同型断裂（均在 HEAD 树即断）：
+        # ①specs/eco-bundle-format.md 整目录未跟踪，而 M6-G2 交付的
+        # test_bundle.py TestFormatSpec（3e1c559 落库）断言 spec 在场并互钉
+        # 代码常量——fresh clone 上 bundle 组 T9 即红；②training/ 整包未
+        # 跟踪，而 tracked 的 evals/model_tiers.py 模块级裸 import training
+        # 三件——fresh clone 上 eval-model-tiers 组 import 即断。既有两张网
+        # （语料面/套件分发面）都扫不到这两处。此处把 specs/ 与 training/
+        # 两树全部文件（__pycache__/.pyc 除外）钉 tracked；「tracked 文件
+        # 引用数据依赖」的通用依赖网（扫描 import/路径字面量）属后续扩展，
+        # 不在本钉（如实登记，不假装已通用化）。git 不可用同上款先例跳过。
+        if shutil.which("git") is None or not (REPO / ".git").exists():
+            self.skipTest("git 不可用（非 git 环境）——入库配对改由提交流程自查")
+        p = subprocess.run(["git", "ls-files"], cwd=str(REPO),
+                           capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        tracked = set(p.stdout.split())
+        self.assertTrue(tracked, "git ls-files 无输出——索引异常，配对钉失真")
+        for top in ("specs", "training"):
+            for f in sorted((REPO / top).rglob("*")):
+                if not f.is_file() or "__pycache__" in f.parts \
+                        or f.suffix == ".pyc":
+                    continue
+                rel = f.relative_to(REPO).as_posix()
+                with self.subTest(file=rel):
+                    self.assertIn(rel, tracked,
+                                  "%s 未入库（staged 或 committed 都算）——"
+                                  "tracked 判定面的数据依赖在库外，fresh "
+                                  "clone 上引用它的组即断" % rel)
 
 
 if __name__ == "__main__":
