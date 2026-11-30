@@ -94,7 +94,7 @@ RUN_BASE: Path | None = None
 
 # ── 判据常数（registry ③ / 蓝图 §4③；改判据 = 改 registry + bump 版本）──
 
-CRITERIA_VERSION = "multihop-dual-control/1"
+CRITERIA_VERSION = "multihop-dual-control/2"   # /2：+manual_edges_pass（fail-closed）
 CRITERIA_METRIC = "hit@1"                 # registry ③ 未钉指标，本模块显式钉
 TH_VS_DENSE_PP = 7.0                      # vs 自家 dense 流 ≥+7pp
 TH_VS_BM25_PP = 10.0                      # vs BM25-only 强参照 ≥+10pp
@@ -568,6 +568,11 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         "trace_e2e_pass": bool(tr1["ok"] and tr2["ok"]),
         "default_latency_pass": latency["passed"],
         "graph_deep_latency_pass": gd_latency_ok,
+        # 建网面 fail-closed（2026-11-30 评审）：手工三类边 rel.record 失败曾
+        # 只落 wiring 回执不进判据——套件会在降级图上照常 passed=true（_wire_graph
+        # docstring「好边无声丢失即假交付」的判据面收口；SUPERSEDE 侧 run() 里
+        # 已 fail-fast，此处补手工边侧）。
+        "manual_edges_pass": not wiring["manual_edges"]["failed"],
     }
     criteria["passed"] = all(v for k, v in criteria.items() if k.endswith("_pass"))
 
@@ -635,14 +640,28 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
     return {**record, "receipts_path": str(out)}
 
 
-def _prune_receipts(d: Path, keep: int) -> int:
-    """回执轮换：d 下 receipts-*.json 按 mtime 只留最近 keep 份，返回删除数
-    （tools/eval.py:202-214 _prune_receipts 同款口径——2026-11-16 评审：main
+def _prune_receipts(d: Path, keep: int, prefix: str) -> int:
+    """回执轮换：d 下 receipts-<prefix>-*.json 按 mtime 只留最近 keep 份，
+    返回删除数（tools/eval.py _prune_receipts 同款口径——2026-11-16 评审：main
     直跑路径曾只写不轮换、receipts 已积 52 份，对齐 tools/eval.py 的纪律）。
     tools/ 非 package、跨目录单源 import 不成立——两份执行体以口径注释对账，
-    改动必须两边同步。只碰 receipts-*.json（与 .gitignore 同一通配），其余
-    文件绝不触碰。"""
-    files = sorted(d.glob("receipts-*.json"), key=lambda p: p.stat().st_mtime)
+    改动必须两边同步。
+
+    glob 收窄到本套件前缀（2026-11-30 评审，与 tools/eval.py 同修）：宽配
+    receipts-*.json 时多套件共用的 receipts/ 目录是同一个 50 窗，本套件跑满
+    即把其他套件（含冻结基准的 pinned 回执）按 mtime 连删——删了即无对账
+    凭据；收窄后各套件窗口互不相犯。stat 竞态跳过（并发 eval 对手已删 →
+    OSError 跳过不红）。入库留痕（writeback_queue.jsonl）与样张
+    （sample-*.json）不在匹配内、绝不触碰；排序按 mtime 不按文件名——
+    文件名以套件名开头，字典序≠时间序。"""
+    def _mtime(p: Path):
+        try:
+            return p.stat().st_mtime
+        except OSError:          # 竞态消失（并发 eval 对手已删）——跳过不红
+            return None
+    files = sorted((p for p in d.glob("receipts-%s-*.json" % prefix)
+                    if _mtime(p) is not None),
+                   key=_mtime)
     stale = files[:max(len(files) - keep, 0)]
     for old in stale:
         old.unlink()
@@ -711,7 +730,7 @@ def main() -> int:
     print("  双对照判据 %s" % ("PASS" if c["passed"] else "FAIL"))
     print("  receipts → %s" % record["receipts_path"])
     try:                                       # 直跑路径同 tools/eval.py：50-keep
-        pruned = _prune_receipts(out_dir, RECEIPTS_KEEP)
+        pruned = _prune_receipts(out_dir, RECEIPTS_KEEP, "multihop")
     except OSError as exc:
         print("⚠ receipts 轮换失败（不影响本次回执）：%s" % exc, file=sys.stderr)
     else:

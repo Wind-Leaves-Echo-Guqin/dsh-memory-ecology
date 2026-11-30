@@ -545,6 +545,30 @@ class TestTraceAndAccess(Base):
         finally:
             conn.close()
 
+    def test_trace_limit_zero_and_negative_return_empty(self):
+        """limit 收口与 graphsearch._clip 同语义（2026-11-30 评审：trace 侧
+        max(1, int(limit)) 曾把 0=调用方明说要空钳成 1 条静默变形）——≤0 →
+        空账、正数 = 前 limit 条。"""
+        for name, body in (("a", "事实 A"), ("b", "事实 B"), ("c", "事实 C")):
+            self.entry(name, body)
+        self.attach()
+        self.assertTrue(gates.supersede(self.root, "a", "b", "r1")["ok"])
+        self.assertTrue(gates.supersede(self.root, "b", "c", "r2")["ok"])
+        conn = self.root.connect_ro()
+        try:
+            empty = {"up": [], "down": []}
+            self.assertEqual(rel.trace(conn, "b", limit=0), empty)
+            self.assertEqual(rel.trace(conn, "b", limit=-3), empty)
+            full = rel.trace(conn, "b")                      # 缺省 200=全量
+            self.assertEqual(sum(len(v) for v in full.values()), 2)
+            clipped = rel.trace(conn, "b", limit=1)
+            self.assertEqual(sum(len(v) for v in clipped.values()), 1)
+            # 两账行同秒落账、ORDER BY ts 并列按插入序（rowid）破——先落账的
+            # a→b 边在最前，limit=1 截取的正是它（前截不是后截）。
+            self.assertEqual(clipped["up"] + clipped["down"], full["up"][:1])
+        finally:
+            conn.close()
+
     def test_access_counts_write_side(self):
         """④ access 因子的写入面：一条 REFER 账行 = 一次写入面 access。"""
         self.entry("a", "被反复印证的事实")

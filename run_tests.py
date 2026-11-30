@@ -528,6 +528,20 @@ GROUPS = [
     # 11 代先例）。
     ("rel-bi-temporal", [PY, str(REPO / "tests" / "test_rel_bi_temporal.py")], REPO, 300),
     ("sea", [PY, str(REPO / "tests" / "test_sea.py")], REPO, 300),
+    # M2-G2 两面契约（M2-G2 组修批评审必改，2026-11-30）：PPR graph-deep 深检索
+    # 配方（局部性/确定性/scope 宇宙/superseded 边不遍历/limit≤0 空/fail-open
+    # 账面/deep 缓存/预算硬闸）与 ③ 双对照判据套件（--suite multihop 分发，
+    # tools/eval.py._EXTERNAL_SUITE_MODULES 的 registry ③ 正名命令：vs dense/
+    # vs BM25-only 双对照、时点断言、trace e2e、双延迟判据）只有这两套能拦——
+    # 交付组提交 34f1a22 均未注册（`-k graph`/`-k multihop` 实证 0 组匹配，
+    # tools/eval.py 分发注册 ≠ 全量门注册，而该提交组闸门声明「全量+契约 过」），
+    # S18-a「契约/判据测试必须入组」第 13 次重犯，本批按评审必改条目补注册
+    # （注册授权=该条目本身，rel-bi-temporal/sea 同组同款先例）。判据未达时
+    # 套件 criteria.passed=False → exit 1；回执落 evals/receipts/（gitignore
+    # 面），轮换窗口套件自管（50 keep）。
+    ("graph-deep", [PY, str(REPO / "tests" / "test_graph_deep.py")], REPO, 300),
+    ("eval-multihop", [PY, str(REPO / "tools" / "eval.py"),
+                       "--suite", "multihop"], REPO, 600),
 ]
 # 观测舱测试**不在本仓库**：GUI 真源是 companion 仓库（C:/Users/qy160/dsh-memory-ecology）
 # 的 `integrations/gui-v3`（Vite/React，构建产物 dist 不入库），其断言随那个仓库

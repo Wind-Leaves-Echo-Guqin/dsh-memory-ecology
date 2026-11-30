@@ -1557,6 +1557,22 @@
   切片，正式口径恒跑全任务表）。**受影响：CLI 使用方**——新增子命令（既有
   命令零变化）；**受影响：tools/eval.py --suite 的合法值集**——新增
   multihop（此前未注册名 exit 2，不受影响）。
+  **组注册与评审必改修留账（2026-11-30 M2-G2 组修批评审必改）**：两面均未注册进
+  run_tests.py 全量门（`-k graph`/`-k multihop` 实证 0 组匹配——
+  tools/eval.py._EXTERNAL_SUITE_MODULES 分发注册 ≠ 全量门注册，而交付组提交
+  34f1a22 组闸门声明「全量+契约 过」），S18-a「契约/判据测试必须入组」第 13
+  次重犯——本批补注册 `graph-deep`（tests/test_graph_deep.py 22 测）与
+  `eval-multihop`（--suite multihop 判据分发）两组（注册授权=评审必改条目
+  本身，rel-bi-temporal/sea 同组同款先例）。同批评修三处：rel.trace limit≤0
+  由 max(1, int(limit)) 收口为空（graphsearch._clip 同款语义——`eco
+  memory-trace <id> --limit 0` 曾静默出 1 边；钉测
+  test_trace_limit_zero_and_negative_return_empty）；multihop 判据
+  fail-closed 收口（criteria 补 manual_edges_pass——手工三类边 rel.record
+  失败曾只落 wiring 回执不进判据，套件会在降级图上照常 passed=true；
+  CRITERIA_VERSION bump multihop-dual-control/2）；evals/multihop.
+  _prune_receipts 与 tools/eval.py 同步（per-suite 前缀 glob——宽配
+  receipts-*.json 在共享 evals/receipts/ 目录按 mtime 连删其他套件回执 +
+  stat 竞态跳过；docstring 自书「改动必须两边同步」的同步纪律收口）。
 - **新增引擎侧两级图检索原语：hop 局部扩张 / deep PPR（M2-G2-1，蓝图 §4③ /
   上限表 ③ 延迟判据）**（src/memory_ecology/graphsearch.py 新文件）：一级
   `hop()` 默认路径——从查询种子沿 rel 边走 HOP_DEPTH 层邻域扩张

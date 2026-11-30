@@ -345,16 +345,21 @@ def trace(conn, ident: str, limit: int = 200) -> dict:
     """一个条目的来龙去脉（R9 §3.2 `memory_trace` 的数据源）：
     {"up": [...], "down": [...]}——up=指向它的边（dst=ident：取代它的新版本、
     印证它的会话），down=它发出的边（src=ident）。每条边
-    {kind, other, ts, valid_at, invalid_at, evidence}。只读、绝不抛。"""
+    {kind, other, ts, valid_at, invalid_at, evidence}。limit 收口与
+    graphsearch._clip 同语义（2026-11-30 评审：max(1, int(limit)) 把 0=调用方
+    明说要空钳成 1 条，是静默变形）——≤0 → 空，正数 = 前 limit 条。只读、绝不抛。"""
     out: dict = {"up": [], "down": []}
     ident = str(ident or "").strip()
     if conn is None or not ident:
+        return out
+    n = int(limit)
+    if n <= 0:
         return out
     try:
         for kind, src, dst, ts, va, ia, ev in conn.execute(
                 "SELECT kind, src, dst, ts, valid_at, invalid_at, evidence "
                 "FROM rel WHERE dst=? OR src=? ORDER BY ts LIMIT ?",
-                (ident, ident, max(1, int(limit)))):
+                (ident, ident, n)):
             edge = {"kind": kind, "other": src if dst == ident else dst,
                     "ts": ts, "valid_at": va, "invalid_at": ia, "evidence": ev}
             (out["up"] if dst == ident else out["down"]).append(edge)
