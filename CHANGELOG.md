@@ -1550,6 +1550,37 @@
   ——宽配在共享 evals/receipts/ 目录按 mtime 连删其他套件回执、含冻结基准
   pinned 回执，删了即无对账凭据）+ stat 竞态跳过（OSError→跳过不红），
   调用点各传本套件前缀。
+  **交付组提交 e991213 三处行为变化登记（2026-11-30 第 2 次块修核验面②
+  补登——交付本体已随 e991213 落库，本登记此前全库零条，逐条对号）**：
+  ①evals/blast.py `_wire_graph` 手工边 rel.record 失败由「记
+  manual["failed"] 流程照走」改为失一即 raise RuntimeError（与同文件
+  SUPERSEDE 失败即 raise、sea_ablation._sink_sea_sources 失一即
+  RuntimeError 的 fail-fast 纪律对齐——本函数 docstring 自述「好边无声
+  丢失即假交付」，之前好边丢失仅靠 golden-closure 兜底可见，判据真空期
+  就是假绿）——**受影响：直跑 --suite blast 的调用方**——手工边落库失败
+  时套件从「带降级图照跑、可能 passed=true」变为 exit 1 红回执（诚实面，
+  非兼容面）。②evals/blast.py 与 evals/sea_ablation.py `main()` 的 --keep
+  沙盒摘除统一移入 finally 且扩到任何异常路径（原 except 只捕
+  (RuntimeError, ValueError)，sqlite3.Error/OSError 直接栈回溯崩出时最需
+  要保留的失败沙盒被 atexit 兜底删掉——2026-11-16 评审「失败早退必须同样
+  尊重 --keep」被 except 收窄击穿；已知失败形态早退 return 1 不变，成功
+  路径 sys.exc_info() 为空、尾部同款摘除不受影响，unregister 幂等）——
+  **受影响：带 --keep 跑挂的调用方**——非 (RuntimeError, ValueError) 异常
+  形态下失败沙盒从「被删」变为「保留在 RUN_BASE」。③
+  src/memory_ecology/impact.py `closure` 的 rel 表在场探测不再吞
+  sqlite3.Error（原 try/except 压成 rel_available=false——探测抛出的
+  sqlite3.Error 就是「库在场读不动（损坏/锁死）」形态，压平会把「账读不
+  到」谎报成「零影响」，按取舍 3 向上抛；缺席形态仍不抛=fetchone 只得
+  None，取舍 3「只收窄到缺席形态」的措辞与机制对齐）——**受影响：
+  impact.closure 编程面调用方**——rel 表在场但库读不动时从「静默零影响」
+  变为 sqlite3.Error 上抛。**bench 既有 12 靶 note 蓝图硬约束核验（本块修
+  轮实测，无需回滚动作）**：工作树 tools/bench.py 既有 12 项 TARGETS（名单
+  +顺序）与 row() note 逐字 = 冻结点 0da869e 与 v3.4.2 b3165de（AST 提取
+  row() note 逐字比对 0 diff、TARGETS 前 12 位逐位相等，本块交付面
+  e991213 全库 diff 零既有 note 行改动）；evals/baseline_20261113.json
+  既有 35 行 note 与 HEAD 逐字一致（实测 0 diff，工作区差异仅 attachment
+  两行新增+ms 重归档/EOL，均他条目已登记）——蓝图 §5.1 全局硬约束「既有
+  12 项 TARGETS 名单与 note 逐字不变」在工作区成立。
 
 - **新命令 `eco memory-trace`：条目来龙去脉谱系面 + `--suite multihop` 注册
   （M2-G2-2，R9 §3.2 / 蓝图 §4③ ③）**（src/memory_ecology/cli.py
@@ -1649,6 +1680,15 @@
   不在本项文件清单——先原语后接线（同 WritePipeline 节奏），对库跑过一次
   ensure 后即永久具备自动产边能力。**受影响：读库结构的调用方**——跑过
   ensure 的库新增 rel 表 + 触发器；其余既有读写路径零变化（纯新增面）。
+  **拍板 #3 偏离留账（2026-11-30 M2-G1 组修批评审必改 #1）**：R9 拍板 #3
+  裁决 rel.evidence=「行号+摘要双列（JSON 两字段）」，实现为单列 TEXT 存
+  账行 note 原文——原文即对账锚点本身（与 ledger_events.note 逐字节一致，
+  行号是间接锚、对账还须回查账本），摘要是有损的、原文无损且同样人读，
+  对拍板两目的严格占优，故不回改双列；触发器/replay 两执行体只经手账行内
+  容（new.note/行值），存原文零额外解析面。**规模界留账（2026-11-30 二轮
+  组修批评审必改）**：replay 开头一次 fetchall 全部 gate1 三类账行进内存
+  （SELECT 无 LIMIT，账本只增不减）——低频对账操作可接受，规模界与游标
+  分批前置条件（DELETE→重放的事务一致性）已入 replay docstring 登记。
 - **新增记忆海原语面（M2-G1-2，R9 记忆海 / 蓝图 §7）**（src/memory_ecology/
   sea.py 新文件）：海面=同一 store 的投影，**零并行存储**——海条目就是
   detail frontmatter 格式（R9 拍板 #2 新枚举 `status: sea`），住
@@ -1667,9 +1707,23 @@
   **受影响：消费条目树/catalog 的调用方**——memories/sea/ 出现新目录树与
   新 status 枚举 sea；catalog 输出不含海条目（原过滤语义照常，海不进
   universe）。已知边界（docstring 如实）：门④ 第三去向与 `eco sea` CLI、
-  海宇宙进 mem_fts 词面索引、「唤醒 N 次提回」的 N 判定与自动触发属后继
-  接线（词面通道对海宇宙「咨询了但宇宙过滤后为零」如实出账，实际排序由
-  scan 通道承担）。**组注册留账（2026-11-30 M2-G1 组修批评审必改）**：两套
+  海宇宙进 mem_fts 词面索引、「唤醒 N 次提回」的 N 判定与自动触发、R9
+  §2.4 跨圈检索命中海条目的 circle_hit 记账（search 无圈路由入参，只写
+  hit 行——2026-11-30 组修批评审必改 #3 留账，随圈接线批次补，不得静默
+  缺失）属后继接线（词面通道对海宇宙「咨询了但宇宙过滤后为零」如实出账，
+  实际排序由 scan 通道承担）。**sink 反向窗口留账（2026-11-30 组修批评审
+  必改 #2）**：sink 的 rename 成功而 review_log/commit 抛错（busy_timeout
+  到点/盘满）→ 有内容无账（gate4 账行 0 行），重跑 not-found 不可幂等
+  自愈——与 bring_up 侧同款成段登记+两条手工补账路径（直接补账 / 挪回
+  detail 重走全流程）已入 sink docstring；replay_pending 式收敛扫描属
+  接线批次。**二轮组修批评审收口（2026-11-30）**：sink/bring_up 的
+  mkdir/rename OS 失败由裸抛 OSError 改为结构化回执 {'ok':False,
+  'error':'io-error'}（与函数其余失败路径同契约；rename 失败原文件原位
+  未动，半态/重跑语义不变）；sea.search 的非整数 limit 由裸抛 ValueError
+  改为 {'ok':False,'error':'bad-limit'} 拒收；sink 写面 junction 防线缺口
+  （target_dir=sea_dir/scope/month 纯拼接即 mkdir+rename，无 load 读侧
+  同款 resolve 复核）留账——接线批接 sink 进 CLI/工具面时同批补对称防线，
+  不得静默缺席。**组注册留账（2026-11-30 M2-G1 组修批评审必改）**：两套
   契约测试（tests/test_rel_bi_temporal.py 26 测 / tests/test_sea.py 33 测）
   交付组提交 9234785 时均未注册进 run_tests.py GROUPS（`-k rel`/`-k sea` 实
   证 0 组匹配，而该提交组闸门声明「全量+契约 过」——组闸门声明与实际执行面
