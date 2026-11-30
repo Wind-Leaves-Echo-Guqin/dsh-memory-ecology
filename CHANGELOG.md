@@ -1536,6 +1536,20 @@
   海题 Δrecall@5 ≥+50pp ∧ 对照组非劣 ∧ 通道探测/setup 全绿；不成立回执如实
   带 passed=false（直跑 exit 1）。**受影响：tools/eval.py --suite 的合法值集**
   ——新增 sea-ablation（此前未注册名 exit 2，不受影响）。
+  **组注册与评审必改修留账（2026-11-30 M2-G3 组修批评审必改）**：两套判据均未
+  注册进 run_tests.py 全量门（`-k blast`/`-k sea-ablation` 实证 0 组匹配——
+  tools/eval.py._EXTERNAL_SUITE_MODULES 分发注册 ≠ 全量门注册，blast-closure/2
+  金标与 sea-ablation-on-off/1 Δrecall@5≥+50pp 阈值漂移全量门拦不住，S18-a
+  「判据测试必须入组」第 14 次重犯）——本批补注册 `eval-blast`（--suite
+  blast-radius）与 `eval-sea-ablation`（--suite sea-ablation）两组（注册授权=
+  评审必改条目本身，eval-multihop 同款先例）。同批收口直跑路径回执轮换同款
+  缺陷（既有先例 tools/eval.py:208 / evals/multihop.py:643，本两文件 docstring
+  自书「改动必须同步/三边同步」而本体停在旧形）：evals/blast.py 与
+  evals/sea_ablation.py 的 `_prune_receipts` 由宽配 receipts-*.json 收窄为
+  per-suite 前缀 glob（receipts-blast-*.json / receipts-sea-ablation-*.json
+  ——宽配在共享 evals/receipts/ 目录按 mtime 连删其他套件回执、含冻结基准
+  pinned 回执，删了即无对账凭据）+ stat 竞态跳过（OSError→跳过不红），
+  调用点各传本套件前缀。
 
 - **新命令 `eco memory-trace`：条目来龙去脉谱系面 + `--suite multihop` 注册
   （M2-G2-2，R9 §3.2 / 蓝图 §4③ ③）**（src/memory_ecology/cli.py

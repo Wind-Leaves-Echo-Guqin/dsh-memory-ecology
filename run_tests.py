@@ -542,6 +542,21 @@ GROUPS = [
     ("graph-deep", [PY, str(REPO / "tests" / "test_graph_deep.py")], REPO, 300),
     ("eval-multihop", [PY, str(REPO / "tools" / "eval.py"),
                        "--suite", "multihop"], REPO, 600),
+    # M2-G3 两面判据套件（组修批评审必改，2026-11-30）：① blast-closure/2
+    #（--suite blast-radius 分发 evals/blast.py，GOLDEN_CLOSURE/GOLDEN_REPORT
+    # 金标闭包 + 重物化 e2e）与 ② sea-ablation-on-off/1（--suite sea-ablation
+    # 分发 evals/sea_ablation.py，Δrecall@5≥+50pp 开关对照）只有这两套能拦
+    # ——交付组提交均未注册（`-k blast`/`-k sea-ablation` 实证 0 组匹配，
+    # tools/eval.py 分发注册 ≠ 全量门注册，判据/阈值漂移全量门拦不住），而
+    # 组闸门声明「全量+契约 过」，S18-a「判据测试必须入组」第 14 次重犯，
+    # 本批按评审必改条目补注册（注册授权=该条目本身，eval-multihop 同款
+    # 先例）。判据未达时套件 criteria.passed=False → exit 1；回执落
+    # evals/receipts/（gitignore 面），轮换窗口套件自管（50 keep，按套件
+    # 前缀收窄）。
+    ("eval-blast", [PY, str(REPO / "tools" / "eval.py"),
+                    "--suite", "blast-radius"], REPO, 600),
+    ("eval-sea-ablation", [PY, str(REPO / "tools" / "eval.py"),
+                           "--suite", "sea-ablation"], REPO, 600),
 ]
 # 观测舱测试**不在本仓库**：GUI 真源是 companion 仓库（C:/Users/qy160/dsh-memory-ecology）
 # 的 `integrations/gui-v3`（Vite/React，构建产物 dist 不入库），其断言随那个仓库

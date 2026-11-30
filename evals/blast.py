@@ -553,12 +553,26 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
     return {**record, "receipts_path": str(out)}
 
 
-def _prune_receipts(d: Path, keep: int) -> int:
-    """回执轮换：d 下 receipts-*.json 按 mtime 只留最近 keep 份，返回删除数
-    （tools/eval.py:202-214 _prune_receipts 同款口径；evals/multihop.py 同款
-    注记——tools 非 package、跨目录单源 import 不成立，两份执行体以口径注释
-    对账，改动必须同步）。只碰 receipts-*.json，其余文件绝不触碰。"""
-    files = sorted(d.glob("receipts-*.json"), key=lambda p: p.stat().st_mtime)
+def _prune_receipts(d: Path, keep: int, prefix: str) -> int:
+    """回执轮换：d 下 receipts-<prefix>-*.json 按 mtime 只留最近 keep 份，
+    返回删除数（tools/eval.py _prune_receipts 同款口径——tools 非 package、
+    跨目录单源 import 不成立，各份执行体以口径注释对账，改动必须同步）。
+
+    glob 收窄到本套件前缀（2026-11-30 评审，与 tools/eval.py 同修）：宽配
+    receipts-*.json 时多套件共用的 receipts/ 目录是同一个 50 窗，本套件跑满
+    即把其他套件（含冻结基准的 pinned 回执）按 mtime 连删——删了即无对账
+    凭据；收窄后各套件窗口互不相犯。stat 竞态跳过（并发 eval 对手已删 →
+    OSError 跳过不红）。入库留痕（writeback_queue.jsonl）与样张
+    （sample-*.json）不在匹配内、绝不触碰；排序按 mtime 不按文件名——
+    文件名以套件名开头，字典序≠时间序。"""
+    def _mtime(p: Path):
+        try:
+            return p.stat().st_mtime
+        except OSError:          # 竞态消失（并发 eval 对手已删）——跳过不红
+            return None
+    files = sorted((p for p in d.glob("receipts-%s-*.json" % prefix)
+                    if _mtime(p) is not None),
+                   key=_mtime)
     stale = files[:max(len(files) - keep, 0)]
     for old in stale:
         old.unlink()
@@ -617,7 +631,7 @@ def main() -> int:
           % (c["version"], "PASS" if c["passed"] else "FAIL"))
     print("  receipts → %s" % record["receipts_path"])
     try:                                       # 直跑路径同 tools/eval.py：50-keep
-        pruned = _prune_receipts(out_dir, RECEIPTS_KEEP)
+        pruned = _prune_receipts(out_dir, RECEIPTS_KEEP, "blast")
     except OSError as exc:
         print("⚠ receipts 轮换失败（不影响本次回执）：%s" % exc, file=sys.stderr)
     else:
