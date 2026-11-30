@@ -73,6 +73,11 @@ positional arguments:
     restore             从快照整根恢复（写前五道预检 fail-closed，幂等收敛）
     chain-verify        哈希链审计账读侧验证（篡改必红；exit 4 = 链不连续）
     wal-replay          WAL 意图账重启对账（在途意图补执行；errors 在场 exit 4）
+    skills              技能蒸馏闭环（distill/list/recall/review 四步；M7 · ⑬）
+    attach              附件摄取（sha256 内容寻址+六模态统一管线+caption 入 FTS5 索引+门① provenance=attach；M7 · ⑫）
+    models              模型管理器（pull/verify/status 三动作；M7 · ㉛）
+    review              记忆编辑与人审（propose/inbox/decide 三步；M8 · ⑲：expected_version CAS+terminal
+                        states+高危强制人审+延迟选项）
 
 options:
   -h, --help            show this help message and exit
@@ -89,7 +94,8 @@ options:
 运维/治理面（宿主侧治理命令，不在工具面计数口径，调用方式不变）：
   init reconcile gate materialize prune
   bring-back circles-write pack migrate-ledger backup
-  restore chain-verify wal-replay
+  restore chain-verify wal-replay skills attach
+  models review
 
 兼容面（旧名/别名，行为同原命令，不另计）：
   circle-attach circle-detach memory_trace
