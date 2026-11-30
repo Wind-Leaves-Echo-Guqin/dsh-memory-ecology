@@ -30,6 +30,16 @@ R9 三原则（docs/记忆海与知识网-设计-R9.md §1，蓝图 §7 保留�
     排序由 scan 通道（海 v1 规模 ≤ retrieve.SCAN_JOIN_MAX）承担；海树超大时引擎
     自己的零命中 degraded 旗标照常出账；
   · 「唤醒 N 次后提回」的 N 判定与自动触发属门②/门④ 接线，本模块只做显式提回。
+  · R9 §2.4「跨圈检索命中海条目同样记 circle_hit（驯化晋升的账继续记）」
+    在本模块缺席（2026-11-30 组修批评审必改 #3 留账，接线验收不得静默缺
+    失）：search 的唤醒计账只写 hit 行（woken）——search() 无圈路由入参，
+    circle_hit 账属 f9b5ebb 圈机制的接线面，随圈接线批次补。
+  · sink 写面防线缺口留账（2026-11-30 组修批评审 security，接线批防漏）：
+    sink 的 target_dir=sea_dir(root)/scope/month 是纯拼接即 mkdir+rename，
+    无 load 读侧同款 junction/symlink resolve 复核（本文件 load 的越界
+    收口段）——scope/month/name 均来自现有条目而非模型直接输入，但海树内
+    目录被 junction 指向根外时 rename 会把条目送出海树（写侧越局面）。接
+    线批接 sink 进 CLI/工具面时**同批补对称 resolve 复核**，不得静默缺席。
 """
 from __future__ import annotations
 
@@ -134,7 +144,24 @@ def sink(root, ident, reason: str = "") -> dict:
     位置钉未咬 → 不可见，重跑补挪），sync_writes 后移动（移动后海内文件是唯一
     副本——移动不是复制，零并行存储），最后落 gate4 账（dormant→demote /
     archived→archive，note 带 sink-to-sea）——账落后于内容，任何崩溃点都不产生
-    「有账无内容」的幽灵。吃 Root（root.item/write_item/connect）。
+    「有账无内容」的幽灵。
+
+    反向窗口（如实登记，2026-11-30 组修批评审必改 #2；bring_up 侧同款成段
+    登记对称）：rename 成功而 review_log/commit 抛错（busy_timeout 到点/
+    盘满等）→ **有内容无账**：条目已入海树、detail 侧已无副本，gate4 账行
+    0 行；重跑本函数 not-found（root.item 只读 detail 树，够不着海内副本，
+    探针实证 {'ok': False, 'error': 'not-found'} 且账不补）——与「无账无
+    内容」不同，不可幂等自愈。手工修复路径：① 直接补账——手工落一笔 gate4
+    账（ledger.review_log(conn, "<demote|archive>", name, "sink-to-sea …")
+    后 commit，一跳，内容不动；action 按入海前态：dormant=demote、
+    archived=archive）；② 重走全流程——手工把海内文件挪回 detail 树
+    （root.item 按名可达即可；status: sea 文件在 detail 树是 is_sea 双钉
+    拦下的「假海」，中转态安全）后重跑本函数，半态重跑路径自动补挪+补账
+    （无历史账行时 action 回落 demote；账面完整但多两跳）。窗口宽度 =
+    rename 到 commit 之间，仅一笔账的间隙；「海树带 sea_at 文件 ∧ 无对应
+    sink 账行 → 补账」的收敛扫描仿 store.replay_pending，属接线批次（与
+    bring_up 侧的崩溃恢复扫描同款收口）。吃 Root（root.item/write_item/
+    connect）。
     """
     if getattr(root, "readonly", False):
         return root.readonly_payload()
@@ -170,8 +197,15 @@ def sink(root, ident, reason: str = "") -> dict:
         fm["sea_reason"] = reason or "gate4-third-destination"
         root.write_item(name, fm, it["body"])
         paths.sync_writes()   # 移动前把 detail 侧重写落盘（屏障语义，paths.sync_writes 注）
-    target_dir.mkdir(parents=True, exist_ok=True)
-    it["path"].rename(target)
+    try:   # OS 面失败与既有 {'ok':False,...} 回执契约同形（2026-11-30 评审
+        # robustness：mkdir/rename 曾裸抛 OSError/FileExistsError）——rename
+        # 失败原文件原位未动，半态/重跑语义不变；成功后落账失败仍是上文登记
+        # 的反向窗口，此处不吞。
+        target_dir.mkdir(parents=True, exist_ok=True)
+        it["path"].rename(target)
+    except OSError as e:
+        return {"ok": False, "error": "io-error", "path": str(target),
+                "detail": str(e)[:120]}
     conn = root.connect()
     try:
         action = "demote" if status == "dormant" else "archive"
@@ -242,7 +276,12 @@ def bring_up(root, ident, reason: str = "") -> dict:
         fm["sea_up_reason"] = reason or "manual"
         paths.write_atomic(it["path"], store.dump_frontmatter(fm, it["body"]))
         paths.sync_writes()   # 移动前把海内重写落盘（屏障语义）
-    it["path"].rename(target)
+    try:   # OS 面失败与既有 {'ok':False,...} 回执契约同形（sink 侧同款守卫；
+        # 2026-11-30 评审 robustness：rename 曾裸抛 OSError/FileExistsError）
+        it["path"].rename(target)
+    except OSError as e:
+        return {"ok": False, "error": "io-error", "path": str(target),
+                "detail": str(e)[:120]}
     conn = root.connect()
     try:
         ledger.review_log(conn, "bring_back", name,
@@ -278,7 +317,9 @@ def search(root, query: str, limit: int | None = None,
     hit_agg 触发器自动汇总——使用证据照常进门②/门④ 判据与检索显著性加权）；
     命中行带 `source: "sea"`（「来自记忆海」标记，L1 命中的 source=L1 同先例，
     注入侧据此渲染）。只读根 / 零命中 / 无 connect 能力的裸路径根跳过计账
-    （fail-open，与 cmd_search 的 readonly 阀同款）。
+    （fail-open，与 cmd_search 的 readonly 阀同款）。R9 §2.4 的跨圈
+    circle_hit 记账在此缺席（无圈路由入参，模块 docstring 已知边界留账）——
+    随圈接线批次补，不静默缺失。
 
     → {ok, query, count, items[], woken, explain, [drifted], [damaged]}；explain
     是 recipe.run 的 per-recipe 解释账（生效参数 + 通道/降级旗标）。
@@ -297,7 +338,12 @@ def search(root, query: str, limit: int | None = None,
     if sc:
         data["scope"] = sc
     if limit is not None:
-        data["limit"] = max(1, int(limit))
+        try:   # 非整数 limit（"abc"/[]）结构化拒收（2026-11-30 评审：int() 曾
+            # 裸抛 ValueError/TypeError，与 {'ok':False,...} 契约不一致）
+            data["limit"] = max(1, int(limit))
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "bad-limit",
+                    "limit": str(limit)[:80]}
     rc = recipe.Recipe.from_dict(data, source="<sea-default>")
     conn = root.connect_ro() if hasattr(root, "connect_ro") else None
     try:

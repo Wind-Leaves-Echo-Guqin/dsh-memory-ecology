@@ -31,6 +31,15 @@
      Python 侧（record()）校验——ledger_events 的 CHECK 世代教训（枚举烘死
      在 CREATE TABLE 里，SQLite 不改既有表约束，老库加枚举值即永久
      IntegrityError）不重演；触发器写入的是字面量，不受此影响。
+  4. **evidence 粒度对 R9 拍板 #3 的偏离（留账，2026-11-30 组修批评审必改
+     #1）**：拍板 #3（R9 §5 拍板结果）裁决 evidence=「行号+摘要双列（JSON
+     两字段）」，实现为**单列 TEXT 存账行 note 原文**（_REL_TABLE 与两个产
+     边触发器同此口径）——原文即对账锚点本身：与 ledger_events.note 逐字
+     节一致，对账不需先回查账本再解行号（行号是间接锚，且账行行号对消费方
+     无独立语义）；摘要是有损的，原文无损且同样人读——单列原文对拍板两个
+     目的（可对账+人读）严格占优，故不回改双列。触发器/replay 两执行体只
+     经手账行内容（new.note / 行值），存原文零额外解析面，是这条偏离的
+     实现面理由。
 
 五边（方向沿用既有库词汇，不自造同义词；账源映射如实登记——有账行的三类
 已自动接线，其余两类当前无可解析的账行，record() 先立原语防各造各的词）：
@@ -227,6 +236,14 @@ def replay(conn) -> dict:
     无连接）返回全零 dict。事务口径同 fts_index.rebuild：调用方无未提交事务
     时自管 BEGIN IMMEDIATE/commit；有则并入调用方事务、不 commit。返回
     {edges, superseded_by, corroborates, restores, skipped}。
+    规模界（如实登记，2026-11-30 组修批评审 robustness）：开头一次 fetchall
+    把全部 gate1 SUPERSEDE/RESTORE/REFER 账行（SELECT 无 LIMIT）拉进内存，
+    账本只增不减、内存占用随账行数线性增长。可接受的前提如实：replay 是
+    低频对账操作（触发器缺席期存量补齐 + 「重放→逐位一致」验收，不在热
+    路径），行宽=账行 note 原文（本函数不放大、不复制正文）。接线批若把
+    replay 接进 reconcile 常驻且账本规模失控，再改游标分批——须先解决
+    DELETE→重放的事务一致性（现全段单事务内完成，分批会把中间态暴露给并
+    发读者）。
     """
     out = {"edges": 0, "superseded_by": 0, "corroborates": 0,
            "restores": 0, "skipped": 0}

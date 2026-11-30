@@ -1070,6 +1070,46 @@ class WritePipeline:
             self.flush()
         return r
 
+    def discard(self, fp: str = "") -> None:
+        """作废投递（attachment._ingest_abort 失败路专用，评审② 2026-11-23）：
+        按 fp 摘除缓冲 md 行 + 删暂存表行——失败班的候选痕迹与失败回执一致，
+        不随 close() 的 flush 落定成指向无行附件的孤儿。``fp=""`` 摘除**全部**
+        缓冲（单发口管线独占本班的整班作废形态；批量口必须带 fp 逐项摘）。
+        水位按摘除量递减（第4轮评审必改③：整条管线清零会把其余班的未提交
+        行藏出 flush_limit 视野——flush 被推迟、崩溃窗口拉大）；``fp=""`` 整
+        班作废才置 0。暂存表 DELETE 留在调用方事务里（与 deposit 同界）：调用
+        方 rollback 则 INSERT 本就消失、DELETE 幂等无害，commit 则行确被撤。
+        DELETE 失败态（评审必改 2026-11-27，rollback/commit 之外的第三态）：
+        批量口无权回滚整班事务，暂存行撤不掉也藏不住——立即放弃缓冲摘除并
+        原样返回，暂存行与缓冲 md 行**同生共死**：状态不与账本分叉，replay_
+        pending 按 fp 在场幂等排空、绝不重写（无声复活窗关闭）；失败班痕迹
+        显式滞留 pending（消费侧 chain() 对无行附件如实报 missing，缺口现身
+        而非重启后无声复活），flush_md 的 drain 每次 flush 重试 DELETE。绝不
+        先摘缓冲再吞 DELETE 错——先摘后吞正是「md 已摘、行存活」分叉与重启
+        重写复活的来源。"""
+        import sqlite3   # 惰性（仓库惯例）：sqlite3 不进 store 的 import 链
+        if fp:
+            # DELETE 先于缓冲摘除：失败即整函数放弃（缓冲原样保留），绝不
+            # 出现「md 行已摘、暂存行存活」的分叉态。
+            if self._conn is not None:
+                try:
+                    self._conn.execute("DELETE FROM candidate_stage WHERE fp=?",
+                                       (fp,))
+                except sqlite3.Error:
+                    return
+            removed = 0
+            for f in list(self._md):
+                kept = [(p, l) for p, l in self._md[f] if p != fp]
+                removed += len(self._md[f]) - len(kept)
+                if kept:
+                    self._md[f] = kept
+                else:
+                    del self._md[f]
+            self._rows = max(0, self._rows - removed)
+        else:
+            self._md.clear()
+            self._rows = 0
+
     def commit(self) -> int:
         """持久点：缓冲行 WAL 提交（md 不动——此刻崩溃由 replay_pending 收敛）。
         返回本次提交的行数；无连接/无未提交行时零成本。水位在 commit **成功后**
@@ -1124,11 +1164,20 @@ class WritePipeline:
         return w
 
     def close(self) -> None:
-        """收尾 flush + 关连接（幂等；with 语句出口同款）。"""
-        self.flush()
-        if self._conn is not None:
-            self._conn.close()
-            self._conn = None
+        """收尾 flush + 关连接（幂等；with 语句出口同款）。
+
+        连接释放不受 flush 牵连（2026-11-22 二轮评审必改）：flush 抛（盘满/
+        持久锁的 commit 失败）时也必须关连接——否则弃管连接带着未提交事务
+        钉住 WAL 写锁，同进程立即重试必得 database is locked（真因是连接锁
+        滞留非库坏，报因全错，gc 回收才解得开）。flush 错误照旧向外抛（with
+        语句出口语义不变），只是先关连接、后抛错。
+        """
+        try:
+            self.flush()
+        finally:
+            if self._conn is not None:
+                self._conn.close()
+                self._conn = None
 
     def __enter__(self) -> "WritePipeline":
         return self

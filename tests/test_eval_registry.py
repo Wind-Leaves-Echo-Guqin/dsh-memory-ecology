@@ -13,6 +13,8 @@
 from __future__ import annotations
 
 import shlex
+import shutil
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -166,6 +168,38 @@ class TestValidateGuards(unittest.TestCase):
         dims[0]["criteria"] = ""
         with self.assertRaises(reg.RegistryError):
             reg.validate(dims)
+
+
+class TestCommandFilesTracked(unittest.TestCase):
+    """口径四：每维命令指向的 .py 判定面文件必须已入库（评审必改 2026-11-28
+    入闸完整性，S_eff=78）。修前 ⑪/⑲/㉜（test_slo_contract / test_review /
+    test_routes，本批实扫另及 ㉕ smoke_matrix）四处命令指向未跟踪文件——按
+    tracked-only 形态（git add -u）提交则入闸后闸门命令指向库外文件，registry
+    声明面与库内现实断裂（fresh clone 上 FileNotFoundError，运行时炸出来方向
+    安全但配对无人钉）。此处对 git 索引钉配对：每维命令的 .py 路径都必须
+    tracked（staged 或 committed 都算），判定面文件漏提交即在本测试显形，等
+    不到入闸后运行时。git 不可用的环境（无 .git 的分发包）跳过——照
+    test_bench_guardrail.test_bench_module_level_deps_are_tracked 先例。
+    """
+
+    def test_every_command_py_file_is_tracked(self):
+        if shutil.which("git") is None or not (REPO / ".git").exists():
+            self.skipTest("git 不可用（非 git 环境）——入库配对改由提交流程自查")
+        p = subprocess.run(["git", "ls-files"], cwd=str(REPO),
+                           capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        tracked = set(p.stdout.split())
+        self.assertTrue(tracked, "git ls-files 无输出——索引异常，配对钉失真")
+        for dim in reg.load():
+            for tok in shlex.split(dim["command"]):
+                if not tok.endswith(".py"):
+                    continue
+                with self.subTest(glyph=dim["glyph"], file=tok):
+                    self.assertIn(tok, tracked,
+                                  "%s 未入库（staged 或 committed 都算）——闸门"
+                                  " %s 判定面命令指向库外文件，registry 声明面与"
+                                  "库内现实断裂" % (tok, dim["glyph"]))
 
 
 if __name__ == "__main__":

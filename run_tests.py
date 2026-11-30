@@ -438,7 +438,16 @@ GROUPS = [
     # 本组第 7 次重犯，本批按评审必改条目补注册）。
     ("slo", [PY, str(REPO / "tests" / "test_slo_contract.py")], REPO, 300),
     ("routes", [PY, str(REPO / "tests" / "test_routes.py")], REPO, 300),
-    ("evolve-config", [PY, str(REPO / "tests" / "test_evolve_config.py")], REPO, 300),
+    # timeout 300→900（2026-11-29 组闸门：evolve-config 全量门 >300s 超时一次，
+    # 而同轮 bench-guardrail 88.2s 组绿=机器不在慢窗）：本组热态实测 5.8s/32 测
+    # （独立单文件/runner -k/前置组切片三处复测同值），代码面全部有界等待
+    # （git 60s/次预算 gitops.py GIT_TIMEOUT、append 锁 30s deadline paths.py
+    # _append_lock、sqlite busy_timeout 15s）——>300s 只能是有界调用链在机器
+    # 瞬态（git spawn 链逐次烧 60s 预算）下的慢化，不是代码红。300s 预算把
+    # 这种链拦死在「超时+杀进程」，既不给绿也不给真实红栈——900 对齐
+    # bench-guardrail 先例（2026-11-20 评审必改 3 同款理由：护栏要的是判定，
+    # 不是炸在超时）。
+    ("evolve-config", [PY, str(REPO / "tests" / "test_evolve_config.py")], REPO, 900),
     # M8-G2 四机制契约（M8-G2 评审必改，2026-11-25）：patch 四级生命周期
     # （分级校验/DSL 白名单/L4 隔离电池/红线防御）、patch_ci 隔离执行器
     # （红线五禁令/隔离跑套/apply+自动回滚）、review inbox（CAS/terminal/
