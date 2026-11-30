@@ -1296,7 +1296,7 @@ R9 两块地基采纳升格；对用户拍板的 honoring（r2 起）：
 | ㉟ | B | 协调四场景测试套 | 互斥/送达/接管/回收 |
 | ㊱ | B | 闭包 golden+重物化 e2e | 视图已变断言 |
 | ㊲ | B | `evals/evolve` | +10% ∧ held-out 零回归；propose-only 默认；坏提案必滚；外部效度残差声明 |
-| ㊳ | C | `evals/screenqa`+触发精度+`bench attachment_retention@20k`+V3 例外断言 | 问答 ≥75%（冻结回放语料）；触发精度 ≥95%∧漏触发 ≤10%；20k 速率；默认关；附件删/账本 tombstone 在 |
+| ㊳ | C | `evals/screenqa`+触发精度+`bench attachment_retention@20k`+V3 例外断言 | 问答 ≥75% ∧ hit@1 ≥0.95（冻结回放语料）；触发精度 ≥95%∧漏触发 ≤10%；20k 速率（bench attachment_retention@20k）；默认关；附件删/账本 tombstone 在；V3 例外断言 |
 | ㊴ | B | `python tools/eval.py --suite all` | receipts 样张+两批审计表入库；判不可得→北极星回写触发器 |
 | ㊵ | B | 自举 bench+pack roundtrip | sanity 断言 |
 | ㊶ | C | `evals/multilingual`+unicode property | 三语 recall@5 各 ≥0.85；跨语 ≥0.75（术语桥）；roundtrip 10k/10k；jieba on/off 对照 |

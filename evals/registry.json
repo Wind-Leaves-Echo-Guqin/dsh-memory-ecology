@@ -267,7 +267,7 @@
       "name": "屏幕活动/视觉记忆",
       "grade": "C",
       "command": "python tools/eval.py --suite screenqa",
-      "criteria": "问答 ≥75%（冻结回放语料）；触发精度 ≥95%∧漏触发 ≤10%；20k 速率（bench attachment_retention@20k）；默认关；附件删/账本 tombstone 在；V3 例外断言"
+      "criteria": "问答 ≥75% ∧ hit@1 ≥0.95（冻结回放语料）；触发精度 ≥95%∧漏触发 ≤10%；20k 速率（bench attachment_retention@20k）；默认关；附件删/账本 tombstone 在；V3 例外断言"
     },
     {
       "glyph": "㊴",

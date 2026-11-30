@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import importlib.util
 import shutil
@@ -313,6 +314,51 @@ class TestCommandFilesTracked(unittest.TestCase):
                                   "%s 未入库（staged 或 committed 都算）——"
                                   "tracked 判定面的数据依赖在库外，fresh "
                                   "clone 上引用它的组即断" % rel)
+
+
+class TestCriteriaAnchoredToBlueprintS9(unittest.TestCase):
+    """口径五：criteria 文本 ↔ 蓝图 §9「判据」列逐字对账（2026-12-01 组修批
+    评审必改②）。现状只钉等级/维标/账（口径一/三）不盖 criteria 文本——
+    registry ㊳ 判据（M7-G3 第2轮⑦ 补 hit@1 ≥0.95 独立门）改了、蓝图 §9 行
+    1299 未回填，连续两轮评审遗留；「蓝图 §9 判据列逐字保留」声明对该行失真
+    且 criteria 漂移无闸把守。本钉**直读蓝图原文**（机器解析 §9 表行，不手
+    抄——蓝图行回漂/回填回潮都翻红），已回填行逐字相等。
+
+    覆盖面如实登记（不假装已通用）：全列逐字对账探针实测 30/47 行不等——
+    registry 判据列对多数维是**扩写口径**（实现面注记/留账/评审必改出处，
+    如 ⑪/㉜ 的契约测试判定面注记、㉗ 的实况留账），蓝图 §9 判据列是浓缩原
+    文；把 30 行逐字拉平=逐行改蓝图（人工+留痕），属蓝图升级批次，不在本
+    钉。已回填对账的维入 PINNED_CRITERIA_GLYPHS 名单（扩一批登记一批）；
+    名单外行的对账闸=registry.validate 内部锚 + 上方各口径。
+    """
+
+    # 已完成「registry criteria ↔ 蓝图 §9 判据列」逐字回填对账的维。
+    PINNED_CRITERIA_GLYPHS = ("㊳",)
+
+    def _s9_criteria_by_glyph(self) -> dict:
+        text = (REPO / "docs" / "超越SOTA蓝图-v3.5.0-设计.md").read_text(
+            encoding="utf-8")
+        rows = {}
+        for line in text.splitlines():
+            m = re.match(r"^\| ([①-㊿]) \| ([ABC][^|]*) \| (.+) \| (.+) \|$",
+                         line)
+            if m:
+                rows[m.group(1)] = m.group(4).strip()
+        self.assertEqual(len(rows), 47, "蓝图 §9 表行解析数 ≠ 47——表行漂移")
+        return rows
+
+    def test_pinned_criteria_verbatim_match_blueprint_s9(self):
+        rows = self._s9_criteria_by_glyph()
+        self.assertTrue(self.PINNED_CRITERIA_GLYPHS,
+                        "逐字对账钉名单为空=钉子空转（假绿拦截）")
+        by_glyph = {d["glyph"]: d for d in reg.load()}
+        for glyph in self.PINNED_CRITERIA_GLYPHS:
+            with self.subTest(glyph=glyph):
+                self.assertIn(glyph, rows)
+                self.assertEqual(by_glyph[glyph]["criteria"], rows[glyph],
+                                 "%s registry criteria 与蓝图 §9 判据列不逐字"
+                                 "一致——任一侧漂移必红（改判据=改蓝图人工+"
+                                 "留痕再同步另一侧）" % glyph)
 
 
 if __name__ == "__main__":
