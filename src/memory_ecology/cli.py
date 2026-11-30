@@ -1350,6 +1350,141 @@ def cmd_skills(root, args) -> dict:
     return {"ok": False, "error": "unknown-skill-action"}
 
 
+def cmd_attach(root, args) -> dict:
+    """`eco attach` —— 附件摄取（蓝图 §4⑫ · M7-G3-1）：sha256 内容寻址+六模态
+    统一管线+caption/OCR 入 FTS5 索引+门① provenance=attach。机制单源
+    attachment.py；写面入口只读阀先答。attachment 惰性 import（错峰合入，
+    cli_startup_import_chain 同款口径——attach 不进高频命令的 import 链）。"""
+    from . import attachment   # 惰性（错峰）：同 gates/packs/ledger 的懒取惯例
+    if root.readonly:
+        return root.readonly_payload()
+    try:
+        out = attachment.ingest(root, Path(args.path), modality=args.modality,
+                                caption=args.caption or "", ocr=args.ocr,
+                                session=args.session, scope=args.scope,
+                                failed=args.failed)
+    except ValueError as exc:   # 未知模态等词汇表违约（exit 5 校验失败档）
+        return {"ok": False, "error": "invalid", "detail": str(exc)[:200],
+                "exit": 5}
+    return out if out.get("ok") else dict(out, exit=4)
+
+
+def cmd_models(root, args) -> dict:
+    """`eco models` —— 模型管理器（蓝图 §4㉛ · M7-G4-1）：pull/verify/status
+    三动作。机制单源 models.py；models/http.client 惰性 import（错峰合入，
+    cli_startup_import_chain 同款口径——models 不进高频命令的 import 链；
+    http.client 原在模块顶层，仅 cmd_models 异常捕获用到却让全部高频命令
+    陪付启动税——评审必改 2026-11-27 挪进函数体）。"""
+    from . import models   # 惰性（错峰）：同 attachment/gates 的懒取惯例
+    import http.client   # 惰性（仅本命令异常捕获面用，同上口径）
+    action = args.action
+    if action == "pull":
+        # 写面入口只读阀先答（pull 落权重+清单/锁定/旗标三件）；status/verify
+        # 是读/体检面，拒启根按「体检而非毁库」设计照常可查。
+        if root.readonly:
+            return root.readonly_payload()
+        if not str(args.manifest or "").strip():
+            return {"ok": False, "error": "invalid", "exit": 2,
+                    "detail": "pull 需要 --manifest（模型清单 json 路径/"
+                              "URL）——显式拉取不做静默下载"}
+        try:
+            spec = models.read_manifest_spec(args.manifest)
+        except ValueError as exc:   # 清单缺失/坏 json/校验不过（exit 2 用法档）
+            return {"ok": False, "error": "invalid",
+                    "detail": str(exc)[:200], "exit": 2}
+        except http.client.HTTPException as exc:   # https 清单半截流（评审必改
+            # 2026-11-24 ⑧b：非 OSError 子类，读面同要回执不要 traceback）
+            return {"ok": False, "error": "io-error",
+                    "detail": str(exc)[:200], "exit": 4}
+        try:
+            out = models.pull(root, spec, source=args.from_src, force=args.force)
+        except (OSError, http.client.HTTPException) as exc:   # 盘满/权限等 IO
+            # 面 + 弱网半截流（评审必改 2026-11-24：CLI 出口要回执不要
+            # traceback——pull 回执合同 {ok:false,error,exit}）
+            return {"ok": False, "error": "io-error",
+                    "detail": str(exc)[:200], "exit": 4}
+        return out if out.get("ok") else dict(out, exit=out.get("exit", 4))
+    if action == "verify":
+        try:
+            out = models.verify(root, tier=args.tier)
+        except OSError as exc:   # 权重件被占/权限（_hash_verdicts p.open 面）
+            return {"ok": False, "error": "io-error",
+                    "detail": str(exc)[:200], "exit": 4}
+        return out if out.get("ok") else dict(out, exit=out.get("exit", 4))
+    if action == "status":
+        try:
+            out = models.status(root)
+        except OSError as exc:   # 同 verify：体检面 io-error 收回执不裸穿
+            return {"ok": False, "error": "io-error",
+                    "detail": str(exc)[:200], "exit": 4}
+        return out if out.get("ok") else dict(out, exit=4)
+    return {"ok": False, "error": "unknown-model-action"}
+
+
+# ── ⑲ 记忆编辑与人工修正（M8-G2-4；蓝图 §4⑲ 机制行的 CLI 面）──────────
+# propose（编辑提案入队）/inbox（统一清单）/decide（人审裁决：CAS+terminal+
+# 高危强制人审+延迟窗）——机制单源在 review.py，这里只做 CLI 出口。治理/
+# 运维通道（OPS_FACE，不在工具面计数口径；授权随组提交的 CHANGELOG 条目，
+# skills/attach/models 先例）。inbox/decide 的只读阀口径：inbox 是读面，
+# 拒启根照常可查（体检而非毁库）；propose/decide 是写面，readonly 先答。
+
+def cmd_review(root, args) -> dict:
+    from . import review   # 惰性（错峰合入，cli_startup_import_chain 同款口径）
+    action = args.action
+    if action in ("propose", "decide") and root.readonly:
+        # 写面入口只读阀先答（propose 落提案、decide 裁决+生效）；inbox 是
+        # 读面，拒启根按「体检而非毁库」设计照常可查。
+        return root.readonly_payload()
+    if action == "propose":
+        if not str(args.id or "").strip():
+            return {"ok": False, "error": "invalid",
+                    "detail": "propose 需要 --id（detail 条目名）", "exit": 2}
+        patch: dict = {}
+        if str(args.set or "").strip():
+            # --set k=v,k2=v2（fm_patch 的 CLI 面；v 里的 '=' 归首段后原文——
+            # 值面是自由文本）
+            for kv in str(args.set).split(","):
+                if "=" not in kv:
+                    return {"ok": False, "error": "invalid",
+                            "detail": "--set 须为 k=v 逗号列（缺 '='：%r）"
+                                      % kv[:40], "exit": 2}
+                k, v = kv.split("=", 1)
+                patch[k.strip()] = v.strip()
+        if not str(args.text or "").strip() and not patch:
+            return {"ok": False, "error": "invalid",
+                    "detail": "propose 需要 --text（新正文）或 --set k=v"
+                              "（frontmatter 键值变更）", "exit": 2}
+        try:
+            out = review.propose(root, args.id,
+                                 body=args.text if str(args.text or "").strip()
+                                 else None,
+                                 fm_patch=patch or None,
+                                 reason=args.reason or "", editor=args.editor)
+        except OSError as exc:   # 提案落盘 IO 面（盘满/权限）——CLI 出口要
+            # 回执不要 traceback（cmd_models 同批先例：pull/verify/status
+            # 同款 {ok:false,error,exit} 合同）
+            return {"ok": False, "error": "io-error",
+                    "detail": str(exc)[:200], "exit": 4}
+        return out if out.get("ok") else dict(out, exit=out.get("exit", 4))
+    if action == "inbox":
+        out = review.inbox(root, status=args.status)
+        return out if out.get("ok") else dict(out, exit=2)
+    if action == "decide":
+        if not args.proposal or not args.decision:
+            return {"ok": False, "error": "invalid",
+                    "detail": "decide 需要 --proposal 与 --decision"
+                              "（approve|reject）", "exit": 2}
+        try:
+            out = review.decide(root, args.proposal, args.decision,
+                                reviewer=args.reviewer, note=args.note)
+        except OSError as exc:   # 条目重写/提案翻终态的落盘 IO 面（root.
+            # write_item、提案 write_atomic）——同 propose：回执不裸穿
+            return {"ok": False, "error": "io-error",
+                    "detail": str(exc)[:200], "exit": 4}
+        return out if out.get("ok") else dict(out, exit=out.get("exit", 4))
+    return {"ok": False, "error": "unknown-review-action"}
+
+
 # ── R4 一次性迁移（蓝图 §5 M2a；M1-G1-2）──────────────────────────────
 # 旧库（五账还是实体表的形态）→ 统一账表 ledger_events 的显式搬数。与 M1-G1-1
 # 的分工（ledger._LEGACY_VIEWS 注）：老库上同名视图建不出来，保持旧形态等这里
@@ -1640,7 +1775,8 @@ TOOL_SURFACE = (
 OPS_FACE = (
     "init", "reconcile", "gate", "materialize", "prune", "bring-back",
     "circles-write", "pack", "migrate-ledger",
-    "backup", "restore", "chain-verify", "wal-replay", "skills",
+    "backup", "restore", "chain-verify", "wal-replay", "skills", "attach",
+    "models", "review",
 )
 _COMPAT_FACE = ("circle-attach", "circle-detach", "memory_trace")
 
@@ -1856,6 +1992,73 @@ def build_parser() -> argparse.ArgumentParser:
                     help="review：审核人（缺省 human）")
     sk.add_argument("--note", default="",
                     help="review：裁决备注（进 frontmatter review_note 位）")
+    at = sub.add_parser("attach",
+                        help="附件摄取（sha256 内容寻址+六模态统一管线+caption "
+                             "入 FTS5 索引+门① provenance=attach；M7 · ⑫）")
+    at.add_argument("path", help="附件文件路径")
+    at.add_argument("--modality", default=None,
+                    help="模态（text/pdf/image/audio/video/tool-trace；缺省按"
+                         "后缀推断，推断不出落 text 并在回执注记）")
+    at.add_argument("--caption", default="",
+                    help="caption/OCR 文本（宿主供给或 eco[vision] 档生成；"
+                         "入 FTS5 索引并走门① 派生条目）")
+    at.add_argument("--ocr", action="store_true",
+                    help="caption 来自 OCR（provenance 注记）")
+    at.add_argument("--session", default="attach",
+                    help="会话 id（候选投递与 cost 桥接键；缺省 attach）")
+    at.add_argument("--scope", default="global",
+                    help="caption 派生条目的圈（缺省 global）")
+    at.add_argument("--failed", action="store_true",
+                    help="tool-trace：记录失败事件（cost 账本桥 → poignancy "
+                         "tool-failure 规则）")
+    mo = sub.add_parser("models",
+                        help="模型管理器（pull/verify/status 三动作；M7 · ㉛）")
+    mo.add_argument("action", choices=("pull", "verify", "status"),
+                    help="pull=显式拉取（--manifest 清单，digest 校验+tier "
+                         "锁定+license 审计）；verify=已装权重逐件重算 "
+                         "sha256 对账；status=清单/锁定/能力流旗标体检")
+    mo.add_argument("--manifest", default=None,
+                    help="pull：模型清单 json（本地路径或 https:// URL）——"
+                         "源/digest/license 全在此声明，显式拉取不做静默下载")
+    mo.add_argument("--from", default=None, dest="from_src",
+                    help="pull：覆盖清单 url 的取件源（本地文件或 URL；"
+                         "离线镜像/测试档用）")
+    mo.add_argument("--tier", default=None,
+                    help="verify：只验某一档（embed/rerank/decide；缺省全档）")
+    mo.add_argument("--force", action="store_true",
+                    help="pull：解除 tier 锁定换件（换装必显式）")
+    rv = sub.add_parser("review",
+                        help="记忆编辑与人审（propose/inbox/decide 三步；"
+                             "M8 · ⑲：expected_version CAS+terminal states+"
+                             "高危强制人审+延迟选项）")
+    rv.add_argument("action",
+                    choices=("propose", "inbox", "decide"),
+                    help="propose=编辑提案入队（统一入口的写面之一）；"
+                         "inbox=提案统一清单；decide=人审裁决（唯一生效点）")
+    rv.add_argument("--id", default=None,
+                    help="propose：目标 detail 条目名（catalog/load 输出的 id 位）")
+    rv.add_argument("--text", default=None, dest="text",
+                    help="propose：新正文（与 --set 二选一或同给）")
+    rv.add_argument("--set", default="", dest="set",
+                    help="propose：frontmatter 键值变更（k=v 逗号列，如 "
+                         "--set topic=端口,priority=high）")
+    rv.add_argument("--reason", default="",
+                    help="propose：为什么改（人读，落提案文件与账行）")
+    rv.add_argument("--editor", default="",
+                    help="propose：提案人（缺省 agent——机器提案形态；裁决面"
+                         "才强制人审身份）")
+    rv.add_argument("--status", default=None,
+                    help="inbox：按状态过滤（pending/approved/rejected；"
+                         "缺省全部）")
+    rv.add_argument("--proposal", default=None,
+                    help="decide：提案 id（inbox 输出的 id 位）")
+    rv.add_argument("--decision", default=None,
+                    help="decide：approve（CAS 对账后应用编辑）| "
+                         "reject（驳回留档，零删除）")
+    rv.add_argument("--reviewer", default="",
+                    help="decide：审核人（高危提案 approve 必须显式给出）")
+    rv.add_argument("--note", default="",
+                    help="decide：裁决备注（进提案 review_note 位）")
     return p
 
 
@@ -1893,6 +2096,9 @@ _DISPATCH = {
     "chain-verify": cmd_chain_verify,
     "wal-replay": cmd_wal_replay,
     "skills": cmd_skills,
+    "attach": cmd_attach,
+    "models": cmd_models,
+    "review": cmd_review,
 }
 
 # per-root ACL 操作面（⑮ 接线批，2026-11-21 评审必改②——原语在 root.py 落库
@@ -1939,6 +2145,15 @@ _ACL_FACES = {
     # skills（⑬ M7-G1-1）：distill/review 写面 + list/recall 读面的混合面——
     # 同 gate/handoff 取强闸（收窄方向不扩权），不因子命令拆面扩表。
     "skills": "write",
+    # attach（⑫ M7-G3-1）：附件摄取写面（二进制落盘+账行+候选投递单发口）。
+    "attach": "write",
+    # models（㉛ M7-G4-1）：pull 是管理/配置面（权重 ~100-150MB 落根+锁定/
+    # 旗标三件改写），verify/status 是读/体检面——混合面取强闸（收窄方向
+    # 不扩权，skills 同款），归 admin。
+    "models": "admin",
+    # review（⑲ M8-G2-4）：propose/decide 写面 + inbox 读面的混合面——
+    # 收窄方向取强闸（skills 同款），归 write。
+    "review": "write",
 }
 
 
@@ -1991,6 +2206,13 @@ def main(argv=None) -> int:
     if out.get("error") in ("unknown-gate", "unknown-pack-action"):
         return 2
     return 4
+
+
+# 兼容入口名：bench/eval/回归组惯用 `from memory_ecology.cli import main as
+# cli_main` 这个本地别名；外部探针也存在把 cli_main 当**模块级名字**直接
+# from-import 的用法（终局确定性闸门的版本自检探针即此形）——落成模块级
+# 符号（同一函数对象，非第二份实现），这类调用面免改。
+cli_main = main
 
 
 if __name__ == "__main__":
