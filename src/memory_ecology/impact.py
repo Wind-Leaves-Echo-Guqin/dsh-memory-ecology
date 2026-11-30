@@ -93,16 +93,16 @@ def closure(conn, items: list[dict], edit_ids, root=None) -> dict:
 
     # ── rel 表在场探测（cli.cmd_trace 同款）：缺席 = 合法 schema 状态，──
     # 记忆层 fail-open 空 + 出旗；在场才走 BFS。探测只覆盖「表在不在」，
-    # 表在场后的查询错误照常上抛（取舍 3 只收窄到缺席形态）。
-    import sqlite3
+    # 表在场后的查询错误照常上抛（取舍 3 只收窄到缺席形态）。探测本身
+    # 不吞 sqlite3.Error（2026-11-30 评审：缺席形态不抛——fetchone 只得
+    # None；探测抛出的 sqlite3.Error 就是「库在场读不动（损坏/锁死）」
+    # 形态，压成 rel_available=false 会把「账读不到」谎报成「零影响」，
+    # 按取舍 3 向上抛）。
     rel_available = False
     if conn is not None:
-        try:
-            rel_available = conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rel'"
-            ).fetchone() is not None
-        except sqlite3.Error:
-            rel_available = False
+        rel_available = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rel'"
+        ).fetchone() is not None
 
     # ── 记忆层：rel 四类边上的无向 BFS（取舍 1）────────────────────────
     # 全边一次载入（图规模 = rel 行数，无 IN 参数上限问题）、Python 侧 BFS

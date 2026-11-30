@@ -554,18 +554,24 @@ def main() -> int:
     atexit.register(_cleanup_run_base)
     sandbox = RUN_BASE / "sandbox"
     out_dir = Path(a.out) if a.out else REPO / "evals" / "receipts"
+    failed = False
     try:
         record = run(root=sandbox, out_dir=out_dir, limit=a.limit)
     except (RuntimeError, ValueError) as exc:   # 入海失败/前提塌/契约违约：转 ❌
+        failed = True
         print("❌ %s" % exc, file=sys.stderr)
-        if a.keep:
-            # 早退分支先于本文件的 --keep 处理 return——带 --keep 跑挂时若不
-            # 在此摘除，atexit 会把最需要保留的失败沙盒一并删掉（2026-11-16
-            # 评审：失败早退必须同样尊重 --keep）。unregister 幂等，成功路径
-            # 尾部的同款摘除不受影响。
+        return 1
+    finally:
+        # --keep 摘除统一在 finally（2026-11-30 评审：原 except 只捕
+        # (RuntimeError, ValueError)，sqlite3.Error/OSError 等直接栈回溯
+        # 崩出——最需要保留的失败沙盒被 atexit 兜底删掉，2026-11-16 评审
+        # 「失败早退必须同样尊重 --keep」被 except 收窄击穿）。任何异常
+        # 路径都过这里：已知失败形态（failed）与未捕异常（栈回溯崩出）
+        # 都摘除；成功路径 sys.exc_info() 为空、尾部同款摘除不受影响，
+        # unregister 幂等。
+        if a.keep and (failed or sys.exc_info()[0] is not None):
             atexit.unregister(_cleanup_run_base)
             print("沙盒保留在：%s" % RUN_BASE, file=sys.stderr)
-        return 1
 
     print("海消融对照（开 vs 关）· 语料 %s（sha %s…）· %d 题 × 2 流"
           % (DATASET_VERSION, corpus_sha256()[:12],

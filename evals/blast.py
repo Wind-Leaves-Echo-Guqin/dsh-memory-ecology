@@ -271,9 +271,13 @@ def _wire_graph(root: Path, conn) -> dict:
     for e in EDGES:
         if not rel.record(conn, e["kind"], e["src"], e["dst"],
                           valid_at="2026-01-01", evidence="blast-corpus"):
-            manual["failed"].append(e)
-        else:
-            manual["ok"] += 1
+            # 失一即 raise（2026-11-30 评审：与同文件 SUPERSEDE 失败即
+            # raise、sea_ablation._sink_sea_sources 失一即 RuntimeError 的
+            # fail-fast 纪律对齐——本函数 docstring 自述「好边无声丢失即假
+            # 交付」，之前只记 manual["failed"] 流程照走，好边丢失仅靠
+            # golden-closure 兜底可见，判据真空期就是假绿）
+            raise RuntimeError("手工边 rel.record 失败：%r" % (e,))
+        manual["ok"] += 1
     conn.commit()   # 手工边先落定再开动作连接——未提交的写事务持锁，gates 的
                     # 独立连接会 database is locked（multihop._wire_graph 同序）
     sup = SUPERSEDE_PLAN[0]
@@ -606,18 +610,24 @@ def main() -> int:
     atexit.register(_cleanup_run_base)
     sandbox = RUN_BASE / "sandbox"
     out_dir = Path(a.out) if a.out else REPO / "evals" / "receipts"
+    failed = False
     try:
         record = run(root=sandbox, out_dir=out_dir, limit=a.limit)
     except (RuntimeError, ValueError) as exc:   # 建网失败/契约违约：直跑转 ❌
+        failed = True
         print("❌ %s" % exc, file=sys.stderr)
-        if a.keep:
-            # 早退分支先于本文件的 --keep 处理 return——带 --keep 跑挂时若不
-            # 在此摘除，atexit 会把最需要保留的失败沙盒一并删掉（2026-11-16
-            # 评审：失败早退必须同样尊重 --keep）。unregister 幂等，成功路径
-            # 尾部的同款摘除不受影响。
+        return 1
+    finally:
+        # --keep 摘除统一在 finally（2026-11-30 评审：原 except 只捕
+        # (RuntimeError, ValueError)，sqlite3.Error/OSError 等直接栈回溯
+        # 崩出——最需要保留的失败沙盒被 atexit 兜底删掉，2026-11-16 评审
+        # 「失败早退必须同样尊重 --keep」被 except 收窄击穿）。任何异常
+        # 路径都过这里：已知失败形态（failed）与未捕异常（栈回溯崩出）
+        # 都摘除；成功路径 sys.exc_info() 为空、尾部同款摘除不受影响，
+        # unregister 幂等。
+        if a.keep and (failed or sys.exc_info()[0] is not None):
             atexit.unregister(_cleanup_run_base)
             print("沙盒保留在：%s" % RUN_BASE, file=sys.stderr)
-        return 1
 
     print("㊱ blast radius eval · 语料 %s（sha %s…）· %d 题"
           % (DATASET_VERSION, corpus_sha256()[:12], len(record["probes"])))
