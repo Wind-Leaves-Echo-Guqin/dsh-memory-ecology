@@ -2555,6 +2555,7 @@ class TestSafety(Base):
         "unittest", "calendar", "locale", "getpass", "getopt", "optparse",
         "pickle", "shelve", "dbm", "marshal", "codecs", "encodings", "locale",
         "posixpath", "ntpath", "statistics", "secrets", "hmac", "zlib",
+        "xml",  # xml.sax.saxutils：GraphML 转义（bundle 开放格式，M6-G2-2）
         "__future__",  # 编译指令，不是依赖
     }
 
@@ -2648,10 +2649,85 @@ class TestSafety(Base):
         #    不是根，红线管活树内容）——memories 活树零变化由 tests/test_backup
         #    的 tree_state 前后对账钉住，保留份数 = backup.SNAPSHOT_KEEP。
         #    限定只放行 backup.py 里 old_snap_dir 这一处。
+        #  · gitops 的 time-travel 回程记录清理（M6-G1）：删的是 .eco/gitops.json
+        #    ——协调区状态文件（.eco/ 面，红线管 memories 活树内容）；gitops
+        #    自身绝不直接 unlink 活树文件，但 checkout 的 git 驱动（`git
+        #    checkout --detach <历史>`）会**可逆地**突变活树 worktree——含删掉
+        #    历史快照里没有的文件：这是 time-travel 的机制本体（git 历史可
+        #    回、back()/checkout 分支即恢复），不构成红线违反（红线管不可逆
+        #    物理删除），显式登记于此；back() 后活树逐位复现由 tests/
+        #    test_gitops.py 的 tree_state 前后对账钉住，回程清账语义由 B3
+        #    （back 后记录读回为空）钉住。
+        #    限定只放行 gitops.py 里 _clear_state 的 f.unlink 这一处。
+        #  · bundle.py 的导出失败清理（M6-G2 二轮必改）：discard_partial_
+        #    export 删的是**导出沙盒目录（out_dir）内本次自产的文件**（自产
+        #    清单 created 逐项 + 空目录收敛；bootstrap.export_team_pack 复用
+        #    同一单源）——半包曾滞留让重跑撞 out-not-empty。导出只写 out_dir
+        #    （前检保证起始为空/不存在），memories 活树零变化由 tests/
+        #    test_bundle.py 的导出失败清理钉（根内文件集前后对账）钉住。
+        #    限定只放行 bundle.py 里 discard_partial_export 的 f.unlink 这一处。
+        #  · attachment.py 的保留期清理（M7-G3-1 ⑫）：binary_path(rp, sha)
+        #    .unlink 删的是 <root>/attachments/ 下 sha256 内容寻址的附件二进制
+        #    ——附件不进 memories 活树（红线管 memories/ 内容），且走 tombstone
+        #    模型：删动才写 tombstone + sys 账 `prune` 账行（ledger.event，
+        #    ACTIONS["sys"] 枚举内；账本只增不删）+ mem_fts 的 attach-<sha>
+        #    词面行同批清（「附件删」不留索引残影），删不动则不写 tombstone
+        #    下轮重试（幂等收敛出口自证）。
+        #    限定只放行 attachment.py 里 binary_path(...).unlink 这一处。
+        #  · screenforensics.py 的屏幕帧保留期清理（M7-G3 ⑫ V3 例外）：删的是
+        #    <root>/.eco/screens/attachments/ 帧附件——.eco 协调区，与记忆树
+        #    物理隔离（模块注释明写"清理面永远到不了 memories/"），行内
+        #    OCR/caption 派生文本同轮清空 + purged_at tombstone + 门④ archive
+        #    账行（review_log）永留——文本比字节敏感，不留假清理。
+        #    限定只放行 screenforensics.py 里 p.unlink() 这一处；第3轮评审
+        #    必改批③（2026-11-23）追加同面第二处：capture 写序失败路补删
+        #    **本调用已写**的帧（attachments_dir(root) 直删）——帧已落盘后
+        #    的库错回滚时无行孤儿帧永在保留期机制之外，补删使盘面与账面
+        #    三方一致；同一 .eco 屏幕帧目录、同一 V3 例外语义（tests/
+        #    test_screenforensics.py 第三失败窗钉住零行零帧）。
+        #  · models.py 的取件失败清理（M7-G4 模型三件套）：_fetch_into 的
+        #    dest.unlink 删的是 files_dir(root)/(mid+".part")——
+        #    <root>/.eco/models/files/ 协调区里的**取件临时件**（.eco 面，
+        #    非 memories 活树内容；digest/size 校验不过或写件出错时删件抛
+        #    ValueError，安装只走校验通过后的 os.replace 原子进位，终件
+        #    <id> 绝不 unlink）——零残留语义由 tests/test_models.py 的
+        #    test_pull_digest_mismatch_refuses_install（三处零残留 + .part
+        #    半件也不留）钉住。
+        #    限定只放行 models.py 里 _fetch_into 的 dest.unlink（同签名三
+        #    个失败路：写件异常/digest/size）。
+        #    第2轮评审必改（2026-11-24）追加同面第二处：_pull_locked 安装段
+        #    OSError 回滚的 installed.unlink——删的是**本次刚进位、账面落盘
+        #    失败（盘满等）的孤儿权重件**（回滚到未装态，同一 .eco/models/
+        #    files/ 协调区）；若 manifest 行已落而后续失败，残留行在 verify/
+        #    status 上是 file-missing 亮灯（零冒充），重 pull 幂等检查走重
+        #    取件收敛（tests/test_models.py 安装段 OSError 清理档钉住）。
+        #    同日三轮补 ③ 追加同面第三处：换装成功路 prev.unlink——删的是
+        #    换装时被新件**同 id 取代**的旧权重件让位副本（<mid>.prev；换装
+        #    本身就是旧件退役的显式决策，旧件不属 memories 活树；回滚路
+        #    os.replace 原位恢复绝不 unlink，tests/test_models.py 换装失败
+        #    恢复旧件档钉住回滚不劣化）。
+        #  · evolve.py 的回滚撤相清理（M8-G1 自进化）：_write_state 的
+        #    p.unlink 删的是 .eco/evolve/applied.json——机制自持的 durable
+        #    生效相文件（.eco 协调区，同 gitops.json 语义面：红线管
+        #    memories 活树内容）；撤相 = 恢复缺省旋钮相 + eco.toml [evolve]
+        #    段同步撤键（toml_removals），记忆内容零触碰。FileNotFoundError
+        #    吞掉 = 幂等撤相（本来就没生效）。回滚/撤相写面语义由
+        #    tests/test_evolve_config.py 钉住。
+        #    限定只放行 evolve.py 里 _write_state 的 p.unlink() 这一处。
         real = [o for o in offenders
                 if "candidate" not in o and "cf.unlink" not in o
                 and not (o.startswith("keyring.py:") and "kp.unlink" in o)
-                and not (o.startswith("backup.py:") and "old_snap_dir" in o)]
+                and not (o.startswith("backup.py:") and "old_snap_dir" in o)
+                and not (o.startswith("gitops.py:") and "f.unlink" in o)
+                and not (o.startswith("bundle.py:") and "f.unlink" in o)
+                and not (o.startswith("attachment.py:") and "binary_path" in o)
+                and not (o.startswith("screenforensics.py:")
+                         and ("p.unlink()" in o
+                              or "attachments_dir(root)" in o))
+                and not (o.startswith("models.py:")
+                         and ("dest.unlink" in o or "installed.unlink" in o
+                              or "prev.unlink" in o))
+                and not (o.startswith("evolve.py:") and "p.unlink()" in o)]
         self.assertEqual(real, [], "核心包里出现了物理删除调用：%s" % real[:3])
 
     def test_ledger_readonly_never_creates_db(self):

@@ -414,7 +414,11 @@ def grep(root, pattern: str, vpath: str = VIEW_ROOT,
     拒绝（fail-closed：匹配一切行是脚枪）；scope 指向文件时只扫该文件
     （显式路径读不经扫描面，越界由 resolve 的 realpath 包围拦）。扫描面走
     _scan_tree（链接类拒下探拒读、枚举失败降级 errors 行，见其注）。
-    超限：hits 截到 limit，total 照实累计，truncated 显式标注。**files
+    超限：hits 截到 limit，total 照实累计，truncated 显式标注。limit≤0
+    （含负）边界显式登记（2026-11-30 评审：hits=[]+truncated=True 形态
+    曾无登记——调用方明说要空，不钳不抛，sea.search/trace ≤0→空语义
+    同族；truncated=total>len(hits) 如实反映「有命中没展示」，不特判）。
+    **files
     语义（显式登记，评审四轮必改二选一之 docstring 档）**：files=扫过**靶**
     数——含拒读硬链与 unreadable 靶（二者只落 errors 行、正文未读也计入，
     与 unreadable 靶同口径；「读过正文」的文件数看 matched，不互相冒充）。"""

@@ -307,10 +307,14 @@ def auto_commit(root, conn=None, trigger: str = "maintain",
         只有 quarantine 变化时 status 盘点为空 → skipped="no-changes"）；
       - 账行 = git_log 专账一行（ts/action/ref/subject/note），ref = commit
         全哈希，subject = trigger（接线批传 "maintain"），note 带 files
-        计数与分支名；账行与 commit 同生同死（commit 失败不落账）；同生同
-        死的失败窗（commit 已成而账行未落——崩溃/账写失败）由下次
-        auto_commit 的 _reconcile_log 回扫回填（no-changes 幂等跑同样先对
-        账，backfilled 计数进回执），ref↔账行坐标面不留无人修复缺口；
+        计数（commit 实物口径：add 后 staged 逐文件数，非 porcelain 盘点
+        行数——未跟踪新目录在 porcelain 聚成一行，二者可差）与分支名；账
+        行与 commit 同生同死（commit 失败不落账；commit 已成而 rev-parse
+        HEAD 读不到 → 不落 ref='' 假账行，rec["ledger_skipped"] 如实记）；
+        同生同死的失败窗（commit 已成而账行未落——崩溃/账写失败/rev-parse
+        失败）由下次 auto_commit 的 _reconcile_log 回扫回填（no-changes 幂
+        等跑同样先对账，backfilled 计数进回执），ref↔账行坐标面不留无人
+        修复缺口；
       - conn 形态（接线批两用）：None → 自开自关自提交；传打开的连接 →
         只写行**不替调用方 commit**（接线批把它并进门跑既有事务）；
       - detached（time-travel 进行中）→ skipped="time-travel-detached"：
@@ -371,8 +375,19 @@ def auto_commit(root, conn=None, trigger: str = "maintain",
     if rc != 0:
         rec["skipped"] = "add:%s" % err.strip()[:100]
         return rec
+    # files 计数取 add 后 staged 的逐文件清单（diff --cached --name-only，
+    # 与 commit 同 pathspec；unborn HEAD 首commit 前对空树照常工作）：
+    # porcelain 盘点（rec["changed"]）把未跟踪新目录聚成一行（newdir/ 下
+    # 3 新文件数 1），账行 files=N 曾宽于 commit 内容——「note files=N 与
+    # commit 内容恒等」按 commit 实物口径兑现（2026-11-30 评审 MED）。
+    rc, nout, err = _git(rp, "diff", "--cached", "--name-only",
+                         "--", "memories", _SNAPSHOT_EXCLUDE)
+    if rc != 0:
+        rec["skipped"] = "files:%s" % err.strip()[:100]
+        return rec
+    rec["files"] = len([ln for ln in nout.splitlines() if ln.strip()])
     msg = "eco auto commit (%s) %s files=%d" % (trigger, paths.now(),
-                                                rec["changed"])
+                                                rec["files"])
     rc, _out, err = _git(rp, "-c", "commit.gpgsign=false",
                          "commit", "-m", msg, "--", "memories",
                          _SNAPSHOT_EXCLUDE)
@@ -380,6 +395,15 @@ def auto_commit(root, conn=None, trigger: str = "maintain",
         rec["skipped"] = "commit:%s" % err.strip()[:100]
         return rec
     rc, ref, _err = _git(rp, "rev-parse", "HEAD")
+    if rc != 0 or not ref.strip():
+        # commit 已成而 HEAD 坐标读不到（2026-11-30 评审 MED：rc 曾不检查
+        # 即落 ref='' 假账行——git_log「含 git ref」坐标面被空坐标行污染，
+        # _reconcile_log 的 WHERE ref=? 不识别不清理，垃圾行永久留存）：
+        # 不落账，缺口留给下一跑 _reconcile_log 回扫回填（同生同死失败窗
+        # 同款出口），回执如实记 ledger_skipped，不冒充落账。
+        rec["committed"] = True
+        rec["ledger_skipped"] = "rev-parse:%s" % _err.strip()[:100]
+        return rec
     rec["ref"] = ref.strip()
     rec["branch"] = _branch(rp)
     rec["committed"] = True
@@ -405,7 +429,7 @@ def _log_commit(rp: Path, conn, rec: dict) -> bool:
         ledger.log(conn, GIT_LOG_TABLE, {
             "ts": paths.now(), "action": "auto-commit", "ref": rec["ref"],
             "subject": rec.get("trigger", ""),
-            "note": "files=%d branch=%s" % (rec["changed"], rec["branch"]),
+            "note": "files=%d branch=%s" % (rec["files"], rec["branch"]),
         })
         if own:
             conn.commit()
@@ -604,14 +628,29 @@ def _log_rows(rp: Path, rev_args: tuple[str, ...],
     return rows
 
 
+def _limit_arg(limit, who: str) -> str:
+    """limit 收口（2026-11-30 评审 MED——同周 a70c9e7③/sea.search 消灭
+    静默变形同型残留）：≤0 → "0"（空表语义，调用方明说要空，不再被
+    max(1,·) 钳成 1；负数 git 自带语义是「不限数」——实测 `-n -5` 返回
+    全量，必须归一到 0 才是空）；非整数（"abc"/[]）显式 ValueError 拒收
+    ——message 带面名，不再裸抛 int() 的无坐标 ValueError/TypeError。返回
+    list[dict] 的读面（消费面直读 rows）没有 {'ok':False,...} 回执通道，
+    拒收走异常面并在此显式登记——file_history 越界路径 ValueError 同族。"""
+    try:
+        return str(max(int(limit), 0))
+    except (TypeError, ValueError):
+        raise ValueError("%s: limit 非整数 %r" % (who, limit)) from None
+
+
 def history(root, limit: int = 20) -> list[dict]:
     """最近 commit 表（时间旅行的候选坐标面；vault 根 log 在 allowed 白名单
-    内照常可用——账行/历史面不受限，受限的是 diff/blame/grep/checkout）。"""
+    内照常可用——账行/历史面不受限，受限的是 diff/blame/grep/checkout）。
+    limit 边界见 _limit_arg（≤0 → 空表、非整数 ValueError，显式登记）。"""
     ensure_allowed(root, "log")
     rp = _root(root)
     if not (rp / ".git").exists() or not available():
         return []
-    return _log_rows(rp, ("-n", str(max(1, int(limit)))))
+    return _log_rows(rp, ("-n", _limit_arg(limit, "history")))
 
 
 def file_history(root, rel: str, limit: int = 20) -> list[dict]:
@@ -621,7 +660,8 @@ def file_history(root, rel: str, limit: int = 20) -> list[dict]:
     启发式会把没动过该文件的邻近提交误接进时间线（实测：B 提交新增 m2、
     follow 让 A 也出现在 m2 历史里）；detail 条目按 slug 原名写盘、本项目
     无改名语义，plain log 才是单条目的真实时间线。路径卫生：越界（绝对/
-    盘符/.. 逃逸）ValueError 拒绝（backup manifest 越界防线的同族）。"""
+    盘符/.. 逃逸）ValueError 拒绝（backup manifest 越界防线的同族）。
+    limit 边界见 _limit_arg（≤0 → 空表、非整数 ValueError，显式登记）。"""
     ensure_allowed(root, "log")
     p = PurePosixPath(str(rel or "").replace("\\", "/"))
     if p.is_absolute() or not p.parts or any(seg == ".." for seg in p.parts) \
@@ -630,7 +670,7 @@ def file_history(root, rel: str, limit: int = 20) -> list[dict]:
     rp = _root(root)
     if not (rp / ".git").exists() or not available():
         return []
-    return _log_rows(rp, ("-n", str(max(1, int(limit)))),
+    return _log_rows(rp, ("-n", _limit_arg(limit, "file_history")),
                      ("memories/" + str(p),))
 
 

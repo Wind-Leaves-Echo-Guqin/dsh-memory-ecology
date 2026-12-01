@@ -279,8 +279,9 @@ class TestAutoCommitLedger(Base):
     def test_commit_pathspec_excludes_staged_strays(self):
         """A8：commit pathspec 快照面——add 与 commit 双侧 `-- memories`：
         暂存区里他人手工 stage 的 .eco/ 杂物不夹带进快照 commit（HEAD 的
-        name-only 只列 memories 文件，账行 note files=N 与 commit 内容恒等），
-        杂物保持 staged 不被动。"""
+        name-only 只列 memories 文件，账行 note files=N 与 commit 内容恒等
+        ——恒等口径 = add 后 staged 逐文件数，见 A8-2 的目录聚合钉），杂物
+        保持 staged 不被动。"""
         self.seed("m1", "alpha body one")
         stray = self.root_path / ".eco" / "not-for-git.txt"
         stray.write_text("协调区手工暂存物", encoding="utf-8")
@@ -296,10 +297,61 @@ class TestAutoCommitLedger(Base):
         for ln in names:
             self.assertTrue(ln.startswith("memories/"),
                             "夹带进快照 commit：%s" % ln)
-        self.assertIn("files=%d" % rec["changed"],
+        self.assertIn("files=%d" % rec["files"],
                       self.git_log_rows()[-1][5])
         rc, st, _err = gitops._git(self.root_path, "status", "--porcelain")
         self.assertIn("not-for-git.txt", st, "杂物应保持 staged 不被动")
+
+    def test_files_note_counts_commit_content_not_porcelain_rows(self):
+        """A8-2（2026-11-30 评审 MED）：账行 files=N 按 commit 实物逐文件
+        计数（add 后 diff --cached --name-only，与 commit 同 pathspec），
+        不吃 porcelain 的未跟踪目录聚合——newdir/ 下 3 新文件在 status
+        --porcelain 聚成一行（changed=1）而 files=3，note 与 `show
+        --name-only` 恒等不再宽于实物。"""
+        self.seed("m1", "alpha body one")
+        rec_a = self.auto()
+        self.assertTrue(rec_a["committed"], rec_a)
+        newdir = self.root.detail / "newdir"
+        newdir.mkdir()
+        for i in range(3):
+            (newdir / ("n%d.md" % i)).write_text("body %d" % i,
+                                                 encoding="utf-8")
+        rec = self.auto()
+        self.assertTrue(rec["committed"], rec)
+        self.assertEqual(rec["changed"], 1, rec)   # porcelain 目录聚合一行
+        self.assertEqual(rec["files"], 3, rec)     # commit 实物逐文件
+        rc, out, _err = gitops._git(self.root_path, "show", "--name-only",
+                                    "--format=", "HEAD")
+        names = [ln.strip() for ln in out.splitlines() if ln.strip()]
+        self.assertEqual(len(names), 3, names)
+        self.assertIn("files=3", self.git_log_rows()[-1][5])
+
+    def test_rev_parse_failure_leaves_no_empty_ref_row(self):
+        """A12（2026-11-30 评审 MED）：commit 已成而 rev-parse HEAD 读不到
+        （rc!=0）→ 不落 ref='' 假账行（git_log「含 git ref」坐标面不留空
+        坐标垃圾——_reconcile_log 的 WHERE ref=? 不识别不清理），回执
+        committed=True + ledger_skipped 如实记；缺口由下一跑对账回填补真
+        ref 行。"""
+        self.seed("m1", "alpha body one")
+        real_git = gitops._git
+
+        def dead_revparse(rp, *argv):
+            rc, out, err = real_git(rp, *argv)
+            if argv[:1] == ("rev-parse",):
+                return 1, "", "fatal: mock rev-parse failure"
+            return rc, out, err
+
+        with mock.patch.object(gitops, "_git", side_effect=dead_revparse):
+            rec = self.auto()
+        self.assertTrue(rec["committed"], rec)   # commit 已成，回执先说 git 面
+        self.assertTrue(rec["ledger_skipped"].startswith("rev-parse:"), rec)
+        # 假账行不在场（表未建也无妨——_log_commit 未被走到）
+        self.assertFalse(self.git_log_exists(), rec)
+        rec2 = self.auto()   # no-changes 跑：对账回填先于幂等 skip
+        self.assertEqual(rec2.get("backfilled"), 1, rec2)
+        rows = self.git_log_rows()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][3], self.head())
 
     def test_ledger_open_failure_is_fail_open(self):
         """A9：_log_commit fail-open 覆盖账面**打开**失败——mock
@@ -552,6 +604,25 @@ class TestTimeTravel(Base):
         self.assertTrue(rows[0]["subject"].startswith(
             "eco auto commit (maintain)"))
         self.assertTrue(all(r["ts"] for r in rows))
+
+    def test_history_limit_boundaries(self):
+        """B8-2（2026-11-30 评审 MED）：limit 边界显式登记（_limit_arg）——
+        ≤0 → 空表（调用方明说要空，不被 max(1,·) 钳成 1）；1 → 恰一行；
+        非整数（"abc"/[]）ValueError 拒收（message 带面名，不裸抛无坐标
+        异常；list 读面无 {'ok':False} 回执通道，异常面即登记）。"""
+        self.two_commits()
+        self.assertEqual(gitops.history(self.root, limit=0), [])
+        self.assertEqual(gitops.history(self.root, limit=-5), [])
+        self.assertEqual(len(gitops.history(self.root, limit=1)), 1)
+        for bad in ("abc", [], None):
+            with self.assertRaises(ValueError):
+                gitops.history(self.root, limit=bad)
+        with self.assertRaises(ValueError):
+            gitops.file_history(self.root, "detail/m1.md", limit="abc")
+        self.assertEqual(
+            gitops.file_history(self.root, "detail/m1.md", limit=0), [])
+        self.assertEqual(
+            len(gitops.file_history(self.root, "detail/m1.md", limit=1)), 1)
 
     def test_file_history_cell_level_approximation(self):
         """B9（上限表 ㉞ 判定口径）：per-detail 文件历史 = cell 级近似——

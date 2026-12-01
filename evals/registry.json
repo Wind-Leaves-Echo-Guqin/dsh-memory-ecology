@@ -204,7 +204,8 @@
       "name": "记忆即文件系统",
       "grade": "B",
       "command": "python tools/eval.py --suite time-travel",
-      "criteria": "rebuild 逐位一致；time-travel 昨日口径断言；vault 受限测试"
+      "criteria": "rebuild 逐位一致；time-travel 昨日口径断言；vault 受限测试",
+      "note": "口径已挂、命令未通（2026-12-01 组修登记）：--suite time-travel 未进 tools/eval.py 分发面，实跑报『❌ 未注册的套件』；机制判据面=tests/test_gitops.py（逐位一致/昨日口径/vault 受限三判据已钉），契约测试判定面改指与套件注册均未做——归 M0-G1 registry 维护面收口"
     },
     {
       "glyph": "㉚",
@@ -239,7 +240,8 @@
       "name": "版本化分布式记忆存储（Dolt 类）",
       "grade": "B",
       "command": "python tools/eval.py --suite clone-sync",
-      "criteria": "双克隆同步字段级合并断言；冲突入隔离；time-travel"
+      "criteria": "双克隆同步字段级合并断言；冲突入隔离；time-travel",
+      "note": "口径已挂、命令未通（2026-12-01 组修登记）：--suite clone-sync 未进 tools/eval.py 分发面，实跑报『❌ 未注册的套件』；机制判据面=tests/test_federation.py（双根同步/冲突隔离钉），契约测试判定面改指与套件注册均未做——归 M0-G1 registry 维护面收口"
     },
     {
       "glyph": "㉟",
