@@ -605,6 +605,13 @@ def back(root, branch: str | None = None) -> dict:
     refs/heads/<b> 可解析（git 缺席/非仓根不预判，交给 checkout 原有
     no-git/no-repo 面，行为零漂移）。
 
+    **显式 branch 参同受此守卫**（组修第5次登记，评审 correctness 探针与
+    本批复跑一致：back(root, 'HEAD~1') = ok:False why="no-return-branch"、
+    显式现存分支名照常 ok:True）——back 的语义本就是「回分支档」，非分支
+    形态（HEAD~1/哈希/标签）不再经 detach 路移动，需要 commit 级移动走
+    checkout(ref) 显式面；旧调用方若曾借 back() 做 detach 移动，随接线批
+    对号改 checkout。
+
     root 身份**原样透传**给 checkout：传 `_root(root)` 的 Path 会丢掉 Root
     身份（readonly 字段丢失），只在 checkout 补的只读阀被 back 这条近路
     绕过。"""

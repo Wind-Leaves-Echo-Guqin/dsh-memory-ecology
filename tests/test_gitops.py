@@ -560,6 +560,20 @@ class TestTimeTravel(Base):
         self.assertEqual(rb["return_branch"], gone, rb)
         self.assertNotIn("--detach", rb["why"], rb)   # 误导性措辞不再透出
 
+    def test_back_explicit_non_branch_narrowed(self):
+        """B3-3（组修第5次登记，评审 correctness 探针同形）：back 新守卫对
+        **显式 branch 参**同样生效——'HEAD~1' 等非分支形态从可 detach-移动
+        收窄为 ok:False why="no-return-branch"，显式现存分支名照常 ok；
+        commit 级移动走 checkout(ref) 显式面（行为变化防旧调用方依赖，
+        docstring/CHANGELOG 双登记）。"""
+        rec_a, _rec_b, _s1, _s2 = self.two_commits()
+        r = gitops.back(self.root, "HEAD~1")
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(r["why"], "no-return-branch", r)
+        r2 = gitops.back(self.root, self.branch())
+        self.assertTrue(r2["ok"], r2)   # 显式现存分支照常回程
+        self.assertEqual(r2["moved"], self.branch(), r2)
+
     def test_checkout_branch_name_is_return_path(self):
         """B4：分支名本身是合法 ref——checkout(分支) 即回程（不依赖回程
         记录），记录随之清账。"""

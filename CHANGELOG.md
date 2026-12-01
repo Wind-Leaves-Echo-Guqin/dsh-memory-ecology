@@ -599,7 +599,7 @@
   匹配——pii-planes/root-registry 同款 S18-a 教训：契约测试必须入组，全量门才
   拦得住；test_core 红线 gitops f.unlink 例外引用的补偿断言随组入闸；二轮补
   头部「分组」枚举漏登的 gitops/vfs 两行，与 GROUPS 重新同步）。
-  ④**tests/test_gitops.py 42 测试 + tests/test_vfs.py 26 测试**（golden 逐字节/
+  ④**tests/test_gitops.py 43 测试 + tests/test_vfs.py 26 测试**（golden 逐字节/
   rebuild 逐位一致/路径 fail-closed 含 reparse 包围与 hardlink 守卫/vault 透明
   与错钥 unreadable/travel 全判据/只读阀与 back 透传/回执化/派生面边界/嵌套
   错误行路径/目录枚举降级含 ls 浅探测/env 注入四形态剥离与钩子面结构收口/账行
@@ -611,7 +611,9 @@
   聚合/A12 rev-parse 失败不落假账行/B8-2 limit 边界）countTestCases 实测 41
   （评审 correctness/robustness/intent 三视角复跑一致）、第4次 +1 钉
   （B3-2 回程分支消失回执化）实测 **42**（本批 `python -X utf8 -I
-  tests/test_gitops.py` Ran 42 tests OK）——合流树以 42 为准，后续补钉批以
+  tests/test_gitops.py` Ran 42 tests OK）；第5次 +1 钉（B3-3 back 显式
+  非分支形态收窄登记）实测 **43**（Ran 43 tests OK）——合流树以 43 为准，
+  后续补钉批以
   countTestCases 实值为准、不逐批追改本行）。
 - **㉙/㉞ M6-G1 组修第3次收口（评审未过 S_eff=72 五条逐条修，2026-12-01；
   载体=提交 dce2659 + 210f2ea）**：受影响调用方逐条对号——
@@ -657,6 +659,28 @@
   allowed 白名单外操作炸响口径之外，接线批裁决是否入枚举）、vfs 视图
   进程内可返 quarantine 原文（视图面与「拒收面证据不出根」的进程内边界
   张力，接线批裁决读面是否排除或登记放行）。
+- **㉙/㉞ M6-G1 组修第5次（评审未过 S_eff=90）一条必改登记 + advisory 接续
+  入账（2026-12-01）**：受影响调用方逐条对号——
+  ①**back() 新守卫对显式 branch 参同样生效——行为变化显式登记**（上轮
+  advisory② 落地的前置判据 refs/heads/<b> 可解析，对 back(root, branch=…)
+  显式参同样拦截：评审 correctness 探针实证 back(root,'HEAD~1') 从可
+  detach-移动收窄为 ok:False why="no-return-branch"、显式现存分支名照常
+  ok:True——本批复跑同形。**受影响：曾借 back() 做 commit 级 detach 移动的
+  旧调用方**——改走 checkout(ref) 显式面；back 语义本就是「回分支档」，
+  非分支形态不再经 detach 路移动。登记面=back() docstring（组修第5次段）
+  + 本条；钉 B3-3 双形态（HEAD~1 拒/现存分支 ok））。上轮该收窄只被
+  B3-2（记录在而分支消失形态）隐式覆盖，显式参形态本轮补显式登记——
+  防旧调用方依赖。
+  ②**advisory 接续入账（随接线批收口，本批不代裁决）**：ⓐindex.lock 残留
+  回执双制（本轮 grep 复核 gitops.py 零 index.lock 处理——auto_commit
+  status:/add:/commit: 失败路径裸截 stderr[:100]（gitops.py:364-366/
+  375-377/394-396），而 sync.py:356-365 `_git_err` 对 index.lock 形态附
+  「确认无并发 git 进程后手动删锁重跑」恢复指引（不代删——并发写面的锁
+  是真锁）；接线批统一走 _git_err 单源并在 test_gitops.py 补超时/锁残留
+  形态钉）；ⓑ上轮②ⓒ三项已入账项**接续有效、不得静默过期**：账行 ts
+  双轨、vault 根 ensure_repo git init 不在 GIT_RESTRICTED 枚举、vfs 视图
+  进程内可返 quarantine 原文——接线批逐条显式裁决并留回执（上轮
+  CHANGELOG 组修第4次②ⓒ，本条接续对号）。
 - **⑯/⑳ M5 收口批：C7 可携带 eco-bundle 落库 + 合规矩阵全绿（2026-11-21）**：受影响调用
   方逐条对号：
   ①**新模块 `src/memory_ecology/bundle.py`**（蓝图 §4⑯ 第 3 条 + §4⑳ 机制行
