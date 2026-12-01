@@ -208,6 +208,16 @@ class TestRunThreeStates(Base):
         (_t, state, tokens, _c, _ch, _n), = self.rows()
         self.assertEqual((state, tokens), ("rules", 150))
 
+    def test_llm_exactly_at_budget_is_ok(self):
+        # 预算护栏是上界不是误伤：tokens == budget 精确压线 → llm 档照常成功
+        # （over-budget 判据是严格大于，routes.run 兜底复核同口径）
+        out = routes.run(self.reg, "trait", "p",
+                         llm=lambda t, p, budget=0: {"text": "edge", "tokens": 100},
+                         rules=lambda t, p, budget=0: {"text": "R", "tokens": 0},
+                         conn=self.conn)
+        self.assertEqual(out["state"], "llm")
+        self.assertEqual(out["tokens"], 100)
+
     def test_state_rules_llm_empty_output(self):
         out = routes.run(self.reg, "trait", "p",
                          llm=lambda t, p, budget=0: {"text": "  ", "tokens": 3},
@@ -255,6 +265,22 @@ class TestRunThreeStates(Base):
         self.assertEqual(out["state"], "rejected")
         (state, note), = self.rows("SELECT state, note FROM route_cost")
         self.assertEqual((state, note), ("rejected", "rules:error"))
+
+    def test_state_rejected_spent_tokens_still_ledgered(self):
+        # 「拒绝留账」×「已花 token 照账」的交集钉：llm 档空产出（token 已花）
+        # + rules 档爆炸 → 链尽 rejected，账行 state='rejected' 且 tokens 照账
+        # 不隐没——拒绝行的成本口径与产出行同一本账（账本按子任务计成本）。
+        def rules_boom(task, payload, budget=0):
+            raise RuntimeError("rules down")
+        out = routes.run(self.reg, "trait", "p",
+                         llm=lambda t, p, budget=0: {"text": "  ", "tokens": 7},
+                         rules=rules_boom, conn=self.conn)
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["state"], "rejected")
+        self.assertEqual(out["tokens"], 7)
+        (_t, state, tokens, _c, _ch, note), = self.rows()
+        self.assertEqual((state, tokens, note),
+                         ("rejected", 7, "llm:empty,rules:error"))
 
     def test_llm_never_called_on_rules_only_chain(self):
         called = []
@@ -337,6 +363,21 @@ class TestCostLedger(Base):
         self.assertEqual((state, chain, budget, tokens, chars),
                          ("rules", "rules", 0, 0, 1))
         self.assertEqual(note, "rules:ok")
+
+    def test_task_name_truncated_to_ledger_width(self):
+        # TASK_MAX 落账列宽闸（routes.py 超长截断声明）：超长 task 落账截到
+        # 64 字符，但路由仍按全名解析——结果 chain 来自注册表即证（截断是
+        # 账面串膨胀闸，不是路由键改写）。
+        long_task = "t" * 70
+        self.write_toml('[llm_routes.%s]\nchain = "llm"\nbudget = 10\n' % long_task)
+        reg = routes.load_registry(self.root)
+        out = routes.run(reg, long_task, "p",
+                         llm=lambda t, p, budget=0: {"text": "x", "tokens": 1},
+                         conn=self.conn)
+        self.assertEqual(out["state"], "llm")
+        self.assertEqual(out["chain"], ["llm"])         # 全名命中注册表
+        (task, _s, _tk, _c, _ch, _n), = self.rows()
+        self.assertEqual(task, "t" * 64)                # 账面截到 TASK_MAX
 
     def test_governance_ledger_untouched(self):
         # 路由成本账落专表，治理账（ledger_events）零新增行——不扩 ACTIONS

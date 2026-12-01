@@ -8,6 +8,7 @@ dist/
 .venv/
 venv/
 *.log
+*.err
 
 # 插件依赖（dsh profile 用 link: 引入，不入库）
 node_modules/

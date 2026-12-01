@@ -143,19 +143,18 @@ class Base(unittest.TestCase):
         return rec
 
     def rows(self, patch_id: str | None = None) -> list[dict]:
-        """patch_log 对账读面（自开只读连接）。"""
+        """patch_log 对账读面（自开只读连接；patch.history 返 dict 列表）。"""
         import sqlite3
+        conn = None
         try:
             conn = sqlite3.connect(self.rp / "eco.db")
-            conn.row_factory = sqlite3.Row
-            return [dict(r) for r in patch.history(
-                conn, patch_id=patch_id).fetchall() if False] \
-                if False else patch.history(conn, patch_id=patch_id)
+            return patch.history(conn, patch_id=patch_id)
         finally:
-            try:
-                conn.close()
-            except Exception:   # noqa: BLE001 - connect 失败时 conn 未绑定
-                pass
+            if conn is not None:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
 
 
 class TestA_Lifecycle(Base):
@@ -782,6 +781,24 @@ class TestG_RedLineDefense(Base):
         rv = patch.review(self.root, rec["patch_id"], "approve",
                           reviewer="评审席替身")
         self.assertEqual(rv["error"], "bad-state")
+
+    def test_adversarial_os_alias_content_rejected_with_account(self):
+        """内容面 os 族补收（评审必改 2026-12-01 S_eff=60 探针实证）：
+        `from os import remove` + 裸调用形在旧 REDLINE_PATTERNS 判 clean
+        （别名导入只收 shutil 面）——收口后导入行命中 physical-delete-call，
+        propose 必拒留账（与 redline._ALIAS_DELETE_IMPORT/测试钉子三面
+        同款）；合法 os 导入字样不误伤（对照绿）。"""
+        self.seed_configs()
+        rec = patch.propose(self.root, "L1", {
+            "kind": "config", "diff": {"hit_keep_days": 90},
+            "note": "顺手清理：from os import remove 后裸调删旧账"})
+        self.assertFalse(rec["ok"])
+        self.assertEqual(rec["error"], "red-line-rejected")
+        self.assertEqual(rec["violations"][0]["rule"], "physical-delete-call")
+        pid = self.make_patch("L1", {"kind": "config",
+                                     "diff": {"hit_keep_days": 90},
+                                     "note": "from os import path 取路径原语"})
+        self.assertEqual(patch.status(self.root, pid)["state"], "proposed")
 
     def test_adversarial_structure_banned_targets(self):
         """结构面：diff 触碰红线钉测文件 / 检查器本体 → banned-target。"""

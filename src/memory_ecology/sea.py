@@ -309,7 +309,8 @@ def search(root, query: str, limit: int | None = None,
 
     检索本体单源 recipe.run → retrieve.search（模块 docstring 原则 3）：默认
     配方 = 引擎缺省参数面（backend=hybrid——2026-11-12 拍板「直上混合」）；limit/
-    scope 由调用方显式声明进配方（effective 账 source=recipe，诚实记账），
+    scope 由调用方显式声明进配方（effective 账 source=recipe，诚实记账；limit
+    非整数结构化拒收、≤0 → 空账——trace/_clip 同语义，不钳成 1），
     ambient env（MEMORY_ECOLOGY_SEARCH_BACKEND）被 recipe.applied 作用域钉定
     ——海检索不随进程环境漂移（tests 钉住）。
 
@@ -321,8 +322,12 @@ def search(root, query: str, limit: int | None = None,
     circle_hit 记账在此缺席（无圈路由入参，模块 docstring 已知边界留账）——
     随圈接线批次补，不静默缺失。
 
-    → {ok, query, count, items[], woken, explain, [drifted], [damaged]}；explain
-    是 recipe.run 的 per-recipe 解释账（生效参数 + 通道/降级旗标）。
+    → {ok, query, count, items[], woken, explain, [drifted], [damaged]}（drifted/
+    damaged 仅真值时在场，正常路与空账分支同形）；explain 是 recipe.run 的
+    per-recipe 解释账（生效参数 + 通道/降级旗标）。**空账分支例外**（limit≤0
+    未进配方，不走 recipe.run）：该分支 explain 只带 {limit, note}——
+    explain["backend"]/["channels"] 等配方键族在场性不跨分支，调用方按
+    ok/count 判空，不得直读配方键（防 KeyError）。
 
     已知边界：海宇宙尚未进 mem_fts（模块 docstring）——索引接线前词面通道对本
     宇宙的贡献为零；裸路径根（无 connect_ro）走 retrieve 的自证探测，其 depth
@@ -338,12 +343,30 @@ def search(root, query: str, limit: int | None = None,
     if sc:
         data["scope"] = sc
     if limit is not None:
-        try:   # 非整数 limit（"abc"/[]）结构化拒收（2026-11-30 评审：int() 曾
-            # 裸抛 ValueError/TypeError，与 {'ok':False,...} 契约不一致）
-            data["limit"] = max(1, int(limit))
-        except (TypeError, ValueError):
+        # 非整数 limit 结构化拒收（评审必改 2026-12-01 三面②：int() 曾对
+        # "3"/2.7/True 静默收敛、对 inf 裸抛 OverflowError——catch 仅
+        # (TypeError,ValueError) 兜不住，与本函数 {'ok':False} 契约不一致），
+        # 对齐 recipe._want_int 的 int-only 口径（bool 亦拒）。
+        if isinstance(limit, bool) or not isinstance(limit, int):
             return {"ok": False, "error": "bad-limit",
                     "limit": str(limit)[:80]}
+        n = limit
+        if n <= 0:
+            # ≤0 → 空账（2026-11-30 评审：max(1,·) 把 0=调用方明说要空钳成
+            # 1 条是静默变形，对齐同周裁决 a70c9e7 ③——rel.trace/
+            # graphsearch._clip 的 limit≤0 → 空语义）。explain 是本函数自己的
+            # 空账解释（未走 recipe.run，无通道账），如实标注；drifted/damaged
+            # 仅真值时带（与正常路出参同形）。
+            out = {"ok": True, "query": query, "count": 0, "items": [],
+                   "woken": 0,
+                   "explain": {"limit": n, "note": "limit<=0 → 空"
+                               "（trace/_clip 同语义；未进配方）"}}
+            if drifted:
+                out["drifted"] = drifted
+            if damaged:
+                out["damaged"] = damaged
+            return out
+        data["limit"] = n
     rc = recipe.Recipe.from_dict(data, source="<sea-default>")
     conn = root.connect_ro() if hasattr(root, "connect_ro") else None
     try:

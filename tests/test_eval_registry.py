@@ -329,11 +329,34 @@ class TestCriteriaAnchoredToBlueprintS9(unittest.TestCase):
     如 ⑪/㉜ 的契约测试判定面注记、㉗ 的实况留账），蓝图 §9 判据列是浓缩原
     文；把 30 行逐字拉平=逐行改蓝图（人工+留痕），属蓝图升级批次，不在本
     钉。已回填对账的维入 PINNED_CRITERIA_GLYPHS 名单（扩一批登记一批）；
-    名单外行的对账闸=registry.validate 内部锚 + 上方各口径。
+    名单外行里**经改写的判据行**（评审必改 2026-12-01 S_eff=60 ④：㊹ 收窄
+    未入名单时机器对账拦不住 criteria 文本改写）走第二面 FROZEN_CRITERIA_
+    TEXT——registry 侧扩写口径、蓝图 §9 行保持浓缩原文的行逐字冻结在测试
+    侧，改写即红（改判据=授权登记+本钉同步改写+CHANGELOG 留账）；其余
+    未改写行的对账闸=registry.validate 内部锚 + 上方各口径。
     """
 
     # 已完成「registry criteria ↔ 蓝图 §9 判据列」逐字回填对账的维。
-    PINNED_CRITERIA_GLYPHS = ("㊳",)
+    # ㊹（评审必改 2026-12-01 S_eff=60 ④）：收窄文本与蓝图 §9 行 1305 逐字
+    # 一致（本批 python 实测），入名单即机器钉；收窄口径的仲裁确认仍悬置
+    # （CHANGELOG 仲裁悬置条目）——本钉冻结的是**已登记现文**防静默改写，
+    # 不代仲裁裁决（仲裁翻案时随批改两侧+本名单）。
+    PINNED_CRITERIA_GLYPHS = ("㊳", "㊹")
+
+    # 判据改写行全文冻结（registry 侧扩写、蓝图 §9 行未回填——逐字钉不
+    # 适用，改写即红；文本抄自 registry.json 现文，授权出处随行注）。
+    FROZEN_CRITERIA_TEXT = {
+        # M8-G1 评审批④（2026-11-24 评审必改：死分发改指契约测试）。
+        "⑪": ("SLO 注入+遍历；sla-violated 必红（契约测试判定面，M8-G1-4："
+              "tests/test_slo_contract.py T-Traversal 遍历+T-Inject 注入必红；"
+              "2026-11-24 评审必改：原 --suite slo-injection 为死分发，改指已"
+              "存在的契约测试——isolation/leak matrix 同款命令形态）"),
+        # M8-G1 评审批④（2026-11-24 评审必改：死分发改指契约测试）。
+        "㉜": ("路由三态断言；成本落账（契约测试判定面，M8-G1-3："
+              "tests/test_routes.py 三态逐态钉+route_cost 落账对账；"
+              "2026-11-24 评审必改：原 --suite router-contract 为死分发，"
+              "改指已存在的契约测试）"),
+    }
 
     def _s9_criteria_by_glyph(self) -> dict:
         text = (REPO / "docs" / "超越SOTA蓝图-v3.5.0-设计.md").read_text(
@@ -359,6 +382,22 @@ class TestCriteriaAnchoredToBlueprintS9(unittest.TestCase):
                                  "%s registry criteria 与蓝图 §9 判据列不逐字"
                                  "一致——任一侧漂移必红（改判据=改蓝图人工+"
                                  "留痕再同步另一侧）" % glyph)
+
+    def test_frozen_criteria_text_drift_red(self):
+        """判据改写行全文冻结（评审必改 2026-12-01 S_eff=60 ④第二面）：
+        registry 侧扩写口径、蓝图 §9 行保持浓缩原文的行——逐字钉机制
+        盖不住，criteria 文本此前可静默改写不留账；全文冻结在测试侧后，
+        任何改写（含收窄/放宽/注记增删）= 红，须授权登记+本钉同步改写
+        +CHANGELOG 留账后随批更新。"""
+        self.assertTrue(self.FROZEN_CRITERIA_TEXT,
+                        "冻结名单为空=钉子空转（假绿拦截）")
+        by_glyph = {d["glyph"]: d for d in reg.load()}
+        for glyph, text in self.FROZEN_CRITERIA_TEXT.items():
+            with self.subTest(glyph=glyph):
+                self.assertEqual(by_glyph[glyph]["criteria"], text,
+                                 "%s criteria 文本漂移——判据改写行被机器"
+                                 "冻结（改判据=授权登记+本钉同步+留账）"
+                                 % glyph)
 
 
 if __name__ == "__main__":

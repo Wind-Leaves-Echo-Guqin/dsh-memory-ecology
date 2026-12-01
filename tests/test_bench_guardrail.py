@@ -62,6 +62,8 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -176,17 +178,17 @@ SLOPE_SLACK_MS = 0.01     # 同 ABS_SLACK_MS 网格口径
 #     换行复发，本批补上；raw 反算全 <2× 见环境标定注——红源=收紧侧失真）。
 #   cmd_materialize_perscope_rebuild —— 红: 同上三窗 2.07×/2.28×/2.02×；
 #     绿: 组修窗单跑 100.023ms（1.27×，上限 158.049 带内）。
-#   cmd_circles_perscope_full_reread —— 红: 2026-11-29 本机慢窗三连红
-#     （default-6 live 实测 201.888 标定折算后=2.15× 锚 93.968，上限
-#     187.946；独立 --variance 5 复测中位 200.374=2.13×。同窗 CPU 标定
-#     比率 1.64/I-O 2.73 双轴慢窗，按当下比率折回 ~122 带内——红源=探针
-#     比率先于窗态翻转捕获，快窗比率折慢窗行，非代码回归路径）；
-#     绿: 组闸门全量窗 bench-guardrail 88.2s 组绿（同代码同 default 档）。
-#     基线 2026-11-13 variance-5 复归档批 note 早已定性本行「负载敏感档
-#     （三跑极差 30.5%）…窗口负载漂移签名同族（同机未触靶行等比漂），非
-#     代码回归」且 190.155 组内红在案——「再现即入」兑现（组修批 2026-
-#     11-29 自登记，先例=config_toml_reparse_per_call 第2轮入列；锚与基线
-#     note 冻结不动，标注面=本行注）。
+#   cmd_circles_perscope_full_reread（观察数据在案，**不入确认名单**——
+#     评审必改 2026-11-30 S_eff=85 撤出）：本行是 VARIANCE_TARGETS 三行之
+#     一，受 2026-11-24 封闭裁决管——variance-5 中位已是同形判（红即持续），
+#     确认面的 2 次单轮会把 5 轮中位稀释成 3 值中位=裁决稀释，再次破线走
+#     代码修复路径；且本行登记的红签名（探针比率先于窗态翻转）下确认跑
+#     复用首跑同一对比率，确认机制对不上该签名。2026-11-29 组修批曾误入
+#     一日（「再现即入」套到 VARIANCE_TARGETS 行=误读名单准入边界），修后
+#     负向钉 test_variance_targets_excluded_from_confirm_face 拦再犯。
+#     观察数据：红: 2026-11-29 本机慢窗三连红（default-6 live 201.888 标定
+#     折算后=2.15× 锚 93.968，上限 187.946；--variance 5 复测中位 200.374=
+#     2.13×）；绿: 同日组闸门全量窗 bench-guardrail 88.2s 组绿（同代码）。
 #   inject_universe_catalog_sort —— 红: 同上三窗 2.28×/2.46×/2.13×；
 #     绿: 组修窗单跑 83.179ms（1.30×，上限 128.141 带内）。
 #   config_toml_reparse_per_call —— 红: 2026-11-28 组闸门两独立窗
@@ -225,10 +227,16 @@ LOAD_SENSITIVE_ROWS = ("fts_query@5k_warm", "fts_query@50k_warm",
                        "gate3_distill_quadratic_reread",
                        "write_pipeline_endtoend_buffered@5k",
                        "cmd_materialize_perscope_rebuild",
-                       "cmd_circles_perscope_full_reread",
                        "inject_universe_catalog_sort",
                        "config_toml_reparse_per_call")
 LOAD_SENSITIVE_CONFIRM_ROUNDS = 3   # 首跑 + 2 次确认跑，取中位重判
+# 独立探针红时确认（评审必改 2026-12-01 S_eff=60 ⑤）：标定佐证探针出
+# clamp 窗与负载敏感行同病——单窗读数立即 assertIsNone 红、无自身确认
+# 协议（2026-12-01 21:19 实弹红在案：io 探针比率 3.73 超窗 [0.5,3.0] 当场
+# 终止 test_cheap_targets_live_within_2x，同窗复测未在案，红不可复盘即
+# 入账无门）；判据面 = 首跑出窗补跑确认取全轮中位重判（见
+# blindspot_probe_confirmed），缺锚/测量失败类结构性 warn 不进确认面。
+PROBE_CONFIRM_ROUNDS = 3   # 首跑 + 2 次确认跑，全轮取中位重判
 # 衍生行 → 输入行映射（第五轮评审必改）：输入行**全部**在 LOAD_SENSITIVE_ROWS
 # 的衍生行才随同确认——输入行任一不在册的衍生行不确认（其红可能是真实形状
 # 回归，确认面不借名单扩权）。sensitive 名单参数化见 confirmable_red_targets。
@@ -332,11 +340,159 @@ def _limit(name: str, base: float) -> float:
 # → confirmable_red_targets 永不触发）；唯一兜底 = 超出 clamp 上限 3× 出窗
 # → calibration_factor 报「环境异常」assertIsNone 红、比率回 1.0 后 raw
 # 名义 2× 判据随之生效。CPU 靶 damage_reason 同构造同盲区（M8-G1 起既有，
-# 探针自证自护——单靶探针分不开「代码变慢」与「机器变慢」）。route 见
-# _apply_calibration（stat 行 I/O 比率、其余 CPU 比率；斜率行豁免不变）。
+# 探针自证自护——单靶探针分不开「代码变慢」与「机器变慢」）。**2026-12-01
+# ④ 起主保护面换防**：独立非受判探针佐证坍缩（corroborated_ratio——无产品
+# 代码的固定 stdlib 负载，见 BLINDSPOT_* 段）成为主保护面，clamp 出窗降为
+# 兜底。route 见 _apply_calibration（stat 行 I/O 比率、其余 CPU 比率；斜率
+# 行豁免不变）。
 CALIBRATION_ONLY = "damage_reason_repeated_splitlines"
 CALIBRATION_IO_ONLY = "config_toml_reparse_per_call"
 RATIO_DEFAULT = 1.0   # 基线无标定块（旧 schema）或缺标定数据 → 不折算
+
+# ── 独立非受判探针（评审必改 2026-12-01 ④——标定盲区替代保护面落地面）──
+# 盲区构造（上方「标定靶自身行的盲区」段）：两标定靶都是受判行，标定靶自身
+# 代码路径的持续回归把探针读数与自身行实测同步抬高——ms/比率折回锚值 ≡
+# clamp 窗（≤3×）内恒绿，最坏慢窗有效上限 6× 锚。替代保护面：佐证探针换成
+# **无产品代码**的固定纯 stdlib 工作负载（CPU=固定文本 splitlines×1e4/批、
+# I-O=固定临时文件 stat×1e3/批——机制镜像两标定靶的主导成本原语，产品回归
+# 在构造上进不了它的读数），锚值登记在基线 calibration 块 blindspot_* 字段
+# （2026-12-01 同机归档，授权=评审必改 ④；**新增字段不动既有锚值**——
+# 2026-11-24「不得再重归档锚值、走代码修复路径」禁令不破，探针也**不是**
+# 基线行/TARGETS 项（非受判面有钉）。折算纪律（corroborated_ratio）：judged
+# 比率 >1（慢窗）必须被独立探针佐证（judged ≤ independent×CORROBORATION_
+# TOL 视为同窗证据相容）；无佐证 = 抬升来自标定靶自身代码路径（自证自护）
+# → 比率坍缩 1.0 原样判——回归行按原始 2× 红进代码修复通道（重归档路线
+# 已封闭，破线只走代码修复）。残余界（如实登记）：同倍率放慢纯 stdlib 原
+# 语本身的回归（解释器级/全系统钩子级）探针在构造上分不开——该残余由
+# clamp 出窗（>3× 环境异常、不折算）兜底，与既有语义合流。
+BLINDSPOT_CPU_NAME = "blindspot-cpu-splitlines"
+BLINDSPOT_IO_NAME = "blindspot-io-stat"
+CORROBORATION_TOL = 1.25   # 佐证容差：judged ≤ independent×tol → 证据相容
+BLINDSPOT_CPU_BATCH = 10_000   # 批内循环数（镜像 damage_reason 靶 per_batch）
+BLINDSPOT_IO_BATCH = 1_000     # 镜像 config_toml 靶 per_batch
+# 固定探针正文（~830 字符，与标定靶的「合法 detail 全文」同量纲；产品无关）。
+_BLINDSPOT_TEXT = (
+    "- [semantic] id=blindspot-probe\n"
+    "  type: semantic\n"
+    "  status: active\n"
+) + "记忆生态标定独立探针固定正文行——纯 python 计算速度证据，不含产品代码。" * 19
+_BLINDSPOT_IO_PATH: Path | None = None
+
+
+def _blindspot_io_file() -> Path:
+    """I/O 探针文件（固定名，stat-only 无删除——并发跑仅重写同字节内容）。
+
+    建文件失败（OSError）**不静默降级、直接裸抛**（评审必改 2026-12-01
+    第2轮①：原注释称「stat 落空也能跑（更慢，如实计）」与行为不符——文件
+    缺席时 p.stat() 裸抛 FileNotFoundError 穿出探针，本轮实探复现；且降级
+    路本身有害：miss-stat 比锚值归档的 hit-stat 偏慢，独立比率读数虚高会把
+    慢窗**佐证得更容易**（保护面松向失真）。探针读数不可信时宁停不凑：裸抛
+    由 _calibration_ratios 的 fail-loud 判红兜住。）"""
+    global _BLINDSPOT_IO_PATH
+    if _BLINDSPOT_IO_PATH is None:
+        p = Path(tempfile.gettempdir()) / "eco-blindspot-io-probe.toml"
+        p.write_text("[gate]\ngate_stale_days = 30\n", encoding="utf-8")
+        _BLINDSPOT_IO_PATH = p
+    return _BLINDSPOT_IO_PATH
+
+
+def _blindspot_probe_ms(side: str) -> float:
+    """独立探针单测（无产品代码，返回每操作毫秒）：预热 1 批 + 5 批取中位
+    （与 bench.median_ms 同形口径）。工作负载固定：CPU=固定文本 splitlines、
+    I-O=固定文件 stat——两标定靶（store.damage_reason / config.get stat 面）
+    的主导成本原语，产品代码回归推不动读数。"""
+    if side == "cpu":
+        text = _BLINDSPOT_TEXT
+
+        def batch() -> None:
+            for _ in range(BLINDSPOT_CPU_BATCH):
+                text.splitlines()
+        per = BLINDSPOT_CPU_BATCH
+    elif side == "io":
+        p = _blindspot_io_file()
+
+        def batch() -> None:
+            for _ in range(BLINDSPOT_IO_BATCH):
+                p.stat()
+        per = BLINDSPOT_IO_BATCH
+    else:
+        raise AssertionError("unknown blindspot side: %r" % side)
+    xs = []
+    for i in range(6):
+        t0 = time.perf_counter()
+        batch()
+        if i:   # 首轮预热不计
+            xs.append((time.perf_counter() - t0) * 1000.0)
+    return statistics.median(xs) / per
+
+
+def blindspot_ratio(measured_ms: float, side: str) -> tuple[float, str | None]:
+    """独立探针比率 = 实测 / 归档锚（blindspot_*_ms_at_archive），钳制语义
+    与 calibration_factor 同款：ms<0 / 缺锚 / 出 clamp 窗 → (1.0, 异常说明)
+    不折算不硬凑；快窗（<1）收紧侧钳制回 1.0 不报异常（常态不是异常）。"""
+    cal = _load_calibration()
+    key = ("blindspot_io_ms_at_archive" if side == "io"
+           else "blindspot_cpu_ms_at_archive")
+    if not cal or not cal.get(key):
+        return RATIO_DEFAULT, "独立探针（%s）无归档锚（calibration 块缺 %s）" % (side, key)
+    if measured_ms < 0:
+        return RATIO_DEFAULT, "独立探针（%s）测量失败（ms<0）" % side
+    ratio = measured_ms / float(cal[key])
+    lo, hi = cal.get("ratio_clamp", (0.5, 3.0))
+    if not (lo <= ratio <= hi):
+        return RATIO_DEFAULT, ("独立探针（%s）比率 %.2f 超出 clamp 窗 %s（环境异常）"
+                               % (side, ratio, cal.get("ratio_clamp")))
+    if ratio < RATIO_DEFAULT:
+        return RATIO_DEFAULT, None
+    return ratio, None
+
+
+def blindspot_probe_confirmed(side: str, measure=None,
+                              rounds: int = PROBE_CONFIRM_ROUNDS,
+                              ) -> tuple[float, str | None, str | None]:
+    """独立探针红时确认口径（评审必改 2026-12-01 S_eff=60 ⑤，同
+    LOAD_SENSITIVE_CONFIRM/median_confirm_rows 先例）：首跑出 clamp 窗
+    → 补跑 rounds-1 轮，**全轮（含首跑）取中位**重算比率重判——
+    median-vs-median，单窗毛刺不再假红；中位仍出窗照常红（持续环境异常
+    不吞）。回执 (ratio, warn, note)：note 非空 = 确认翻转发生，调用面
+    打印留账（报告面，不影响判定——翻转本身即重判结果）。缺锚/测量失败
+    类结构性 warn 复跑无意义，不进确认面原样红（measure 只调一次——
+    结构性错不靠重复采样掩盖）。measure 是测试缝（注入固定读数序列验证
+    翻转/持续两面），缺省同窗实测 _blindspot_probe_ms。"""
+    if measure is None:
+        measure = _blindspot_probe_ms
+    first_ms = measure(side)
+    ratio, warn = blindspot_ratio(first_ms, side)
+    if warn is None or "超出 clamp 窗" not in warn:
+        return ratio, warn, None   # 绿或结构性错——确认面不接管
+    xs = [first_ms]
+    for _ in range(max(1, rounds) - 1):
+        xs.append(measure(side))
+    med_ms = statistics.median(xs)
+    med_ratio, med_warn = blindspot_ratio(med_ms, side)
+    if med_warn is not None:
+        return med_ratio, med_warn, None
+    return med_ratio, None, (
+        "独立探针（%s）单窗出 clamp 窗确认翻转：%s → %d 轮（含首跑）中位"
+        " %.4fms 回窗比率 %.2f（runs=%s）——确认口径重判，非放行持续异常"
+        % (side, warn, len(xs), med_ms, med_ratio, xs))
+
+
+def corroborated_ratio(judged: float, independent: float,
+                       side: str) -> tuple[float, str | None]:
+    """佐证坍缩（标定盲区替代保护面的判定原语）：judged ≤1（快窗收紧侧钳
+    制后恒 ≤1）无从自证，原样返回；judged >1 且 independent×tol < judged
+    （独立探针说机器没这么慢）→ 抬升来自标定靶自身代码路径（自证自护盲
+    区）→ 坍缩 1.0 原样判（回归行按原始 2× 红进代码修复通道）；其余原样
+    （慢窗被佐证 → 折算语义不变）。"""
+    if judged <= RATIO_DEFAULT:
+        return judged, None
+    if independent * CORROBORATION_TOL < judged:
+        return RATIO_DEFAULT, (
+            "标定比率（%s 轴）%.2f 未被独立探针佐证（%.2f × tol %.2f）——"
+            "判标定靶自身代码路径回归（自证自护盲区），坍缩 1.0 原样判"
+            % (side, judged, independent, CORROBORATION_TOL))
+    return judged, None
 
 
 def _load_calibration() -> dict | None:
@@ -387,8 +543,10 @@ def _calibrated_limit(name: str, base: float, ratio: float) -> float:
 
 
 def _calibrated_row(r: dict, ratio: float) -> dict:
-    """单行标定折算（_calibrated_rows / 全量档 / 确认 _rerun 三处共用的行级
-    半边）：ms/比率 ≡ 折算上限×比率（_calibrated_limit 的恒等变形——上限
+    """单行标定折算（default 档/全量档/确认 _rerun 三处调用点经 _apply_
+    calibration 共用的行级半边——评审必改 2026-11-30：原「_calibrated_rows
+    三处共用」表述失实，该方法零调用已删，调用点各自 inline 比率获取+路由）：
+    ms/比率 ≡ 折算上限×比率（_calibrated_limit 的恒等变形——上限
     语义逐字节不变）。斜率行豁免（评审必改 2026-11-28）：scale_curve 行
     ms 列=无量纲 log-log 斜率（形状判据），p50 等比变慢数学上不改 log-log
     斜率——环境时域比率乘在斜率上是语义错位：慢窗（ratio>1，clamp 窗内
@@ -518,7 +676,7 @@ def median_confirm_rows(rows: list[dict], red_targets: set[str], rerun,
     samples 可把持续超标翻绿（首跑红 0.246 + 确认轮 -1.0/0.11 → 中位
     0.11 假绿，与护栏「ms<0 一律红」及本函数「不吞真回归」直接矛盾）；
     任一轮失败即把该失败值原样落回 judged rows 由 violations() 判红
-    （fail-loud，与 _calibrated_rows 对标定异常 assertIsNone 同款宁停不凑，
+    （fail-loud，与 _calibration_ratios 对标定异常 assertIsNone 同款宁停不凑，
     不做「整轮作废重跑」的无界重试），runs 登记如实回显含失败轮。"""
     first = {r["target"]: r["ms"] for r in rows if r["target"] in red_targets}
     runs = {t: [first[t]] for t in red_targets}
@@ -694,6 +852,140 @@ class TestBaseline(unittest.TestCase):
         self.assertEqual(_calibrated_row(dict(target, ms=0.2), 1.6)["ms"],
                          round(0.2 / 1.6, 3))
 
+    def test_blindspot_probe_pinned(self):
+        """独立非受判探针钉子（评审必改 2026-12-01 ④）：①锚值三面在位
+        （基线 calibration 块 blindspot_* 字段 >0，_load_calibration 单源）；
+        ②**非受判面**——探针名既不是基线行也不是 TARGETS 项（探针进受判集
+        即重新自证自护，保护面失效，此处必红）；③比率语义与 calibration_
+        factor 同款（1.0 基准/快窗钳制/出窗环境异常/失败不折算）；④佐证
+        坍缩语义（corroborated_ratio）：judged≤1 原样、judged>1 须独立探针
+        佐证（judged ≤ independent×tol 相容；无佐证坍缩 1.0 原样判——回归
+        行按原始 2× 红进代码修复通道，重归档路线已封闭）。"""
+        cal = self.base.get("calibration")
+        self.assertTrue(cal, "基线缺 calibration 块")
+        self.assertGreater(cal.get("blindspot_cpu_ms_at_archive") or 0, 0)
+        self.assertGreater(cal.get("blindspot_io_ms_at_archive") or 0, 0)
+        self.assertTrue(cal.get("blindspot_archived_at"))
+        # ②非受判面：探针名不在基线行集，也不在 bench TARGETS（双面都查）。
+        row_names = {r["target"] for r in self.base["rows"]}
+        target_names = {name for name, _fn in _load_bench().TARGETS}
+        for probe in (BLINDSPOT_CPU_NAME, BLINDSPOT_IO_NAME):
+            self.assertNotIn(probe, row_names,
+                             "独立探针 %s 混进基线行（非受判面破防）" % probe)
+            self.assertNotIn(probe, target_names,
+                             "独立探针 %s 混进 TARGETS（非受判面破防）" % probe)
+        # ③比率语义（与 calibration_factor 同款四向）：锚值 → 1.0；快窗钳制
+        # 不报异常；出窗报环境异常；ms<0 报测量失败。
+        r, w = blindspot_ratio(cal["blindspot_cpu_ms_at_archive"], "cpu")
+        self.assertEqual((r, w), (1.0, None))
+        r, w = blindspot_ratio(cal["blindspot_cpu_ms_at_archive"] * 0.73, "cpu")
+        self.assertEqual((r, w), (1.0, None), (r, w))
+        r, w = blindspot_ratio(cal["blindspot_cpu_ms_at_archive"] * 5.0, "cpu")
+        self.assertEqual(r, 1.0)
+        self.assertIn("环境异常", w)
+        r, w = blindspot_ratio(-1.0, "cpu")
+        self.assertEqual(r, 1.0)
+        self.assertIn("失败", w)
+        r, w = blindspot_ratio(cal["blindspot_io_ms_at_archive"], "io")
+        self.assertEqual((r, w), (1.0, None))
+        r, w = blindspot_ratio(0.0, "io")   # 0 读数 < clamp 下限 → 环境异常面
+        self.assertEqual(r, 1.0)
+        self.assertIn("环境异常", w)
+        # ④佐证坍缩（含边界）：快窗原样；慢窗被佐证保留；未佐证坍缩并带因；
+        # 边界 judged == independent×tol 相容不坍缩（严格小于才坍缩）。
+        r, w = corroborated_ratio(1.0, 1.0, "cpu")
+        self.assertEqual((r, w), (1.0, None))
+        r, w = corroborated_ratio(2.0, 2.0, "cpu")
+        self.assertEqual((r, w), (2.0, None), "被佐证的慢窗不得坍缩（补偿语义保留）")
+        r, w = corroborated_ratio(2.0, 1.0, "cpu")
+        self.assertEqual(r, 1.0)
+        self.assertIn("自证自护", w)
+        r, w = corroborated_ratio(2.0, 1.6, "io")
+        self.assertEqual((r, w), (2.0, None), (r, w))   # 1.6×1.25=2.0，边界相容
+        r, w = corroborated_ratio(2.1, 1.6, "io")
+        self.assertEqual(r, 1.0)
+        self.assertIn("坍缩", w)
+        r, w = corroborated_ratio(0.73, 1.0, "cpu")
+        self.assertEqual((r, w), (0.73, None), (r, w))  # ≤1 原样（快窗上游已钳）
+
+    def test_probe_confirm_median_flip_and_sustained_red(self):
+        """探针出窗红时确认口径（评审必改 2026-12-01 S_eff=60 ⑤，同
+        LOAD_SENSITIVE_CONFIRM 先例）三面钉：①单窗毛刺——首跑出窗、确认
+        轮回窗 → 全轮中位重判翻绿 + note 留账（runs 含首跑）；②持续出窗
+        ——中位仍出窗照常红不吞（确认口径不放行持续环境异常）；③结构性
+        warn（测量失败）不进确认面——measure 只调一次，复跑无意义。measure
+        测试缝注入固定读数，锚值取基线 calibration 块（同
+        test_blindspot_probe_pinned 口径；首跑 3.73× = 2026-12-01 21:19
+        实弹红同量级）。"""
+        anchor = self.base["calibration"]["blindspot_io_ms_at_archive"]
+        seq = [anchor * 3.73, anchor * 0.9, anchor * 1.1]
+        calls: list[str] = []
+
+        def seq_measure(side):
+            calls.append(side)
+            return seq[len(calls) - 1]
+
+        ratio, warn, note = blindspot_probe_confirmed("io",
+                                                      measure=seq_measure)
+        self.assertIsNone(warn, warn)
+        self.assertTrue(note and "确认翻转" in note, note)
+        self.assertEqual(len(calls), PROBE_CONFIRM_ROUNDS, calls)
+
+        def slow_measure(side):
+            calls.append(side)
+            return anchor * 3.73
+
+        calls.clear()
+        ratio2, warn2, note2 = blindspot_probe_confirmed("io",
+                                                         measure=slow_measure)
+        self.assertIsNone(note2)
+        self.assertIsNotNone(warn2)
+        self.assertIn("超出 clamp 窗", warn2)
+        self.assertEqual(len(calls), PROBE_CONFIRM_ROUNDS, calls)
+
+        def broken_measure(side):
+            calls.append(side)
+            return -1.0
+
+        calls.clear()
+        ratio3, warn3, note3 = blindspot_probe_confirmed(
+            "io", measure=broken_measure)
+        self.assertIsNone(note3)
+        self.assertIsNotNone(warn3)
+        self.assertIn("失败", warn3)
+        self.assertEqual(len(calls), 1, calls)
+
+    def test_blindspot_probe_smoke(self):
+        """独立探针活体冒烟（同窗三测）：三窗读数互相在 ±20% 内（探针自身
+        稳定性——锚值漂移判据的第一道哨）；不与归档锚判红绿（那是佐证坍缩
+        的运行时职责，不在单测里翻倍计时）。"""
+        cpu = [_blindspot_probe_ms("cpu") for _ in range(3)]
+        io = [_blindspot_probe_ms("io") for _ in range(3)]
+        for name, xs in (("cpu", cpu), ("io", io)):
+            lo, hi = min(xs), max(xs)
+            self.assertLess(hi / lo, 1.2,
+                            "独立探针（%s）三窗离散超 20%%：%s——锚值可比性失守"
+                            % (name, ["%.6f" % x for x in xs]))
+
+    def test_blindspot_io_file_fail_loud(self):
+        """探针文件建不成 → 裸抛不静默降级（评审必改 2026-12-01 第2轮①：
+        原实现 OSError→pass 后 stat 裸抛 FileNotFoundError 穿出探针，注释却
+        称「stat 落空也能跑（更慢，如实计）」——声明与行为不符；失败方向钉
+        死在 fail-loud：读数不可信宁停不凑，且降级路的 miss-stat 比锚值归档
+        的 hit-stat 偏慢，独立比率虚高会把慢窗佐证松向失真）。"""
+        global _BLINDSPOT_IO_PATH
+        saved, _BLINDSPOT_IO_PATH = _BLINDSPOT_IO_PATH, None
+        real_gettempdir = tempfile.gettempdir
+        d = Path(tempfile.mkdtemp(prefix="eco-blindspot-pin-"))
+        tempfile.gettempdir = lambda: str(d / "no-such-dir")
+        try:
+            with self.assertRaises(OSError):
+                _blindspot_io_file()
+        finally:
+            tempfile.gettempdir = real_gettempdir
+            globals()["_BLINDSPOT_IO_PATH"] = saved
+            shutil.rmtree(d, ignore_errors=True)
+
     def test_row_shapes(self):
         self.assertTrue(self.base["rows"])
         for r in self.base["rows"]:
@@ -831,7 +1123,7 @@ class TestLoadSensitiveConfirm(unittest.TestCase):
         # （ms=-1.0）不得当数值聚合——首跑红 0.246（上限 0.236）+ 确认轮
         # -1.0 / 0.11 修前中位=0.11 翻绿，与护栏「ms<0 一律红」及「不吞
         # 持续超标的真回归」直接矛盾。修后：失败轮不进样本，失败值原样
-        # 落回 judged rows 判红（fail-loud，对照面 = _calibrated_rows 对
+        # 落回 judged rows 判红（fail-loud，对照面 = _calibration_ratios 对
         # 标定异常 assertIsNone 同款）；runs 登记如实回显含失败轮。
         seq = iter([[dict(self.row, ms=-1.0)], [dict(self.row, ms=0.11)]])
         judged, flips = median_confirm_rows(
@@ -956,6 +1248,19 @@ class TestLoadSensitiveConfirm(unittest.TestCase):
         self.assertNotIn("非等比", lines[0])
         # 绿行不进诊断
         self.assertEqual(window_diagnostic_lines([warm], base, 1.0), [])
+
+    def test_variance_targets_excluded_from_confirm_face(self):
+        # 负向钉（评审必改 2026-11-30 S_eff=85）：VARIANCE_TARGETS 三行不得
+        # 进 LOAD_SENSITIVE_ROWS/确认面——variance-5 中位已是同形判（红即
+        # 持续），确认面的 2 次单轮会把 5 轮中位稀释成 3 值中位=裁决稀释
+        # （2026-11-24 封闭裁决：再次破线走代码修复路径，不借确认面放宽）；
+        # 且确认跑复用首跑同一对比率，对「探针比率先于窗态翻转」类红签名
+        # 无矫正力。修前 cmd_circles_perscope_full_reread 曾误入一日（2026-
+        # 11-29 组修批）——本钉拦注释腐化与误入再犯。
+        overlap = set(VARIANCE_TARGETS) & set(LOAD_SENSITIVE_ROWS)
+        self.assertEqual(overlap, set(),
+                         "VARIANCE_TARGETS 行混入确认名单（5 轮中位被 3 值"
+                         "中位稀释=封闭裁决反向）：%s" % sorted(overlap))
 
 
 class TestMutation(unittest.TestCase):
@@ -1124,7 +1429,15 @@ class TestLive(unittest.TestCase):
         对基线登记值出比率（calibration_factor side="cpu"/"io"）。标定行
         缺席 fail-loud（宁停不凑——旧 cal[0] 静默兜底会让标定块与靶名漂移
         成假绿）；比率超出 clamp 窗 = 环境异常如实报（assertIsNone 红，
-        不硬凑折算）；基线无标定块（旧 schema）→ 比率 1.0 原语义。"""
+        不硬凑折算）；基线无标定块（旧 schema）→ 比率 1.0 原语义。
+        佐证坍缩（评审必改 2026-12-01 ④）：两轴比率各被独立非受判探针
+        （无产品代码，_blindspot_probe_ms 同窗实测）佐证——judged>1 而独立
+        探针不佐证 = 抬升来自标定靶自身代码路径（自证自护盲区），坍缩 1.0
+        原样判（corroborated_ratio），回归行按原始 2× 红进代码修复通道；
+        独立探针自身出窗/测量失败同样 assertIsNone 红（宁停不凑）——出窗
+        红**先过探针自身确认口径**（评审必改 2026-12-01 S_eff=60 ⑤：
+        blindspot_probe_confirmed 首跑出窗补跑取全轮中位重判，单窗毛刺
+        不再当场终止；中位仍出窗照常红，翻转打印留账）。"""
         cal = self._run_bench("%s,%s" % (CALIBRATION_ONLY, CALIBRATION_IO_ONLY))
         self.assertTrue(any(r["target"] == CALIBRATION_ONLY for r in cal),
                         "标定输出缺 CPU 靶行：%s" % cal)
@@ -1136,19 +1449,21 @@ class TestLive(unittest.TestCase):
         io_ratio, io_warn = calibration_factor(io_ms, side="io")
         self.assertIsNone(warn, warn)   # 环境异常（比率出窗）不许静默折算
         self.assertIsNone(io_warn, io_warn)
+        # 独立探针佐证（同窗实测——与标定靶跑在同一窗口，机器态证据同源；
+        # 出窗红走探针自身确认口径，见 PROBE_CONFIRM_ROUNDS 块注）：
+        cpu_ind, ind_warn, cpu_pnote = blindspot_probe_confirmed("cpu")
+        io_ind, io_ind_warn, io_pnote = blindspot_probe_confirmed("io")
+        for n in (cpu_pnote, io_pnote):
+            if n:
+                print("ⓘ " + n)
+        self.assertIsNone(ind_warn, ind_warn)
+        self.assertIsNone(io_ind_warn, io_ind_warn)
+        ratio, note = corroborated_ratio(ratio, cpu_ind, "cpu")
+        io_ratio, io_note = corroborated_ratio(io_ratio, io_ind, "io")
+        for n in (note, io_note):
+            if n:
+                print("ⓘ 标定盲区保护：" + n)
         return ratio, io_ratio
-
-    def _calibrated_rows(self, names: list[str]) -> list[dict]:
-        """实跑 + 环境标定折算（M8-G1 终审裁决 (a) 落地，2026-11-25；两轴扩
-        评审必改 2026-11-28 第2轮）：先同跑两标定靶得 CPU/I-O 两比率，实跑
-        行按资源轴路由折算（stat 行 I/O 比率、其余 CPU 比率——_apply_
-        calibration）后过原 violations()（上限语义逐字节不变：登记上限×比率
-        ≡ 实测/比率 对登记上限；斜率行豁免折算，语义见 _calibrated_row 注
-        ——评审必改 2026-11-28）。比率超出 clamp 窗 = 环境异常如实报
-        （测试红，不硬凑折算）；基线无标定块（旧 schema）→ 比率 1.0 原语义。
-        标定靶单独跑（微基准 ~秒级，不在受测靶的负载面内）。"""
-        cpu_ratio, io_ratio = self._calibration_ratios()
-        return _apply_calibration(self._live_rows(names), cpu_ratio, io_ratio)
 
     def test_cheap_targets_live_within_2x(self):
         cpu_ratio, io_ratio = self._calibration_ratios()

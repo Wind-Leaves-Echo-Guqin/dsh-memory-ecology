@@ -3,13 +3,21 @@
 
 分组（与交付物一一对应）：
   1. core         tests/test_core.py          核心：四门/圈/包/数据安全
+     （已知 flake 形态，2026-12-01 登记一次、定性有界（评审必改）：当日组
+      闸门一次红（90/91、余组全绿），定性 flake 须**两见**——隔离复跑绿
+      且同窗全量门复跑绿；单凭隔离复跑绿不得洗白（隔离脱离全量门并发负
+      载，core 是 ①红线必杀探针所在组，负载敏感的真回归可能只在门内现
+      形）。本登记以一次红为限：core 第二次组红不得再引用本条，必须凭组
+      红诊断面（组红时打印 FAIL:/ERROR: 行 + 原始输出末段，且完整输出自动
+      落盘 gate_fail_<组>_<时戳>.log——gitignored 审计物）归因到用例闭环，
+      不得再以「明细丢失」结案。）
   2. plugin       plugin/test_plugin.mjs      插件：目录稳定/fail-open/多圈/渲染一致
      （已知 flake 形态，2026-11-17 评审登记：T11 `gate 1` 曾在全量门内一次
       失败、隔离复跑两遍均绿（-k plugin 与 node test_plugin.mjs 30/30），
       判环境性抖动非回归——复现时先隔离复跑本组，绿即按 flake 处理，
       别当回归追。）
   3. compat       tests/test_compat.py        与旧 Hermes 线数据面的兼容/只读挂载
-  4. sa-contract  tests/test_sa_contract.py   sa 兼容契约：no-role 基线逐字节重放（必绿，M0-G3-3）
+  4. sa-contract  tests/test_sa_contract.py   sa 兼容契约：no-role 基线逐字节重放 + role 套件 enforcement（必绿，M0-G3-3）
   5. regress      tests/test_regressions.py   回归（含多生态圈）
   6. equiv        tests/test_scanner_equivalence.py  版本扫描器 vs re/json 的等价 harness
   7. concurrency  tests/test_concurrency.py   多进程并发只追加（--fast 跳过）
@@ -178,8 +186,10 @@ GROUPS = [
     # PII 双面防护契约（M5-G1-1/2 评审必改补钉）：写入面拒收（deposit/integrate、
     # quarantine 留账、指纹幂等/OSError 回执）与注入面掩码网关（inject + 全
     # wire 面 catalog/search/load、V4 前缀封存稳定、v2 七族真阳真阴）只有这套
-    # 能拦——未注册进 GROUPS 时全量 33/33 绿不含该文件，机制钉子只在有人记得
-    # 手跑时才执行（S18-a 实证：python -I run_tests.py -k pii 报 0 组匹配）。
+    # 能拦——未注册进 GROUPS 时全量门绿不含该文件，机制钉子只在有人记得
+    # 手跑时才执行（S18-a 实证：python -I run_tests.py -k pii 报 0 组匹配；
+    # 组数口径以 GROUPS 实数为准，本注释不落具体数字——落地即过时（2026-12-01
+    # 评审必改④），原注「全量 33/33 绿」是旧树组数的过时基线，勿再引用）。
     # 与上方 r4-*/fts-* 条目同款理由：契约测试必须入组，全量门才拦得住。
     ("pii-planes", [PY, str(REPO / "tests" / "test_pii_planes.py")], REPO, 300),
     # vault 根模式契约（M5-G2-1）：store 写读挂点透明（密文落盘明文进内存）、
@@ -558,6 +568,10 @@ GROUPS = [
                     "--suite", "blast-radius"], REPO, 600),
     ("eval-sea-ablation", [PY, str(REPO / "tools" / "eval.py"),
                            "--suite", "sea-ablation"], REPO, 600),
+    # sea-ablation 不落 evals/registry.json 维度行（2026-11-30 评审登记的显式
+    # 搁置，非静默缺席）：蓝图 §9 r3 无此维，恰 47 维是冻结对账面
+    # （registry.validate+test_eval_registry 拦增删维，落行=解冻）——待蓝图
+    # 升级批次合轴；evals/registry.json note 字段同款留账。
     # GROUPS 注册面 × git 索引对账钉（2026-12-01 评审必改①建议项）：任何注册
     # 组引用的 tests/*.py 未入库即红——「注册先行、判据面滞留 ??」同型债
     # （test_metrics.py 先例：fresh-clone 树必走 689-693 env_missing）在门内
@@ -713,7 +727,20 @@ def main() -> int:
             allout = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()
             fails = [x.strip() for x in allout
                      if x.lstrip().startswith(("FAIL:", "ERROR:"))]
-            tail = fails[:8] if fails else allout[-4:]
+            # 组红日志保留诊断面（2026-11-30 评审必改）：组红时只裁 FAIL:/
+            # ERROR: 打头行，曾把组自设的窗口诊断与行级明细一并截掉（本轮
+            # bench-guardrail 红时门级只剩一行裸 FAIL，无行号无数值，归因
+            # 只能靠隔离重跑补证）——索引行之外再带原始输出末段（assert
+            # 明细/窗口诊断就在末段），单次门跑自身可归因。
+            if fails:
+                tail = fails[:8]
+                for line in allout[-12:]:
+                    s = line.strip()
+                    if s and s not in tail:
+                        tail.append(s)
+                tail = tail[:16]
+            else:
+                tail = allout[-4:]
             # S18-d：unittest 整文件被 skip 时 exit 0 但 `Ran 0 tests`——假绿拦截。
             m = re.search(r"Ran (\d+) tests?", "\n".join(allout))
             # 数量轴执行面计数（unittest 组口径；node/eval 套件形态不计，见六轴块）
@@ -725,6 +752,18 @@ def main() -> int:
             print("\r✅ %-12s %5.1fs" % (name, dt) if ok
                   else "\r❌ %-12s %5.1fs (exit=%s)" % (name, dt, r.returncode))
             if not ok:
+                # 组红完整输出落盘（评审建议 2026-12-01：tail 16 行截断可丢
+                # FAILED 汇总行——下一轮组红是唯一归因机会，完整输出必须可回
+                # 看；文件名带组名+时间戳，*.log 已 gitignore=审计物不入库；
+                # 落盘失败只降级为「仅上方诊断面」，不改变判红本身）。
+                try:
+                    dump = REPO / ("gate_fail_%s_%s.log"
+                                   % (name, time.strftime("%Y%m%d-%H%M%S")))
+                    dump.write_text((r.stdout or "") + (r.stderr or ""),
+                                    encoding="utf-8")
+                    print("     组红完整输出已落盘：" + dump.name)
+                except OSError as e:
+                    print("     组红完整输出落盘失败（%s）——仅剩上方诊断面" % e)
                 for line in tail:
                     print("     " + line)
             results.append((name, ok, "\n".join(tail)))

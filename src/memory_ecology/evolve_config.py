@@ -1,6 +1,10 @@
 """evolve_config —— ㊲ 检索配置自进化：提案（config diff）+ guard + apply 写回
 + rollback（M8-G1-2；真源 docs/超越SOTA蓝图-v3.5.0-设计.md §4㊲ + §5 验收
-矩阵行 ㊲「+10% ∧ held-out 零回归；propose-only 默认；坏提案必滚」）。
+矩阵行 ㊲「+10% ∧ held-out 零回归；propose-only 默认；坏提案必滚」；验收
+口径两条挂上限表·㊲ 守卫条款 docs/竞品上限表时效性刷新-2026-11-21.md:416
+「五步闭环+held-out 分割+propose-only 默认」——config 写回 diff 测试与
+guard 注入必滚是该条款在本模块的可执行化身，tests/test_evolve_config.py
+C2/B2 组号）。
 
 **验收口径 ↔ 交付面**（五步闭环「度量→提案→guard→应用→回滚」中本模块承载
 后四步的原语；上一轮反馈钉的两条各有其钉，tests/test_evolve_config.py 组号）：

@@ -258,7 +258,13 @@ _EXTERNAL_SUITE_MODULES = {
     "multihop": "multihop",   # ③ 双对照 eval（registry ③ 命令=--suite multihop；
                               # M2-G2-2 授权登记——模块同名，无别名映射）
     "sea-ablation": "sea_ablation",   # 海消融对照（开 vs 关；M2-G3-2 授权登记——
-                                      # 套件名连字符→模块名下划线，无别名回退）
+                                      # 套件名连字符→模块名下划线，无别名回退）。
+                                      # registry 无此行=显式搁置非缺席（2026-11-30
+                                      # 评审登记）：蓝图 §9 r3 无此维、恰 47 维是
+                                      # 冻结对账面（registry.validate 拦增删维），
+                                      # 落行=解冻，待蓝图升级批次合轴——本分发面
+                                      # +run_tests.py eval-sea-ablation 组是其
+                                      # 命令单源
     "blast-radius": "blast",  # ㊱ 变更影响分析（registry ㊱ 命令=--suite
                               # blast-radius；M2-G3-1 授权登记——模块同名）
     "blast": "blast",         # ㊱ 别名（工作项 M2-G3-1 最小验证入口 --suite
@@ -294,6 +300,97 @@ _EXTERNAL_SUITE_MODULES = {
                               # eval（registry ⑰ 命令=--suite crash；M5-G3-4
                               # 授权自注册——同上「谁家的套件谁注册」先例，
                               # 模块同名，无别名回退）
+    "bootstrap": "bootstrap",  # ㊵ 团队冷启动（registry ㊵ 命令=--suite bootstrap；
+                              # M6-G2-4 授权自注册（dwfq-d6110370-1）——同上
+                              # 「谁家的套件谁注册」先例，模块同名，无别名回退）
+    "curriculum": "curriculum",  # ㊼ 自动课程（registry ㊼ 命令=--suite curriculum；
+                              # M7-G1-2 授权自注册（dwfq-83f5e66e-2）——同上
+                              # 「谁家的套件谁注册」先例，模块同名，无别名回退）
+    "skills": "skills",       # ⑬ 技能蒸馏闭环（registry ⑬ 命令=--suite skills；
+                              # M7-G1-1 授权自注册（dwfq-83f5e66e-1）——同上
+                              # 「谁家的套件谁注册」先例，模块同名，无别名回退）
+    "poignancy": "poignancy",  # ㊻ 任务显著性三源赋值（registry ㊻ 命令=
+                              # --suite poignancy；M7-G2-3 授权自注册——授权=
+                              # 先例链「谁家的套件谁注册」（M3-G2-1→M5-G1-2→
+                              # M6-G2-4→M7-G1 系列）+ 工作项 M7-G2-3 自含权限；
+                              # **无 dwfq 号**——dwfq 号仅在实施者升级提问时
+                              # 签发，本处按先例直接落地未升级（2026-11-23
+                              # 评审必改补注记，授权路线以此为准）。模块同名，
+                              # 无别名回退）
+    "persona": "persona",     # ⑭ 工作区画像（registry ⑭ 命令=--suite persona；
+                              # M7-G2-1 授权自注册——授权=先例链「谁家的套件
+                              # 谁注册」（M3-G2-1→M5-G1-2→M6-G2-4→M7-G1 系列）
+                              # + 工作项 M7-G2-1 自含权限；**无 dwfq 号**——
+                              # dwfq 号仅在实施者升级提问时签发，本处按先例
+                              # 直接落地未升级（2026-11-23 评审必改补注记，
+                              # 授权路线以此为准）。模块同名，无别名回退；
+                              # 工作项最小验证命令即
+                              # --suite persona，机制层 src/memory_ecology/
+                              # persona.py，判据面见 evals/persona.py docstring）
+    "evolve": "evolve",       # ㊲ 检索配置自进化·五步闭环（registry ㊲ 命令=
+                              # --suite evolve；M8-G1-1 授权自注册——同上
+                              # 「谁家的套件谁注册」先例，模块同名，无别名
+                              # 回退；机制层 src/memory_ecology/evolve.py，
+                              # 判据面见 evals/evolve.py docstring）
+    "instinct": "instinct",   # ㊷ 习惯置信度学习（registry ㊷ 命令=--suite
+                              # instinct；M7-G2-2 授权自注册（dwfq-ce38dc52-1）
+                              # ——同上「谁家的套件谁注册」先例，模块同名，
+                              # 无别名回退）
+    "screenqa": "screenqa",   # ㊳ 屏幕活动/视觉记忆（registry ㊳ 命令=--suite
+                              # screenqa；M7-G3-2 授权自注册——授权=先例链
+                              # 「谁家的套件谁注册」（M3-G2-1→M7-G2 系列）+
+                              # 工作项最小验证命令即 --suite screenqa（自含
+                              # 权限，persona 同款注记）；**无 dwfq 号**——
+                              # dwfq 号仅在实施者升级提问时签发。模块同名，
+                              # 无别名回退；机制层 src/memory_ecology/
+                              # screenforensics.py，判据面见 evals/screenqa.py
+                              # docstring；规模轴速率由 G3-1
+                              # bench attachment_retention@20k 出数）
+    "multimodal": "multimodal",  # ⑫ 跨模态记忆（registry ⑫ 命令=--suite
+                              # multimodal；M7-G3-1 授权自注册——授权=先例链
+                              # 「谁家的套件谁注册」（M3-G2-1→M7-G2 系列）+
+                              # 工作项自含权限（persona 同款注记）；**无 dwfq
+                              # 号**——dwfq 号仅在实施者升级提问时签发。模块
+                              # 同名，无别名回退；机制层 src/memory_ecology/
+                              # attachment.py，判据面见 evals/multimodal.py
+                              # docstring；规模轴速率由本项 bench
+                              # attachment_ingest@20k / attachment_retention@20k
+                              # 出数）
+    "model-tiers": "model_tiers",  # ㉛ 三档对照表（registry ㉛ 命令=--suite
+                              # model-tiers；M7-G4-2 授权自注册——授权=先例
+                              # 链「谁家的套件谁注册」（M3-G2-1→M7-G3 系列）
+                              # + 工作项最小验证命令即 --suite model-tiers
+                              # （自含权限，persona 同款注记）；**无 dwfq
+                              # 号**——dwfq 号仅在实施者升级提问时签发。模块
+                              # 同名（连字符→下划线），无别名回退；机制层
+                              # training/（冻结数据+两件判别模型训练 recipe
+                              # +开放权重），判据面见 evals/model_tiers.py
+                              # docstring）
+    "multilingual": "multilingual",  # ㊶ 多语言端到端保留（registry ㊶ 命令=
+                              # --suite multilingual；M7-G4-5 授权自注册——授权=
+                              # 先例链「谁家的套件谁注册」（M3-G2-1→M7-G3 系列）
+                              # + 工作项自含权限（persona 同款注记）；**无 dwfq
+                              # 号**——dwfq 号仅在实施者升级提问时签发。模块同名，
+                              # 无别名回退；机制层 src/memory_ecology/tokenize.py，
+                              # 判据面见 evals/multilingual.py docstring）
+    "xafs": "xafs_harness",   # ㊺ xAFS token 效率·公开 harness（registry ㊺ 命令=
+                              # --suite xafs；M7-G4-4 授权自注册 dwfq-ce38dc52-1
+                              # ——同上「谁家的套件谁注册」先例。模块名不等：
+                              # xafs→evals.xafs_harness（蓝图 ㊺ 原文「evals/xafs
+                              # 入仓」的 harness 主体，supermemory 同台适配器
+                              # evals/adapters_supermemory.py 由其消费），无别名
+                              # 回退；机制层 src/memory_ecology/inject.py 组装
+                              # 管线，判据面见 evals/xafs_harness.py docstring）
+    "selfimprove": "selfimprove",  # ㊹ 自改进 harness（registry ㊹ 命令=
+                              # --suite selfimprove；M8-G2-3 授权自注册——授权=
+                              # 先例链「谁家的套件谁注册」（M3-G2-1→M8-G1-1）+
+                              # 工作项最小验证命令即 --suite selfimprove（自含
+                              # 权限，persona 同款注记）；**无 dwfq 号**——
+                              # dwfq 号仅在实施者升级提问时签发。模块同名，无
+                              # 别名回退；机制面=evolve_config/evolve/recipe/
+                              # review（四级补丁的已落库面），判据面见
+                              # evals/selfimprove.py docstring；语料
+                              # evals/corpora/improve_tasks_v1/）
     "skill-refresh": "skill_refresh",  # ⑬续 技能翻新闭环两期漂移量化门
                               # （registry ⑬续 命令=--suite skill-refresh；
                               # M9-G2 组修批授权自注册——授权=该评审必改条目

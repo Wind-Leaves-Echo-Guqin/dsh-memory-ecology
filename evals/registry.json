@@ -1,7 +1,7 @@
 {
   "version": "v3.5.0",
   "source": "docs/超越SOTA蓝图-v3.5.0-设计.md §0 等级总账 + §9 证明口径总表（r3，2026-11-12）",
-  "note": "47 维证明口径注册表。command 是该维的主口径（可解析、可跑）；判据全文以 criteria 为准（蓝图 §9 判据列逐字保留）。部分引用的 eval 套件/测试文件属 M0 后续批次，落地前该行记『口径已挂、命令未通』，不虚报达成。",
+  "note": "47 维证明口径注册表。command 是该维的主口径（可解析、可跑）；判据全文以 criteria 为准（蓝图 §9 判据列逐字保留）。部分引用的 eval 套件/测试文件属 M0 后续批次，落地前该行记『口径已挂、命令未通』，不虚报达成。组判据套件 sea-ablation（evals/sea_ablation.py，M2-G3-2）不在本表：蓝图 §9 r3 无此维，恰 47 维是冻结对账面（registry.validate+test_eval_registry 拦增删维），落行=解冻——显式搁置待蓝图升级批次合轴；其命令单源=tools/eval.py 分发面+run_tests.py eval-sea-ablation 组（双轨差异 2026-11-30 评审登记，非静默缺席）。",
   "dims": [
     {
       "glyph": "①",
@@ -77,8 +77,8 @@
       "glyph": "⑪",
       "name": "记忆生命周期管理",
       "grade": "B",
-      "command": "python tools/eval.py --suite slo-injection",
-      "criteria": "SLO 注入+遍历；sla-violated 必红"
+      "command": "python tests/test_slo_contract.py",
+      "criteria": "SLO 注入+遍历；sla-violated 必红（契约测试判定面，M8-G1-4：tests/test_slo_contract.py T-Traversal 遍历+T-Inject 注入必红；2026-11-24 评审必改：原 --suite slo-injection 为死分发，改指已存在的契约测试——isolation/leak matrix 同款命令形态）"
     },
     {
       "glyph": "⑫",
@@ -133,7 +133,7 @@
       "glyph": "⑲",
       "name": "记忆编辑与人工修正",
       "grade": "B",
-      "command": "python tools/eval.py --suite edit-review",
+      "command": "python tests/test_review.py",
       "criteria": "并发编辑 CAS 必拒；terminal 不可改；延迟选项可配；review e2e"
     },
     {
@@ -225,8 +225,8 @@
       "glyph": "㉜",
       "name": "库内管线模型路由与决策模型",
       "grade": "B",
-      "command": "python tools/eval.py --suite router-contract",
-      "criteria": "路由三态断言；成本落账"
+      "command": "python tests/test_routes.py",
+      "criteria": "路由三态断言；成本落账（契约测试判定面，M8-G1-3：tests/test_routes.py 三态逐态钉+route_cost 落账对账；2026-11-24 评审必改：原 --suite router-contract 为死分发，改指已存在的契约测试）"
     },
     {
       "glyph": "㉝",
@@ -311,7 +311,7 @@
       "name": "自改进 harness（mods 类）",
       "grade": "C",
       "command": "python tools/eval.py --suite selfimprove",
-      "criteria": "四级补丁（含 L4 代码补丁 worktree 隔离全量套）；≥70% 接受+红线零违例；对抗补丁必拒留账；自动回滚演示；propose-only 默认"
+      "criteria": "四级补丁生命周期全链（L1-L3 声明面 + L4 编辑任务走 ⑲ review 面——语料 L4 是编辑形态；L4 **代码补丁**的 worktree 隔离全量套判据接线显式留账，接线批落地前 ㊹ 判据不对「L4 代码补丁全链」背书）；≥70% 接受+红线零违例；对抗补丁必拒留账；自动回滚演示；propose-only 默认"
     },
     {
       "glyph": "㊺",

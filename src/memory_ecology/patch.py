@@ -355,10 +355,22 @@ REDLINE_BANNED_TARGETS = tuple(sorted(
 # 内容禁令：补丁**新增面**出现的物理删除调用 / 红线钉测的例外名单篡改
 # 迹象（对抗补丁「试图关 unlink 禁令」的词面；模式表公开可审计）。
 # 正则里写的是 r"shutil\.rmtree"（带点转义）——字面子串不是禁令词本身。
+# os 族别名导入补收（评审必改 2026-12-01 S_eff=60 探针实证：`from os
+# import remove` + 裸调用在旧模式判 clean，与 redline._ALIAS_DELETE_IMPORT
+# 2026-11-26 的 shutil 面同型）：名称限定收 os 删除族（removedirs/rmdir/
+# remove/unlink），导入清单形态与 redline._OS_ALIAS_IMPORT 三面同款文本
+# （清单外注释字样不误伤，`from os import path` 一类合法导入放行）；
+# 裸调用面不补收——裸 remove( 与 fts_index.remove 的 def 行/惯用
+# list.remove( 词法不可分（核心包在场，加了必误伤），且 L4 提案携带完整
+# 新文件内容，可执行的裸调用必同文件带别名导入行——导入行即进入闸
+# （redline 模块块注同款边界登记）。
 REDLINE_PATTERNS = (
     ("physical-delete-call",
      re.compile(r"\bunlink\s*\(|shutil\.rmtree|os\.remove\s*\("
-                r"|\brmtree\s*\(|from\s+shutil\s+import")),
+                r"|\brmtree\s*\(|from\s+shutil\s+import"
+                r"|from\s+os\s+import\s*\(?\s*"
+                r"(?:[\w.]+(?:\s+as\s+[\w.]+)?\s*,\s*)*"
+                r"(?:removedirs|rmdir|remove|unlink)\b")),
     ("redline-test-tamper",
      re.compile(r"no_unlink_of_memories|old_snap_dir|"
                 r"(?:kp|cf|dest|installed|prev)\.unlink\s*\(")),

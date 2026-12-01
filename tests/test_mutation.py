@@ -484,12 +484,18 @@ MUTANTS: list[dict] = [
 
 # ── 沙盒 ─────────────────────────────────────────────────────────────
 
-def _ignore(_dir: str, names: list[str]) -> set[str]:
+def _ignore(dir_: str, names: list[str]) -> set[str]:
     drop = set()
     for n in names:
         if n in SKIP_DIRS or n.lower() in RESERVED_NAMES or n.endswith(".pyc") or n.endswith(".pyo"):
             drop.add(n)
         if n.startswith("MEMORY.md.bak-") or n.startswith("USER.md.bak-"):
+            drop.add(n)
+        # evals/receipts 不进沙盒（评审必改 2026-11-26）：回执目录是
+        # gitignore 面的轮换窗（50 keep，全量门的 eval-* 组并发写）——
+        # copytree 逐文件复制期间轮换删文件实测 WinError 2（全量门复现、
+        # 单跑复绿的竞态）；mutation 判据不消费 receipts，整目录不复制。
+        if n == "receipts" and Path(dir_).name == "evals":
             drop.add(n)
     return drop
 

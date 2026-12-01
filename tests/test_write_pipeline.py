@@ -722,6 +722,78 @@ class TestWritePipelineIdempotency(Base):
         self.assertEqual(p.flush_md(), 0)
         self.assertEqual(p.commit(), 0)
 
+    def test_discard_decrements_watermark_by_removed(self):
+        """discard(fp) 摘除失败班的缓冲 md 行+暂存行，水位**按摘除量递减**
+        （第4轮评审必改③：整条清零会把其余班的未提交行藏出 flush_limit
+        视野——flush 被推迟、崩溃窗口拉大）；fp="" 整班作废才置 0。"""
+        p = self.pipe(flush_limit=100)
+        r1 = p.deposit("global", "semantic", "留班一", session="s")
+        r2 = p.deposit("global", "semantic", "作废班二", session="s")
+        r3 = p.deposit("global", "semantic", "留班三", session="s")
+        self.assertTrue(r1["ok"] and r2["ok"] and r3["ok"])
+        p.discard(r2["fp"])
+        self.assertEqual(p._rows, 2, "水位按摘除量递减，不整条清零")
+        p.flush()
+        self.assertEqual(len(self.pending_lines()), 2,
+                         "被摘的班不落 md，其余两班照常收口")
+        conn = Root(self.root_path).connect()
+        try:
+            self.assertEqual(self.staged(conn), 0)
+        finally:
+            conn.close()
+        p2 = self.pipe(flush_limit=100)
+        p2.deposit("global", "semantic", "整班甲", session="s")
+        p2.deposit("global", "semantic", "整班乙", session="s")
+        p2.discard()
+        self.assertEqual(p2._rows, 0)
+        self.assertEqual(p2.flush_md(), 0)
+
+    def test_discard_delete_failure_keeps_buffer_and_staging_consistent(self):
+        """discard 路暂存 DELETE 失败（评审必改 2026-11-27 组修第四轮②）：
+        原序先摘缓冲 md 行+递减水位、后 DELETE 且失败静默吞——「md 已摘、
+        暂存行存活」分叉态下 flush commit 把失败班 candidate_stage 行留到
+        重启，replay_pending 按「fp 不在 pending md」把 abort 已宣称作废的
+        候选无声重写复活成指向无行附件的孤儿（chain() 报 missing），零错误
+        痕迹。收口=DELETE 先行、失败即整函数放弃：缓冲与暂存行**同生共死**
+        （_md/_rows/staged 三方同态），replay 按 fp 在场幂等排空、不复活。"""
+        p = self.pipe(flush_limit=100)
+        r_aborted = p.deposit("global", "semantic", "作废班甲", session="s")
+        r_kept = p.deposit("global", "semantic", "留班乙", session="s")
+        real = p._connection()
+
+        class _NoDelete:
+            # execute/executemany 全拦（discard 走 execute、flush_md 的 drain
+            # 走 executemany——只拦一个会让 flush 顺路把暂存行排空，钉不到
+            # 失败态）；其余属性透传真连接（commit 等）。
+            def __getattr__(self, name):
+                return getattr(real, name)
+
+            def execute(self, sql, *args, **kwargs):
+                if sql.startswith("DELETE"):
+                    raise sqlite3.OperationalError("database is locked")
+                return real.execute(sql, *args, **kwargs)
+
+            def executemany(self, *args, **kwargs):
+                raise sqlite3.OperationalError("database is locked")
+
+        p._conn = _NoDelete()
+        p.discard(r_aborted["fp"])   # 不抛：DELETE 失败即放弃，缓冲原样保留
+        self.assertEqual(p._rows, 2, "DELETE 失败则摘除不生效，水位原样")
+        self.assertIn(r_aborted["fp"],
+                      [fp for f in p._md for fp, _l in p._md[f]],
+                      "缓冲 md 行与暂存行同生共死（绝不先摘后吞）")
+        n = p.flush()   # DELETE 全程失败也不抛（排空面吸收契约既有）
+        self.assertEqual(n, 2, "md 批照常落盘——失败班痕迹显式滞留 pending")
+        conn = Root(self.root_path).connect()
+        try:
+            self.assertEqual(self.staged(conn), 2,
+                             "暂存行存活（DELETE 失败不可撤，与 md 同态）")
+            r = store.replay_pending(conn, self.root_path)
+            self.assertEqual((r["drained"], r["replayed"]), (2, 0), r)
+        finally:
+            conn.close()
+        p.close()
+
 
 class TestWritePipelineDurable(Base):
     """durable 口径：单行 commit + md 即时落盘，无「已提交未落 md」窗口。"""

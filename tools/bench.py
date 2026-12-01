@@ -62,6 +62,18 @@
     型靶（vec 回填/warm p50，见 _FRESH_ROUND 注）逐轮绕过缓存重测——否则
     第 2..N 轮复用第 1 轮读数，输出 range=0.0，把「只测一轮」谎报成
     「N 轮完美复现」（评审必改实锤）。
+  · 护栏消费方注意（评审必改 2026-11-27 第二/三轮，判据实现在
+    tests/test_bench_guardrail.py）：fts_query@*_warm 四行及读侧轮换红族
+    （hybrid_query@50k×{cold,warm}、hit_stats_groupby_growth 族、
+    vec_query@50k_partitioned、health_double_read_detail——全集见
+    LOAD_SENSITIVE_ROWS，逐行翻转凭证随名单登记）是**负载敏感行**——
+    同命令多窗 1-3 绿 : 1-3 红的窗级翻转（翻转单位=窗口整段；负载窗
+    50k/1M_warm 中位持续 ~2.2× 而同窗纯 CPU 标定靶仅 1.18-1.27×，非等比=
+    ⑪⑥「持续性 I/O 环境态」签名；三态 probe 同窗 0.127/0.138/0.141 证
+    代码无罪）。护栏侧按「首跑红→3 跑中位确认」收口（
+    LOAD_SENSITIVE_ROWS/median_confirm_rows）+ 中位仍红时窗口诊断打印
+    （报告面不放行）——单跑本工具拿到的该族单轮值不构成回归结论，复跑
+    取中位再判。
 """
 from __future__ import annotations
 
@@ -1285,6 +1297,229 @@ def bench_scale_curve() -> list[dict]:
         "普通 2× 在亚毫秒 p50 拟合的斜率上噪声脆弱）")]
 
 
+# ── ⑫/㊳ 附件管线两靶（M7-G3-1 追加）：20k 量级 ingest/清理速率 ──────────
+#
+# registry ⑫「20k 速率发布（bench attachment_ingest@20k）」与 ㊳「20k 清理
+# 速率（bench attachment_retention@20k）」的 bench 落点（MIRIX 量级 20,000
+# 附件）。机制单源 attachment.py：sha256 内容寻址+六模态统一管线+caption
+# 宿主供给入 FTS5/门①（eco[vision] 自动生成是 extra 档，core 缺席=旗标关
+# ——速率口径不含模型调用）。与 fts_ingest 同款单发口径（整批墙钟，无预热
+# ——一次性批作业）；两靶同沙盒同语料（建一次缓存，retention 复用 ingest
+# 的沙盒；--variance N>1 时逐轮重置重摄——tombstone 是终态行，不重置第
+# 2..N 轮扫零行就是假读数，_FRESH_ROUND 纪律同 _VEC_BUILD）。
+
+ATTACH_N = 20_000        # 附件规模锚点（registry ⑫/㊳：MIRIX 量级 20,000）
+ATTACH_BYTES = 1024      # fixture 载荷字节（小二进制档——截图/trace 片段的典型档）
+_ATTACH_SUFFIXES = ("txt", "pdf", "png", "wav", "mp4", "trace")  # 六模态轮转
+_ATTACH_STATE: dict = {}   # {"sb","inbox","captions"}（建一次；量纲不在计时区外泄）
+# retention 账行谓词（单一事实源）：retention 每清一行附件就落一行 sys prune
+# 账行（note 前缀 attachment-tombstone），_attach_wipe 的清账与
+# bench_attachment_retention 出口四计数的累计口径必须同一份谓词——两处各写
+# 一份就是漂移温床（评审必改 2026-11-28 的根因之一：清账面漏掉了计数面）。
+_ATTACH_PRUNE_WHERE = ("gate='sys' AND action='prune' AND "
+                       "note LIKE 'attachment%'")
+
+
+def _attach_corpus() -> dict:
+    """20k 附件 fixture（确定性字节+宿主供给 caption；计时区外建一次缓存）。"""
+    if _ATTACH_STATE:
+        return _ATTACH_STATE
+    sb = Sandbox("attach", init=False)
+    inbox = sb.base / "inbox"
+    inbox.mkdir(parents=True, exist_ok=True)
+    captions = []
+    for i in range(ATTACH_N):
+        f = inbox / ("fixture-%05d.%s" % (i, _ATTACH_SUFFIXES[i % 6]))
+        f.write_bytes(random.Random(SEED + 7 + i).randbytes(ATTACH_BYTES))
+        captions.append("附件基准 %d：%s%s 的现场留档。"
+                        % (i, _POOL[i % len(_POOL)], _POOL[(i * 7) % len(_POOL)]))
+    _ATTACH_STATE.update({"sb": sb, "inbox": inbox, "captions": captions})
+    return _ATTACH_STATE
+
+
+def _attach_wipe(sb: Sandbox) -> None:
+    """回到空账起点（--variance N>1 逐轮重测用）：attachment 表/FTS 行/二进制/
+    候选文件/本轮 prune 账行全清——tombstone 与内容寻址二进制都是终态，不重置
+    就没得可测。裸沙盒（--only 单跑且写路径从未走过）没有 candidate_stage 表
+    ——DROP IF EXISTS 同款存在性守卫，缺表不是错（评审①附带项，--variance≥2
+    单跑实测在 DELETE 处撞 no such table）。
+
+    prune 账行同清（评审必改 2026-11-28）：retention 每轮落 ATTACH_N 行 sys
+    prune 账行，出口四计数按 ledger_events 全量累计钉死 ==ATTACH_N——漏清则
+    第 2 轮累计翻倍必炸（--variance 2 attachment_retention@20k 实测
+    ledger-prunes=40000 ≠ (0,20000,20000,20000)），与靶注/模块头注「--variance
+    N>1 逐轮重置」自相矛盾。合成沙盒无审计诉求（评审批注原话），链行随账行
+    同清——ledger_chain.event_rowid 钉本批账行 rowid，只删账行会留悬空链行
+    （verify_chain 平白注记缺口）；两表同出 ledger.open_rw 一次引导
+    （_SCHEMA+_LEDGER_EVENTS_SCHEMA+_LEDGER_CHAIN_SCHEMA 同一列表），在场性
+    同进退，守卫一份即够。"""
+    from memory_ecology import fts_index
+    conn = paths.connect(sb.db)
+    try:
+        conn.execute("DROP TABLE IF EXISTS attachment")
+        conn.execute("DROP TABLE IF EXISTS %s" % fts_index.FTS_TABLE)
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                        "AND name='candidate_stage'").fetchone():
+            conn.execute("DELETE FROM candidate_stage")
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                        "AND name='ledger_events'").fetchone():
+            # 链行先删：子查询还钉得到本批账行 rowid（账行删后无处可钉）。
+            conn.execute("DELETE FROM ledger_chain WHERE event_rowid IN "
+                         "(SELECT rowid FROM ledger_events WHERE %s)"
+                         % _ATTACH_PRUNE_WHERE)
+            conn.execute("DELETE FROM ledger_events WHERE %s"
+                         % _ATTACH_PRUNE_WHERE)
+        conn.commit()
+    finally:
+        conn.close()
+    shutil.rmtree(sb.root / "attachments", ignore_errors=True)
+    shutil.rmtree(sb.pending, ignore_errors=True)
+
+
+def _attach_ingested(sb: Sandbox) -> bool:
+    """沙盒里的 attachment 表是否已有全量活跃行（ingest 靶跑过且自证过的形态
+    ——retention 靶 --only 单跑时据此决定复用还是 wipe+重摄；表缺席/行数不符
+    一律 False，宁重摄不凑）。"""
+    conn = paths.connect_ro(sb.db)
+    if conn is None:
+        return False
+    try:
+        n = int(conn.execute(
+            "SELECT count(*) FROM attachment WHERE tombstone=''").fetchone()[0])
+    except Exception:  # noqa: BLE001 - 表缺席等一切形态都按「未摄取」走重摄
+        return False
+    finally:
+        conn.close()
+    return n == ATTACH_N
+
+
+def _attach_ingest_all(sb: Sandbox, inbox: Path, captions: list[str]) -> float:
+    """整批摄取（计时本体）：六模态轮转过 attachment.ingest 统一管线（共享
+    WritePipeline 缓冲口），返回墙钟 ms；出口自证行数/FTS 行数/二进制数
+    （宁停不凑）。
+
+    计时前**预热首读**全部 fixture（同 bench_gate1_pending.warm_read 与模块
+    头注口径：Windows Defender 对新建文件首读有 ~5-8ms/文件的冷扫描，实测
+    把 20k 摄取从 ~50s 抬到 370s）——冷扫描税付在计时区外，摄取本体量纲
+    （sha256+落盘+账行+FTS+候选投递）才是本靶口径。"""
+    for i in range(ATTACH_N):
+        (inbox / ("fixture-%05d.%s" % (i, _ATTACH_SUFFIXES[i % 6]))).read_bytes()
+    from memory_ecology import attachment, fts_index, store
+    pipe = store.WritePipeline(sb.root)
+    try:
+        t0 = time.perf_counter()
+        for i in range(ATTACH_N):
+            r = attachment.ingest(sb.root, inbox / ("fixture-%05d.%s"
+                                                    % (i, _ATTACH_SUFFIXES[i % 6])),
+                                  caption=captions[i], pipe=pipe)
+            if not r.get("ok"):
+                raise RuntimeError("attachment 摄取自证失败：第 %d 件 %r"
+                                   % (i, r))
+        pipe.close()
+        ms = (time.perf_counter() - t0) * 1000.0
+    finally:
+        pipe.close()
+    conn = paths.connect_ro(sb.db)
+    try:
+        n_rows = int(conn.execute("SELECT count(*) FROM attachment").fetchone()[0])
+        n_fts = fts_index.count(conn)
+    finally:
+        conn.close()
+    n_bins = len(list((sb.root / "attachments").rglob("*.bin")))
+    if (n_rows, n_fts, n_bins) != (ATTACH_N, ATTACH_N, ATTACH_N):
+        raise RuntimeError("attachment 摄取自证失败：rows=%d fts=%d binaries=%d ≠ %d"
+                           % (n_rows, n_fts, n_bins, ATTACH_N))
+    return ms
+
+
+def bench_attachment_ingest() -> list[dict]:
+    """attachment_ingest@20k：六模态统一管线整批墙钟（registry ⑫「20k 速率
+    发布」——无固定阈值，实数入基线行；同口径 2× 护栏自动覆盖）。摄取本体
+    单发整批墙钟（批作业，fixture 预热首读在计时区外——Defender 冷扫描口径
+    见 _attach_ingest_all）；--variance N>1 逐轮 wipe 重摄（内容寻址去重会让
+    第 2..N 轮整批 already 成 ~0ms 假读数）。"""
+    if _ATTACH_STATE:
+        _attach_wipe(_ATTACH_STATE["sb"])   # 多轮/复跑：回到空账起点
+    state = _attach_corpus()
+    ms = _attach_ingest_all(state["sb"], state["inbox"], state["captions"])
+    print("  · attachment_ingest@%dk：%.0f rows/s" % (ATTACH_N // 1000,
+                                                      ATTACH_N / ms * 1000),
+          file=sys.stderr, flush=True)
+    return [row(
+        "attachment_ingest@20k", ms,
+        "attachment.ingest 六模态统一管线整批墙钟（摄取本体单发；fixture 预热"
+        "首读在计时区外——Defender 冷扫描口径同模块头注）：%d 附件×~%d 字节"
+        "（%s 六模态轮转，caption 宿主供给入 FTS5+门① 候选——eco[vision] 自动"
+        "生成是 extra 档不在 core 速率口径）；rate = %d/ms×1000 rows/s"
+        "（registry ⑫ 速率发布，无固定阈值，实数入基线行）；sha256 内容寻址"
+        "幂等去重与行数/FTS 行数/二进制数自证在本靶出口（宁停不凑）；清理速率"
+        "见 attachment_retention@20k（同沙盒同语料）"
+        % (ATTACH_N, ATTACH_BYTES, "/".join(_ATTACH_SUFFIXES), ATTACH_N))]
+
+
+def bench_attachment_retention() -> list[dict]:
+    """attachment_retention@20k：保留期 sweep 整批墙钟（registry ㊳「20k 清理
+    速率」；V3 例外条款的机制原语——二进制删/attachment 行 tombstone 永留/
+    ledger sys prune 账行随 ledger.log 入哈希链）。语料复用 ingest 靶沙盒
+    （--only 单跑时先建语料并补整批摄取，摄取成本在计时区外——表里没有
+    全量活跃行就 wipe+重摄，评审①）；--variance N>1 逐轮重置重摄（tombstone
+    是终态行，第 2..N 轮不重置就扫零行=假读数）。"""
+    state = _attach_corpus()
+    if _FRESH_ROUND:
+        _attach_wipe(state["sb"])
+        _attach_ingest_all(state["sb"], state["inbox"], state["captions"])
+    elif not _attach_ingested(state["sb"]):
+        # --only 单跑时 ingest 靶不在场：语料建了但从未摄取，水位回拨的
+        # UPDATE 直接撞 no such table: attachment（评审①，--only 实跑复现
+        # 的红）。摄取在本靶计时区外完成——表里已有全量活跃行（ingest 靶
+        # 先跑且出口自证过）才复用，否则 wipe+整批重摄（复用前态也幂等收敛
+        # 回可测态）。
+        _attach_wipe(state["sb"])
+        _attach_ingest_all(state["sb"], state["inbox"], state["captions"])
+    from memory_ecology import attachment
+    old = (datetime.now() - timedelta(days=7.5)).isoformat(timespec="seconds")
+    conn = paths.connect(state["sb"].db)
+    try:
+        conn.execute("UPDATE attachment SET created=?", (old,))
+        conn.commit()
+    finally:
+        conn.close()
+    t0 = time.perf_counter()
+    rep = attachment.retention(state["sb"].root)
+    ms = (time.perf_counter() - t0) * 1000.0
+    if rep.get("removed") != ATTACH_N or not rep.get("ok"):
+        raise RuntimeError("保留期 sweep 自证失败：%r ≠ removed=%d"
+                           % (rep, ATTACH_N))
+    n_bins = len(list((state["sb"].root / "attachments").rglob("*.bin")))
+    conn = paths.connect_ro(state["sb"].db)
+    try:
+        n_rows = int(conn.execute("SELECT count(*) FROM attachment").fetchone()[0])
+        n_tombs = int(conn.execute(
+            "SELECT count(*) FROM attachment WHERE tombstone<>''").fetchone()[0])
+        n_prunes = int(conn.execute(
+            "SELECT count(*) FROM ledger_events WHERE %s"
+            % _ATTACH_PRUNE_WHERE).fetchone()[0])
+    finally:
+        conn.close()
+    if (n_bins, n_rows, n_tombs, n_prunes) != (0, ATTACH_N, ATTACH_N, ATTACH_N):
+        raise RuntimeError("保留期 sweep 自证失败：binaries=%d rows=%d tombs=%d "
+                           "ledger-prunes=%d ≠ (0,%d,%d,%d)"
+                           % (n_bins, n_rows, n_tombs, n_prunes,
+                              ATTACH_N, ATTACH_N, ATTACH_N))
+    print("  · attachment_retention@%dk：%.0f rows/s" % (ATTACH_N // 1000,
+                                                         ATTACH_N / ms * 1000),
+          file=sys.stderr, flush=True)
+    return [row(
+        "attachment_retention@20k", ms,
+        "attachment.retention 保留期 sweep 整批墙钟（单发）：%d 行 created 回拨 "
+        "7.5 天 → 删二进制+行写 tombstone（V3 例外：行永留，hash/kind/时间在账）"
+        "+ledger sys prune 账行（动作在既有枚举内，随 ledger.log 入哈希链）；"
+        "rate = %d/ms×1000 rows/s（registry ㊳ 20k 清理速率锚点）；二进制清零/"
+        "行保留/tombstone/账行四计数自证在本靶出口（宁停不凑）；语料同 "
+        "attachment_ingest@20k（同沙盒建一次，摄取成本在计时区外；--variance "
+        "N>1 逐轮重置重摄）" % (ATTACH_N, ATTACH_N))]
+
+
 # ── 装配与输出 ───────────────────────────────────────────────────────
 
 TARGETS = [
@@ -1312,6 +1547,9 @@ TARGETS = [
     # ── 2026-11-19 评审必改追加：catalog 掩码面盲区靶（circles 破线同批）──
     ("cmd_materialize_perscope_rebuild", bench_materialize),
     ("inject_universe_catalog_sort", bench_inject_universe),
+    # ── ⑫/㊳ 附件管线两靶（M7-G3-1）：20k 量级 ingest/清理速率 ──────────
+    ("attachment_ingest@20k", bench_attachment_ingest),
+    ("attachment_retention@20k", bench_attachment_retention),
 ]
 
 

@@ -2637,6 +2637,19 @@ class TestSafety(Base):
                     offenders.append("%s:%d %s" % (f.name, ln, line.strip()))
                 if "shutil.rmtree" in line or "os.remove(" in line:
                     offenders.append("%s:%d %s" % (f.name, ln, line.strip()))
+                # 别名导入/裸 rmtree 调用（评审必改 2026-11-26 探针实证：
+                # `from shutil import rmtree` + 裸调用在旧钉子判 clean——
+                # 第三面与 redline/patch 两面同款收口；注释写正则形避免
+                # 自命中，redline.py 词面纪律同款）。os 删除族别名导入
+                # 补收（评审必改 2026-12-01 S_eff=60 探针实证：`from os
+                # import remove` 同判 clean——名称限定收删除族，合法
+                # from os import path 不误伤；裸 remove( 不补收的边界见
+                # redline._ALIAS_DELETE_IMPORT 块注）
+                if re.search(r"\brmtree\s*\(|from\s+shutil\s+import"
+                             r"|from\s+os\s+import\s*\(?\s*"
+                             r"(?:[\w.]+(?:\s+as\s+[\w.]+)?\s*,\s*)*"
+                             r"(?:removedirs|rmdir|remove|unlink)\b", line):
+                    offenders.append("%s:%d %s" % (f.name, ln, line.strip()))
         # 允许的例外（各有限定，防止例外膨胀成后门）：
         #  · 蒸馏候选的 .md → .promoted.md 改名后的清理（注释已说明）；
         #  · keyring 的销钥 unlink（crypto-shred，M5-G2）：销的是 per-item 密钥

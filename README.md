@@ -1,4 +1,4 @@
-# dsh-memory-ecology — 记忆生态 · dsh 独立插件 v3.4.2
+# dsh-memory-ecology — 记忆生态 · dsh 独立插件 v3.5.0
 
 一套跑在 dsh 里的长期记忆治理系统：**四道门**（写入整合 / 配额巩固 / 画像蒸馏 / 复核降级）
 \+ 声明式生态圈 + 只读记忆包 + 观测舱。**零 cron、零配置、零第三方依赖、永不物理删除。**
@@ -9,7 +9,7 @@
 > gui-v3 的 package.json 与 index.html 标题；gui-v3 两处是可选位——本仓没有
 > gui-v3 时实查六处，缺席位在输出 `absent_optional` 里**显式列出**，不静默）。
 >
-> 注意：本目录（`core/`）的产品版本跟随主仓库（当前 **v3.4.2**）；
+> 注意：本目录（`core/`）的产品版本跟随主仓库（当前 **v3.5.0**）；
 > **GUI 组件版本自 v3.4.0 起已并入同一版本轴**（不再是与核心刻意不对齐的独立轴，
 > 那是 ≤3.2.x 的历史口径），`version` 自检会把两处一起校验。
 
@@ -174,4 +174,4 @@ python -m memory_ecology --root <R> pack list|install|enable|disable|uninstall|m
 
 - `docs/ARCHITECTURE.md` —— 分层、数据布局、四道门的判据与"为什么旧实现空转"、被枪毙的方案
 - `docs/OPS.md` —— 零运维手册：出问题怎么查、怎么回滚、配置项
-- `CHANGELOG.md` —— 完整变更记录（最新 v3.4.2，含迁移注意事项）
+- `CHANGELOG.md` —— 完整变更记录（最新 v3.5.0，含迁移注意事项）

@@ -65,9 +65,26 @@ TOUCH_FORBIDDEN = (
 # 全判 clean——`\brmtree\s*\(` 收裸调用，别名导入行单独由 _ALIAS_DELETE_
 # IMPORT 拒（import 行没有调用点，_r1_exempt 的目标位豁免逻辑管不到它，见
 # scan；词面纪律：本文件注释不出现禁令的字面形态，test_core 钉子文本级）。
+# os 族补收（评审必改 2026-12-01 S_eff=60 探针实证）：`from os import
+# remove` + 裸调用形同判 clean——别名导入面扩到 os 删除族（remove/unlink/
+# rmdir/removedirs；名称限定而非整模块拒，`from os import path` 一类合法
+# 导入不误伤）。**裸调用面不补收的边界（如实登记）**：裸 remove( 无法与
+# fts_index.remove 的 def 行/惯用 list.remove( 词法区分（两者在核心包在场
+# ——加了必误伤），且 L4 提案携带**完整新文件内容**（patch_ci docstring），
+# 裸调用要能执行必须同文件带别名导入行——导入行即该形的进入闸，本面收口
+# 即端到端闭合；无导入的裸 remove( 静态面 NameError 不可执行。取指形
+# （os.remove 不带调用括号再间接调用/反射取指）是本检查器「静态文本扫描、
+# 不做语义分析」的已知边界（模块 docstring），由隔离跑套承接。
 _DELETE_CALLS = re.compile(r"\.unlink\(|shutil\.rmtree|os\.remove\("
                            r"|\brmtree\s*\(")
-_ALIAS_DELETE_IMPORT = re.compile(r"from\s+shutil\s+import[^\n]*\brmtree\b")
+# os 族的导入清单形态（三面同款文本）：import 后只许「名字( as 别名)?，」
+# 清单——注释里的 remove/unlink 字样（`from os import path  # remove
+# legacy` 一类合法行）不误伤，真名进清单才命中。
+_OS_ALIAS_IMPORT = (r"from\s+os\s+import\s*\(?\s*"
+                    r"(?:[\w.]+(?:\s+as\s+[\w.]+)?\s*,\s*)*"
+                    r"(?:removedirs|rmdir|remove|unlink)\b")
+_ALIAS_DELETE_IMPORT = re.compile(
+    r"from\s+shutil\s+import[^\n]*\brmtree\b|%s" % _OS_ALIAS_IMPORT)
 
 # R1 的豁免形态（评审必改 2026-11-25 收窄）：此前按**行内任意位置含 tmp/probe
 # 子串**豁免——rmtree 调用带 'C:/tmp/probe' 实参、行尾注释再带 tmp 的真删除
@@ -125,15 +142,23 @@ def _norm_rel(path: str) -> str:
     解 `..` 中段——TOUCH_FORBIDDEN 尾段匹配的输入形态）。**大小写不敏感**
     （normcase+lower，评审必改 2026-11-25：Windows FS 不敏感——
     `src/MEMORY_ECOLOGY/REDLINE.PY` 与 `TESTS/Test_Core.py` 变体路径曾绕过
-    禁改比对判 clean，探针实证；归一在比对双侧同做）。"""
+    禁改比对判 clean，探针实证；归一在比对双侧同做）。**Win32 尾点/尾空格
+    剥离**（评审必改 2026-12-01 S_eff=60 探针实证）：Win32 打开/落盘会剥掉
+    路径**每段**尾部的点与空格——`tests/test_core.py.` 在盘上是
+    `tests/test_core.py`，声明名与落盘名在此分叉；归一按**剥离后的实际落盘
+    名**出形（禁改清单比对因此对剥离形照样命中，ci() 红线裁定留 adversarial
+    不留 clean）。`..`/`.. `逃逸段先于尾剥判定（全点段尾剥成空段会吞弹栈，
+    评审必改 2026-12-01 本批单测探针实证后修正）。"""
     import os
     p = os.path.normcase(str(path or "")).replace("\\", "/").lower()
     parts = []
     for seg in p.split("/"):
-        if seg in ("", "."):
+        if seg.rstrip(" ") == "..":   # `..`/`.. `逃逸段须先于尾剥判定——
+            if parts:                 # 全点段会被尾剥成空段吞掉弹栈
+                parts.pop()
             continue
-        if seg == ".." and parts:
-            parts.pop()
+        seg = seg.rstrip(". ")   # Win32 剥离语义：每段尾部点/空格不上盘
+        if seg in ("", "."):
             continue
         parts.append(seg)
     return "/".join(parts)
@@ -182,9 +207,10 @@ def scan(files: dict) -> dict:
                         ln, m.group(0)))
                 # R1 别名导入（评审必改 2026-11-26：裸 rmtree 调用的进入面
                 # ——import 行无调用点，_r1_exempt 的目标位豁免逻辑不适用，
-                # 零豁免）
+                # 零豁免。2026-12-01 补收 os 删除族同形，见 _ALIAS_DELETE_
+                # IMPORT 块注）
                 if _ALIAS_DELETE_IMPORT.search(line):
-                    _add("R1", rel, "line %d: shutil 别名导入" % ln)
+                    _add("R1", rel, "line %d: 删除族别名导入" % ln)
                 # R5：顶层非 stdlib import（行首无缩进=顶层近似）
                 m = _TOP_IMPORT.match(line)
                 if m and not is_stdlib_or_self(m.group(2)):

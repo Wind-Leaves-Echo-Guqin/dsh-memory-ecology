@@ -481,6 +481,43 @@ class TestSearchViaRecipe(Base):
                          {"value": 1, "source": "recipe"},
                          "调用方 limit 必须以声明落进配方（解释账诚实记账）")
 
+    def test_limit_zero_and_negative_return_empty(self):
+        """limit 收口钉子（2026-11-30 评审：max(1,·) 曾把 0=调用方明说要空
+        钳成 1 条静默变形）——≤0 → 空账（trace/_clip 同语义），且零副作用
+        （不落 hit 账、不进配方）。出参与正常路同形（评审必改 2026-12-01
+        三面③）：drifted/damaged 仅真值时在场（本景真值 0/空 → 缺席，
+        不再无条件带）；explain 只有 {limit, note}（未进配方，无通道账——
+        docstring 空账分支例外已登记，调用方不直读配方键）。"""
+        self.seed_pair()
+        for kw in ({"limit": 0}, {"limit": -3}):
+            out = sea.search(self.root, Q_A, **kw)
+            self.assertEqual(out["count"], 0)
+            self.assertEqual(out["items"], [])
+            self.assertEqual(out["woken"], 0)
+            self.assertEqual(out["explain"]["limit"], kw["limit"])
+            self.assertNotIn("drifted", out, "drifted=0 不该在场（正常路仅真值带）")
+            self.assertNotIn("damaged", out, "damaged=[] 不该在场（正常路仅真值带）")
+            self.assertEqual(sorted(out["explain"]), ["limit", "note"],
+                             "空账 explain 形漂移（{limit, note} 面已钉）")
+        self.assertEqual(self.hit_count("m-sea-a"), 0,
+                         "空账检索不得写 hit 账（零命中零写账同判据）")
+
+    def test_non_integer_limit_rejected_structured(self):
+        """非整数 limit 不裸抛不静默收敛——结构化拒收 bad-limit（int() 曾在
+        try 外裸抛 ValueError/TypeError 穿透 {'ok':False} 契约；评审必改
+        2026-12-01 三面②收口为 recipe._want_int 同款 int-only："3"/2.7/True
+        不再静默收敛，inf/-inf 不再裸抛 OverflowError（实测 sea.py:344），nan
+        同面拒收）。"""
+        self.seed_pair()
+        for bad in ("abc", [], "3", 2.7, True,
+                    float("inf"), float("-inf"), float("nan")):
+            out = sea.search(self.root, Q_A, limit=bad)
+            self.assertEqual(out["ok"], False)
+            self.assertEqual(out["error"], "bad-limit")
+            self.assertEqual(out["limit"], str(bad)[:80])
+        self.assertEqual(self.hit_count("m-sea-a"), 0,
+                         "拒收路不得写 hit 账（检索未发生）")
+
     def test_scope_filter_through_recipe(self):
         self.seed_pair()   # A=global，B=home
         out = sea.search(self.root, Q_B, scope="work")

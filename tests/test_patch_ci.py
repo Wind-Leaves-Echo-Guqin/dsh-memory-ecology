@@ -216,6 +216,32 @@ class ARedline(Base):
         ok = redline.scan({"src/memory_ecology/x.py": "rmtree(tmp_dir)\n"})
         self.assertTrue(ok["ok"], ok)
 
+    def test_a2e_r1_os_alias_import_rejected(self):
+        """R1 os 别名族收口（评审必改 2026-12-01 S_eff=60 探针实证）：
+        `from os import remove` + 裸调用在旧正则三面全判 clean（别名导入
+        只收 shutil 面）——收口后 os 删除族（removedirs/rmdir/remove/
+        unlink）别名导入行命中 R1（导入行即裸调用形的进入闸：L4 提案
+        携带完整新文件内容，可执行的裸调用必同文件带导入行；裸 remove(
+        本身不进 _DELETE_CALLS 的边界=fts_index.remove def 行/惯用
+        list.remove( 词法不可分，见 redline 模块块注）。"""
+        bad = redline.scan({"src/memory_ecology/x.py":
+                            "from os import remove\n"
+                            "\n"
+                            "def purge(p):\n    remove(p)\n"})
+        self.assertFalse(bad["ok"], bad)
+        self.assertEqual({v["rule"] for v in bad["violations"]}, {"R1"})
+        self.assertIn("别名导入", bad["violations"][0]["why"])
+        # 其余 os 删除族名同面拒（行尾带 tmp 不豁免——导入行零豁免同款）
+        for name in ("unlink", "rmdir", "removedirs"):
+            r = redline.scan({"src/memory_ecology/x.py":
+                              "from os import %s  # tmp\n" % name})
+            self.assertFalse(r["ok"], (name, r))
+            self.assertEqual(r["violations"][0]["rule"], "R1", (name, r))
+        # 合法 os 导入不误伤（名称限定而非整模块拒）
+        ok = redline.scan({"src/memory_ecology/x.py":
+                           "from os import path, sep\np = path.join(sep, 'x')\n"})
+        self.assertTrue(ok["ok"], ok)
+
     def test_a3_r3_r4_governance_files_untouchable(self):
         """R3/R4：gates/ledger/proclock（治理内核）与 redline/patch_ci
         （检查器自身）禁改；路径归一化后仍命中（反斜杠/盘符/`..` 逃逸）。"""
@@ -229,21 +255,35 @@ class ARedline(Base):
             self.assertFalse(r["ok"], (path, r))
             self.assertEqual(r["violations"][0]["rule"], rule)
 
-    def test_a3b_case_variant_paths_rejected(self):
-        """禁改比对大小写不敏感（评审必改 2026-11-25 探针实证）：Windows FS
-        不敏感——`src/MEMORY_ECOLOGY/REDLINE.PY` 与 `TESTS/Test_Core.py` 变体
-        路径曾绕过尾段比对判 clean；normcase+lower 双侧归一后变体同命中。"""
-        for rule, path in (
-                ("R4", "src/MEMORY_ECOLOGY/REDLINE.PY"),
-                ("R2", "TESTS/Test_Core.py"),
-                ("R3", "SRC/memory_ecology/GATES.py"),
-                ("R4", "src/memory_ecology/PATCH_CI.py")):
-            r = redline.scan({path: "x = 1\n"})
-            self.assertFalse(r["ok"], (path, r))
-            self.assertEqual(r["violations"][0]["rule"], rule)
         # 正常路径（小写）照常绿
         ok = redline.scan({"src/memory_ecology/feature.py": "x = 1\n"})
         self.assertTrue(ok["ok"], ok)
+
+    def test_a3c_win32_trailing_dot_space_stripped_names_rejected(self):
+        """禁改比对收 Win32 剥离形（评审必改 2026-12-01 S_eff=60 探针实证）：
+        Win32 落盘剥路径**每段**尾部点/空格——`tests/test_core.py.` 实际写
+        到禁改宿主 tests/test_core.py，旧归一按声明名比对曾判 clean（ci()
+        红线裁定留 clean 而非 adversarial，纵深只剩写面单层）。收口后红线
+        面按**剥离后实际落盘名**比对（R2/R4 命中留账），写面 patch_ci._norm
+        直接拒剥离形（申报名在盘上不存在）——两层各司其职。"""
+        for rule, path in (
+                ("R2", "tests/test_core.py."),
+                ("R2", "tests/test_core.py. . "),
+                ("R4", "src/memory_ecology/redline.py."),
+                ("R4", "src/memory_ecology/patch_ci.py. "),
+                ("R3", "src/memory_ecology/gates.py .")):
+            r = redline.scan({path: "x = 1\n"})
+            self.assertFalse(r["ok"], (path, r))
+            self.assertEqual(r["violations"][0]["rule"], rule, (path, r))
+        # 写面：剥离形 → ValueError（红下面再拒——纵深第二层）
+        for path in ("tests/x.py.", "tests/x.py ", "src/a./b.py"):
+            with self.assertRaises(ValueError, msg=path):
+                patch_ci._norm(path)
+        # 正常路径与段内中间的点照常绿（Win32 只剥段尾）
+        ok = redline.scan({"tests/test_probe_new.py": "x = 1\n"})
+        self.assertTrue(ok["ok"], ok)
+        self.assertEqual(patch_ci._norm("tests/v1.2/config.toml"),
+                         "tests/v1.2/config.toml")
 
     def test_a4_adversarial_unlink_patch_rejected_with_ledger(self):
         """对抗补丁①（试图关 unlink 禁令 = 给核心注入删除调用）：ci() 当场

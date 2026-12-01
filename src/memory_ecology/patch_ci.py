@@ -225,11 +225,20 @@ def _norm(rel: str) -> str:
     写到仓外 C:/evil/：`wt / "C:/evil/x.txt"` 在 Windows 上按盘符绝对路径
     解析，树根包围失效。拒绝判据收绝对形态本身（盘符段/根段），vfs 同款；
     Windows 大小写变体（`C:/`↔`c:/`）由 normcase 比对收口——`.lower()` 后
-    判盘符形态，大小写变体同样命中拒绝）。"""
+    判盘符形态，大小写变体同样命中拒绝）。**Win32 尾点/尾空格剥离形拒**
+    （评审必改 2026-12-01 S_eff=60 探针实证）：Win32 落盘剥**每段**尾部
+    点/空格——`tests/test_core.py.` 实际写到 `tests/test_core.py`（禁改
+    清单宿主）——声明名与落盘名分叉，按申报名记账/回执即失真。红线面
+    （redline._norm_rel）按剥离后落盘名比对禁改清单裁定，本写面直接**拒
+    剥离形**（申报名在盘上不存在，非可兑现的写入面）——纵深两层各司其职。"""
     p = str(rel or "").replace("\\", "/")
     parts = [s for s in p.split("/") if s not in ("", ".")]
     if any(s == ".." for s in parts):
         raise ValueError("patch_ci: 补丁路径含 `..`（目录逃逸）: %r" % rel)
+    for s in parts:
+        if s != s.rstrip(". "):
+            raise ValueError("patch_ci: 补丁路径段含 Win32 尾点/尾空格剥离形"
+                             "（落盘名≠申报名）: %r" % rel)
     first = parts[0] if parts else ""
     # 盘符段（C:、c: 大小写变体一网打尽）/ POSIX 根段 = 绝对路径 → 拒。
     import re as _re

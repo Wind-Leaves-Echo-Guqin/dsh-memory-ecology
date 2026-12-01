@@ -29,12 +29,12 @@
     },
     {
       "target": "gate1_integrate_similarity_pairs",
-      "ms": 369.456,
+      "ms": 546.897,
       "note": "300 detail 全 global + pending/ 投 100 候选（50 近似重复/50 新造）；`gate 1 --dry-run`（隔离计算成本，2 轮中位——单轮 ~20s，守 3 分钟总预算）；第 1 计时轮对账 PairIndex.best_match=100 次（每候选一次；旧逐对 similarity.ratio=候选×同圈条目 已由索引内联，公式不再成立）；门内 scanned=100 merged=50 new=50"
     },
     {
       "target": "cmd_circles_perscope_full_reread",
-      "ms": 72.341,
+      "ms": 93.968,
       "note": "读侧沙盒（300 detail 分布 global+8 圈 +8 声明圈+5000 hit）；`circles`；预热跑对账 load_detail=1 次（1 次计数 + 每圈 catalog_payload 各重读一遍 root.items()，cli.py:332——修复判据 = 1）；端到端参照见 hit_stats@search_e2e（同沙盒同规模 search）"
     },
     {
@@ -196,6 +196,16 @@
       "target": "inject_universe_catalog_sort",
       "ms": 64.066,
       "note": "读侧沙盒（同 circles）；`inject --no-log`（无 query=目录排序面 inject._universe，取数原语 retrieve.catalog_rank——排序只认 hits/时间不认掩码，行文在披露段统一掩码；此前借 catalog_payload 取序全量掩码成本白付，2026-11-19 评审必改补靶）；端到端参照见 hit_stats@search_e2e（同沙盒同规模 search）"
+    },
+    {
+      "target": "attachment_ingest@20k",
+      "ms": 58116.496,
+      "note": "attachment.ingest 六模态统一管线整批墙钟（摄取本体单发；fixture 预热首读在计时区外——Defender 冷扫描口径同模块头注）：20000 附件×~1024 字节（txt/pdf/png/wav/mp4/trace 六模态轮转，caption 宿主供给入 FTS5+门① 候选——eco[vision] 自动生成是 extra 档不在 core 速率口径）；rate = 20000/ms×1000 rows/s（registry ⑫ 速率发布，无固定阈值，实数入基线行）；sha256 内容寻址幂等去重与行数/FTS 行数/二进制数自证在本靶出口（宁停不凑）；清理速率见 attachment_retention@20k（同沙盒同语料）"
+    },
+    {
+      "target": "attachment_retention@20k",
+      "ms": 6990.912,
+      "note": "attachment.retention 保留期 sweep 整批墙钟（单发）：20000 行 created 回拨 7.5 天 → 删二进制+行写 tombstone（V3 例外：行永留，hash/kind/时间在账）+ledger sys prune 账行（动作在既有枚举内，随 ledger.log 入哈希链）；rate = 20000/ms×1000 rows/s（registry ㊳ 20k 清理速率锚点）；二进制清零/行保留/tombstone/账行四计数自证在本靶出口（宁停不凑）；语料同 attachment_ingest@20k（同沙盒建一次，摄取成本在计时区外；--variance N>1 逐轮重置重摄）"
     }
   ],
   "extension": [
@@ -240,6 +250,56 @@
       "command": "python -I -X utf8 tools/bench.py --variance 5 --json --only gate1_pending_triple_reread,cmd_circles_perscope_full_reread,gate1_integrate_similarity_pairs",
       "rows_updated": 1,
       "note": "评审窗 gate1_pending_triple_reread 4/8 红（峰值 853.650ms=4.6×锚；同窗单跑 1.65-1.92×）触发 CHANGELOG M5-G2 ④ 自登记纪律。独占窗口 --variance 5 复跑（5 轮中位+全距）：gate1_pending 230.813ms（全距 33.280）=1.24×锚、对照行 cmd_circles_perscope_full_reread 88.445=1.22×、gate1_integrate 422.504=1.14×——三行全绿且两 hot 行同窗**等比**上浮（1.22×/1.24×）=窗口漂移签名，非代码回归（今日代码增量 pii 探针 ~20ms/ACL 阀一次 stat 解释不了评审窗 1.7-1.9×；4.6× 峰值属相位噪声尖峰）。按 M5-G2 ④ 纪律对该行复归档（--variance 5 中位），同时吸收 M5-G3 哈希链钩子记账成本（该批 rows_updated=0 记账不重归档的欠账一并收口）。对照行与 gate1_integrate 全绿不动。"
+    },
+    {
+      "batch": "M7-G3-1 附件管线两靶（⑫/㊳ 20k 速率）",
+      "measured_at": "2026-11-23",
+      "command": "python tools/bench.py --only attachment_ingest,attachment_retention --json",
+      "rows_added": 2,
+      "note": "同机（environment 同形）实跑归档；单发口径（批作业无预热，fixture 预热首读在计时区外——Defender 冷扫描税实测把 20k 摄取从 ~50s 抬到 370s，见 _attach_ingest_all 注）。registry ⑫ 速率发布（无固定阈值）与 ㊳ 20k 清理速率锚点：ingest 20000/58116.496ms≈344 rows/s；retention 20000/6990.912ms≈2861 rows/s。两靶出口四计数自证（行数/FTS 行数/二进制数/tombstone/账行）全过；行注与 bench.py 函数逐字同步（护栏 _assert_notes_synced 对表）。"
+    },
+    {
+      "batch": "M7-G3 第2轮评审必改②：gate1_integrate_similarity_pairs 热行 variance-5 复归档（M5-G2④ 纪律）+ stash 归因",
+      "measured_at": "2026-11-23",
+      "command": "python -I -X utf8 tools/bench.py --variance 5 --json --only gate1_integrate_similarity_pairs",
+      "rows_updated": 1,
+      "note": "评审窗全量门实跑三连红（812-1032ms = 2.2-2.6× 旧锚 369.456，上限 738.922）但隔离复跑未复现、两个 M7-G3 新靶从未违例——归因程序：独占窗口 --variance 5 双跑对账。批内代码中位 546.897ms（全距 89.915，5 轮）< 上限绿；git stash 归档批内 tracked 改动后同窗同命令重跑（前批代码）中位 632.303ms（全距 110.363）——**前批代码更慢 85ms**，批内代码快于自身前态=窗口负载签名（全量门并发测试负载所致，与 M5-G2④ 复归档条目记录的漂移形态同族），非本批代码回归。按 M5-G2④ 纪律以批内 variance-5 中位 546.897 复归档（行注逐字不动，_assert_notes_synced 对表不变）。新靶 attachment_ingest/retention@20k 全量实跑均在 2× 内、零违例。（2026-11-23 用户裁决重做：评审窗曾补的 attachment_search@20k 检索靶不在验收口径四轴内，随批撤靶——bench.py 两靶收敛回工作项原规格，基线行与追账批同步撤。）"
+    },
+    {
+      "batch": "M8-G1 评审批④：cmd_circles_perscope_full_reread variance-5 复归档（M5-G2④ 纪律）",
+      "measured_at": "2026-11-24",
+      "command": "python -I -X utf8 tools/bench.py --variance 5 --json --only cmd_circles_perscope_full_reread",
+      "rows_updated": 1,
+      "note": "评审（S_eff=82）要求在独占窗口双向复归档后定性：隔离 --variance 5 双跑中位 131.341/143.884 贴上限 144.691（差 0.6%）、一次隔离复跑 190.155 组内红、stash 对照前批同窗中位 99.651——基线 72.341 疑陈旧 1.8-2.0×。本批按程序实跑归因：① 路径检查——circles 面代码零改动（git diff cli.py/retrieve.py/store.py 对 cmd_circles/cli.py:660-712/catalog_payload 零命中；本批 retrieve.py 唯一改动在 _fts_channel 检索通道，circles 命令不触 search/FTS 面），无本批代码回归路径；② 独占窗口 --variance 5 三跑（各 5 轮中位+全距）：87.534（全距 26.741）/93.968（19.701）/116.201（6.411），三跑全数 < 2× 上限 144.691（1.21-1.61× 锚），对照行 gate1_integrate_similarity_pairs 同窗 447.767=0.82× 锚全绿——复归档绿。按 M5-G2④ 纪律以三跑中位 93.968 复归档（=1.30× 旧锚；三跑极差 30.5%，负载敏感档，以多轮中位入档并登记全距），行注逐字不动（_assert_notes_synced 对表不变），2× 护栏按新锚自动覆盖（新上限 187.946）。评审窗的贴线/越线形态与 stash 对照的方差放大与 M5-G2④/M7-G3 批记录的窗口负载漂移签名同族（同机未触靶行等比漂），非代码回归。"
+    },
+    {
+      "batch": "M8-G1 第2轮评审必改⑥：负载敏感行判据收口（variance-5 实跑档）+ 重归档路线关闭裁决",
+      "measured_at": "2026-11-24",
+      "command": "python -I -X utf8 tools/bench.py --variance 5 --json --only gate1_integrate_similarity_pairs,cmd_circles_perscope_full_reread,gate1_pending_triple_reread",
+      "rows_updated": 0,
+      "note": "判据收口不重归档：评审窗全量门单轮对表三连红（gate1 3800/3286/1604ms 对新锚上限 1093.804）而 stash 对照（前批代码同窗 circles 604.522ms > 本批 532.795ms）与隔离 variance-5 复跑（gate1 中位 422.813=0.77× 锚、circles 88.567=0.94× 锚）证明红是并发全量门负载签名而非本批回归——2× 硬护栏对负载敏感靶结构性不稳（M5-G2④/M7-G3② 的 variance-5 复归档纪律被连续三批用来收口同一病灶）。本批两条收口（tests/test_bench_guardrail.py VARIANCE_TARGETS/VARIANCE_ROUNDS）：① T-Live 实跑对表对锚值按 --variance 5 重归档的三行（gate1_integrate 546.897 / gate1_pending 230.813 / circles 93.968）改走 --variance 5——merged 行 ms=中位与锚归档口径同形（median-vs-median），判据函数 violations() 本体不动；② **裁决（重归档路线就此关闭）**：该名单行再次破线（--variance 5 中位仍超 2× 新锚）必须走代码修复路径或靶口径修正，不得再重归档锚值——四日两热点锚累计上浮 48%/30%，再放宽即锚形同虚设；名单为封闭枚举，新行入列须随批在 extension 登记 variance-5 归档凭证。本批自证：隔离实跑三行 median 589.597/123.452/352.918 对上限 1093.804/187.946/461.635 全绿（1.08×/1.31×/1.53×，全距 81.829/4.215/78.263）。旧行锚值与行注逐字节不动。"
     }
-  ]
+  ],
+  "calibration": {
+    "schema_version": 1,
+    "purpose": "M8-G1 终审裁决（dwfq-8f05f1a3-1 授权，2026-11-25）：环境噪声与代码回归分流——同机不同窗实测方向相反（1.45-2.55× 红 / 0.76-1.07× 绿 / 1.16-1.50× 中绿三窗）且纯 CPU 微基准跨零接触子系统等比上浮 1.7-3.3×，证实单机负载漂移足以跨越 2× 线；门读锚值时先测标定靶、按比率折算上限（判据常量侧不进系数——判据代码语义不变，互钉只增不改）。两轴扩（2026-11-28 第2轮评审必改「标定块增 I/O 侧标定靶」+ 组闸门 default 档 traceback 实证）：CPU 单靶对 stat 延迟行零保护——config_toml 单次成本=一次 stat+dict 查（bench.py:812-815），组闸门窗实测 0.103>上限 0.099（2.29×）而 CPU 标定比率 ~1.0，混合窗（CPU 常态/I-O 态）对 stat 行系统性失真；I/O 靶取 config_toml_reparse_per_call（受判集内唯一 stat 延迟主导行，机制单源 config.py:97-143 缓存口径），stat 行按 I/O 比率折算，登记值=该行锚值（出身证明自洽，与 CPU 靶同款互钉）。",
+    "calibration_target": "damage_reason_repeated_splitlines",
+    "calibration_ms_at_archive": 0.011,
+    "calibration_io_target": "config_toml_reparse_per_call",
+    "calibration_io_ms_at_archive": 0.045,
+    "ratio_clamp": [
+      0.5,
+      3.0
+    ],
+    "machine": {
+      "os": "Windows-11-10.0.26100-SP0",
+      "python": "3.13.13 (Anaconda, MSC v.1942 64 bit)",
+      "sqlite": "3.53.2"
+    },
+    "calibrated_at": "2026-11-13T10:31:09+08:00",
+    "blindspot_cpu_ms_at_archive": 0.000762,
+    "blindspot_io_ms_at_archive": 0.039428,
+    "blindspot_archived_at": "2026-12-01T19:55:40+08:00",
+    "blindspot_note": "独立非受判探针锚（评审必改 2026-12-01 ④ 授权归档；无产品代码：CPU=固定 826 字符文本 splitlines×1e4/批、I-O=固定临时文件 stat×1e3/批，预热1+5批中位，5窗中位；新增字段不动既有锚值——2026-11-24 重归档禁令不破；探针非基线行/TARGETS 项，非受判面有钉）。"
+  }
 }
