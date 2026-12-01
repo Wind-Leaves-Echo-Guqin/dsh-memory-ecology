@@ -1377,7 +1377,16 @@
   metrics`）与 src/memory_ecology/metrics.py 同批入库（此前 metrics.py
   未跟踪，单提交 serve.py 即整包 ImportError，redline.py 同型债）；全量门
   90/90 组绿整跑凭证 evals/receipts/gate-run-green-20261130-90groups.json
-  入库（唯一未跟踪回执，组闸门绿侧口径引用不落空）。
+  入库（唯一未跟踪回执，组闸门绿侧口径引用不落空）。**漏网收口（2026-12-01
+  第 2 轮，S_eff=84）**：tests/test_metrics.py（metrics 组判据面，HEAD
+  run_tests.py:476 已注册）此前仍未跟踪——fresh clone 树 `run_tests.py -k
+  metrics` 实证红（「❌ 文件不存在…test_metrics.py」+ 环境缺失组=metrics +
+  exit 1，run_tests.py:689-693 文件缺失→env_missing 纪律），6191db0 的提交
+  点树重放只含 serve import + test_ab_agent 未含 metrics 组，属同型债漏网；
+  随本批入库（归属 M8-G3-3 不变、载体=本批，redline.py 先例同款），clone
+  探针复验绿；同扫描其余 8 个 HEAD 注册面引用的未跟踪 test_*.py
+  （gitops/instinct/patch/patch_ci/persona/poignancy/screenforensics/vfs）
+  仍各随其块收口，本批不代带。
 
 - **新增 ⑱/㉟ 协调原语机制层 `src/memory_ecology/coord.py` + proclock
   EXACT/TREE 路径锁泛化 + 对外命令 `eco handoff` 工具面接线（M4-G1/G2）**：
