@@ -1384,9 +1384,26 @@
   exit 1，run_tests.py:689-693 文件缺失→env_missing 纪律），6191db0 的提交
   点树重放只含 serve import + test_ab_agent 未含 metrics 组，属同型债漏网；
   随本批入库（归属 M8-G3-3 不变、载体=本批，redline.py 先例同款），clone
-  探针复验绿；同扫描其余 8 个 HEAD 注册面引用的未跟踪 test_*.py
-  （gitops/instinct/patch/patch_ci/persona/poignancy/screenforensics/vfs）
-  仍各随其块收口，本批不代带。
+  探针复验绿。**登记失实修正（2026-12-01 第 3 轮，S_eff=90 必改①）**：上句
+  同扫描写「其余 8 个」是**漏扫失实**（regex 抽取+文件存在性过滤把
+  curriculum/evolve_config/models/skills/views 五个写法不同的引用漏掉）——
+  修正后实数 **13**：git show HEAD:run_tests.py 全字面 `test_*.py` 引用
+  ×（git ls-files + git cat-file -e HEAD:<path>）逐件对账，64 处引用中
+  13 个 tests/*.py 不在索引且不在 HEAD 树：test_curriculum / test_evolve_config /
+  test_gitops / test_instinct / test_models / test_patch / test_patch_ci /
+  test_persona / test_poignancy / test_screenforensics / test_skills /
+  test_vfs / test_views（组名 curriculum/evolve-config/gitops/instinct/
+  models/patch/patch-ci/persona/poignancy/screenforensics/skills/vfs/views）。
+  **排序债收敛（必改③，同批）**：13 判据面 + 5 个被引用的未跟踪机制文件
+  （src/memory_ecology/{models,patch,patch_ci,vfs,views}.py；cli.py:1378
+  惰性 import models 属同型）随本批入库——归属各块不变、载体=本批
+  （redline.py/test_metrics.py 先例同款），逐件单文件自验 + HEAD+候选
+  overlay 树 13 组复验 + clone -k 探针 13 组全绿后落库；合流点全量门重放
+  前该债清零。**扫描探针钉（必改①建议项，同批）**：新增
+  tests/test_groups_integrity.py（run_tests.py GROUPS 引用面 × git 索引
+  对账：任何注册组引用的 tests/*.py 未入库即红——防再漏，本批落库时点
+  13 债清零后该钉为绿）+ run_tests.py GROUPS 注册「groups-integrity」组
+  （注册授权=本必改条；组数 90→91，组数口径以 GROUPS 实数为准）。
 
 - **新增 ⑱/㉟ 协调原语机制层 `src/memory_ecology/coord.py` + proclock
   EXACT/TREE 路径锁泛化 + 对外命令 `eco handoff` 工具面接线（M4-G1/G2）**：

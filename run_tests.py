@@ -69,6 +69,7 @@
   30s. eval-selfimprove tools/eval.py --suite selfimprove ㊹ 自改进判据：≥70% 接受+红线零违例+对抗必拒（M8-G2 评审必改）
   30t. metrics        tests/test_metrics.py        Prometheus /metrics 端点契约：格式校验/账实同向/fail-open/Host 阀 GET（M8-G3-3）
   30u. eval-skill-refresh tools/eval.py --suite skill-refresh ⑬续 技能翻新量化门七判据：漂移劣化/回落带/退役零误杀/幂等 diff/崩溃续跑（M9-G2 组修批评审必改）
+  30v. groups-integrity tests/test_groups_integrity.py  GROUPS 注册面 × git 索引对账：注册组引用的判据面未入库即红（2026-12-01 评审必改①建议项，test_metrics.py 同型债防再漏）
 
 用法：
     python run_tests.py                    # 全量
@@ -557,6 +558,12 @@ GROUPS = [
                     "--suite", "blast-radius"], REPO, 600),
     ("eval-sea-ablation", [PY, str(REPO / "tools" / "eval.py"),
                            "--suite", "sea-ablation"], REPO, 600),
+    # GROUPS 注册面 × git 索引对账钉（2026-12-01 评审必改①建议项）：任何注册
+    # 组引用的 tests/*.py 未入库即红——「注册先行、判据面滞留 ??」同型债
+    # （test_metrics.py 先例：fresh-clone 树必走 689-693 env_missing）在门内
+    # 拦截，不再靠评审 clone 探针事后发现（人扫曾漏数 8 实为 13）。
+    ("groups-integrity",
+     [PY, str(REPO / "tests" / "test_groups_integrity.py")], REPO, 120),
 ]
 # 观测舱测试**不在本仓库**：GUI 真源是 companion 仓库（C:/Users/qy160/dsh-memory-ecology）
 # 的 `integrations/gui-v3`（Vite/React，构建产物 dist 不入库），其断言随那个仓库
