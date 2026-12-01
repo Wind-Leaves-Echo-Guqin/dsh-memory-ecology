@@ -1354,6 +1354,30 @@
   （run_tests.py 同款）——GBK 码页主机上含非 ASCII 脏路径的 git status
   输出不再 UnicodeDecodeError→误报「git 不可得」（主管线 17 内置套件 +
   13 外部套件的 fail-fast 出口共用）。
+  **评审收口（2026-12-01，S_eff=74 必改四条，判据版本 bump
+  `ab-agent-criteria/2→/3`）**：
+  ① **Δpp 判据轴计数精确整比较**：evaluate_ab 的 Δpp 判据改由两臂命中数
+  交叉相乘的整数比较出（(h_mem·n_cold − h_cold·n_mem)·100 ≥ 阈值·n_mem·
+  n_cold）——此前 rate() round(4) 后相减，60 任务 25/60 vs 34/60 的真值
+  Δpp 恰=15.00（≥ 含边界应判过）被 IEEE 减法噪声压成假红；展示值仍按
+  4/2 位取整。边界钉 test_delta_pp_just_below_threshold_fails_unrounded
+  数例重写（801/2000 vs 1101/2000 真值恰=15pp，旧绿仅靠减法噪声；改
+  10000/25000 vs 13749/25000，真值 14.996pp 在边界外侧、round(2) 展示
+  15.0），并新增 25/60 vs 34/60 复现案钉。
+  ② **limit 切片加 corpus_min_pass 轴（同 tc 口径）**：run() 切片
+  <tc.MIN_TASKS（50，单源取自 task_continuation）时该轴红 ∧ passed 红 ∧
+  退出码 1——此前 limit=3 切片回执 trial_run=false/passed=true/exit 0，
+  与正式达成无异（registry ⑱ N≥50 判据轴缺席，口径分裂收口）。
+  ③ **臂行类型/数值域校验**：_validate_rows 补类型域——账键
+  （success/faithful）严格 bool、tokens 严格 int 且 ≥0（bool 亦拒）——
+  此前 success=5 被吞成 mem_success_rate=1.0、tokens=-5 算出负 token 比
+  还判 pass 的类型旁门收掉，违例走同一条 ValueError（钉子 ×3 入
+  T-RowContract）。
+  ④ **提交耦合收口**：src/memory_ecology/serve.py（顶层 `from . import
+  metrics`）与 src/memory_ecology/metrics.py 同批入库（此前 metrics.py
+  未跟踪，单提交 serve.py 即整包 ImportError，redline.py 同型债）；全量门
+  90/90 组绿整跑凭证 evals/receipts/gate-run-green-20261130-90groups.json
+  入库（唯一未跟踪回执，组闸门绿侧口径引用不落空）。
 
 - **新增 ⑱/㉟ 协调原语机制层 `src/memory_ecology/coord.py` + proclock
   EXACT/TREE 路径锁泛化 + 对外命令 `eco handoff` 工具面接线（M4-G1/G2）**：

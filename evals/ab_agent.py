@@ -34,7 +34,7 @@ evals/task_continuation.py，M4-G3-1 先行交付）是 ⑱ 的任务集与判�
                              本模块不持有 --suite 名——⑱ 套件名归冻结判定基准
                              持有方，M4-G3-2 并行注册经仲裁撤下）
 
-㊻ 借用配方（蓝图 §4 ㊻ :927「A/B 借 ⑱ 任务 harness」）：自建任务表与两臂 →
+㊻ 借用配方（蓝图 §4 ㊻ :1096「A/B 借 ⑱ 任务 harness」）：自建任务表与两臂 →
 ``run_ab`` → ``evaluate_ab("poignancy", cold_rows=…, mem_rows=…)``（行级
 ``faithful`` 字段带 faithfulness 账，算子单源 inject.faithfulness）→
 ``harness_judge.base_record`` + ``write_receipt``。㊺ 同理（dim="xafs"）：
@@ -104,10 +104,16 @@ RECEIPTS_KEEP = 50                        # 回执轮换窗口（tools/eval.py �
 
 # ── 版本锚点（口径改动必 bump；receipts 与此同源）────────────────────
 
-CRITERIA_VERSION = "ab-agent-criteria/2"   # /1→/2：重做收口——判据从自建任务集
-                                           # 的逐步命中账改挂冻结判定基准
-                                           # （judge_hit + 冻结 token 面），
-                                           # 两代回执按版本串可分档
+CRITERIA_VERSION = "ab-agent-criteria/3"   # /2→/3：2026-12-01 评审必改——Δpp
+                                           # 判据轴改计数精确整比较（round(4)
+                                           # 后相减的 IEEE 噪声曾把真值恰 15pp
+                                           # 的账判成假红）+ limit 切片加
+                                           # corpus_min_pass 轴（同 tc 口径）
+                                           # + 臂行类型/数值域校验；/1→/2：重做
+                                           # 收口——判据从自建任务集的逐步命中
+                                           # 账改挂冻结判定基准（judge_hit +
+                                           # 冻结 token 面）。两代回执按版本
+                                           # 串可分档
 SUITE = "ab-agent"   # 本 harness 回执 suite 名/文件名前缀（仲裁归一）：
                      # ≠ 判定基准持有方 --suite task-continuation 的
                      # receipts-task-continuation-*，两套回执按名归因不混居；
@@ -132,9 +138,12 @@ def estimate_tokens(text: str) -> int:
 def run_ab(tasks: list[dict], *, cold_arm, mem_arm) -> tuple[list[dict], list[dict]]:
     """通用 A/B 驱动：任务表 × 两臂逐任务跑分（保序）。
 
-    两臂是 callable(task) -> row（row 契约：success: bool / tokens: int，可选
-    faithful: bool ㊻ faithfulness 账、backend: str|None）。㊻/㊺ 套件自建任务表
-    与两臂后从这里借驱动，判据账走 evaluate_ab。
+    两臂是 callable(task) -> row（row 契约：success: bool / tokens: int≥0，
+    可选 faithful: bool ㊻ faithfulness 账、backend: str|None；契约校验在判据
+    入口 evaluate_ab._validate_rows——消费键缺失/None 结构违例 fail-loud
+    （2026-11-30 评审 correctness 必改），类型/数值域同门：账键严格 bool、
+    tokens 严格 int 且 ≥0（bool 亦拒），2026-12-01 评审必改）。㊻/㊺ 套件
+    自建任务表与两臂后从这里借驱动，判据账走 evaluate_ab。
     """
     return [cold_arm(t) for t in tasks], [mem_arm(t) for t in tasks]
 
@@ -145,50 +154,105 @@ def run_ab(tasks: list[dict], *, cold_arm, mem_arm) -> tuple[list[dict], list[di
 CRITERIA_TABLE: dict[str, dict] = {
     "task-continuation": {
         "glyph": "⑱", "grade": "B→A",
-        "source": "蓝图 §4 ⑱（docs/超越SOTA蓝图-v3.5.0-设计.md:533-536）"
-                  "+ §9 判据表（:1106）",
+        "source": "蓝图 §4 ⑱（docs/超越SOTA蓝图-v3.5.0-设计.md:615-616）"
+                  "+ §9 判据表（:1279）",
         "min_success_pp_delta": 15.0,     # 冷/带记忆 A/B ≥+15pp
         "max_token_ratio": 0.70,          # token −30% ⇔ 记忆臂/冷臂 ≤ 0.70
     },
     "xafs": {
         "glyph": "㊺", "grade": "C",
-        "source": "蓝图 §4 ㊺（docs/超越SOTA蓝图-v3.5.0-设计.md:898-916，"
-                  "内部下限 :907）+ §9 判据表（:1133）",
+        "source": "蓝图 §4 ㊺（docs/超越SOTA蓝图-v3.5.0-设计.md:1061-1067，"
+                  "内部下限 :1066）+ §9 判据表（:1306）",
         "max_token_ratio": 1.0 / 6.0,     # ≥6× vs naive full-context（冷臂=naive 档）
         "min_success_pp_delta": -2.0,     # 成功率非劣：差 ≤2pp
     },
     "poignancy": {
         "glyph": "㊻", "grade": "C",
-        "source": "蓝图 §4 ㊻（docs/超越SOTA蓝图-v3.5.0-设计.md:918-931，"
-                  "效用轴 :927）+ §9 判据表（:1134）",
+        "source": "蓝图 §4 ㊻（docs/超越SOTA蓝图-v3.5.0-设计.md:1077-1087，"
+                  "效用轴 :1086）+ §9 判据表（:1307）",
         "min_success_pp_delta": 10.0,     # 关键损失事件召回 ≥+10pp（success 轴承载）
         "faithfulness_not_worse": True,   # faithfulness 不降（行级 faithful 字段）
     },
 }
 
 
+def _validate_rows(rows: list[dict], *, arm: str,
+                   keys: tuple[str, ...] = ("success", "tokens")) -> None:
+    """臂行契约校验（2026-11-30/12-01 评审 correctness 必改，与 sea/trace 面
+    「结构化拒收」口径对齐）：判据消费键缺失/None 且**非全 None** = 结构违例
+    fail-loud——此前 success=None 被 rate() 剔出分母（失败写成 None 会稀释
+    抬分）、tokens 缺键在 sum() 裸 KeyError，都是把契约违约咽成静默变形。
+    例外两途显式放行：全 None（与「空任务表不编数」同款——rate=None → 判据
+    不过，不在这里编造可判性）；tokens 按行契约是必填（run_ab docstring），
+    任一行缺失/None 即违例，不给「全 None」豁免。
+    类型/数值域同门（2026-12-01 评审必改）：非 None 值必须落在契约域内——
+    账键（success/faithful）严格 bool；tokens 严格 int 且 ≥0（bool 亦拒：
+    isinstance(True, int) 的隐式宽放会拿布尔顶 token 账）。此前 success=5
+    被真值测试吞成 mem_success_rate=1.0、tokens=-5 把 token 比算成负值还判
+    pass——类型旁门收掉，违例走同一条 ValueError。"""
+    for key in keys:
+        bad = [i for i, r in enumerate(rows) if r.get(key) is None]
+        if bad and (key == "tokens" or len(bad) != len(rows)):
+            raise ValueError(
+                "A/B 臂行结构违例（%s 臂）：%r 缺失/None 于 %d/%d 行（行下标 "
+                "%s…）——判据消费键不许 None 稀释，臂行契约见 run_ab docstring"
+                % (arm, key, len(bad), len(rows), bad[:8]))
+        wrong = []
+        for i, r in enumerate(rows):
+            v = r.get(key)
+            if v is None:
+                continue               # None 途已上：全 None 豁免 / tokens 必填
+            if key == "tokens":
+                if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+                    wrong.append(i)
+            elif not isinstance(v, bool):
+                wrong.append(i)
+        if wrong:
+            raise ValueError(
+                "A/B 臂行类型违例（%s 臂）：%r 于 %d/%d 行越出契约域（行下标 "
+                "%s…）——账键严格 bool、tokens 严格 int 且 ≥0（bool 亦拒），"
+                "臂行契约见 run_ab docstring"
+                % (arm, key, len(wrong), len(rows), wrong[:8]))
+
+
 def evaluate_ab(dim: str, *, cold_rows: list[dict],
                 mem_rows: list[dict]) -> dict:
     """A/B 两臂行 → 上限表判据账（dim 挂阈值；未知 dim 显式 ValueError，不猜）。
 
-    标准账：两臂成功率 / Δpp / 两臂 token / token 比 / 节省率，再加 dim 判据的
-    *_pass 项；``passed`` = 全过。空任务表不编数（rate=None → 判据不过）。
-    判据比对用**未取整原值**（round 后的展示值在阈值边界会假红——恰在 1/6
-    处的 ≥6× 曾被 round(4) 翻成 0.1667>1/6），account 里的数字仍按 4/2 位
-    展示取整。
+    入口先过臂行契约校验（_validate_rows：判据消费键缺失/None 结构违例
+    fail-loud，2026-11-30 评审 correctness 必改；类型/数值域同门——账键严格
+    bool、tokens 严格 int≥0，2026-12-01 评审必改）。标准账：两臂成功率 / Δpp /
+    两臂 token / token 比 / 节省率，再加 dim 判据的 *_pass 项；``passed`` =
+    全过。空任务表不编数（rate=None → 判据不过）。
+    判据比对用**未取整原值**（round 后的展示值在阈值边界会假红/假绿——恰在
+    1/6 处的 ≥6× 曾被 round(4) 翻成 0.1667>1/6；Δpp 轴更进一步走**计数精确
+    整比较**：交叉相乘后分子分母全是整数、阈值（15.0/-2.0/10.0）是精确二进
+    制小数且乘积 ≤2^53 无舍入，2026-12-01 评审必改——round(4) 后相减曾被
+    IEEE 减法噪声压成 14.99…pp 假红：60 任务 25/60 vs 34/60 的真值 Δpp 恰
+    =15.00（≥ 含边界应判过）实测 success_pp_delta_pass=False）。account 里
+    的数字仍按 4/2 位展示取整。
     """
     if dim not in CRITERIA_TABLE:
         raise ValueError("未挂判据的维度：%s；已挂：%s"
                          % (dim, ", ".join(sorted(CRITERIA_TABLE))))
     spec = CRITERIA_TABLE[dim]
+    _validate_rows(cold_rows, arm="cold")
+    _validate_rows(mem_rows, arm="mem")
+
+    def hits(rows: list[dict], key: str = "success") -> tuple[int, int] | None:
+        """命中数/分母（判据轴的未取整原值直接从计数出，不在中间取整）。"""
+        vals = [r[key] for r in rows if r.get(key) is not None]
+        return (sum(1 for v in vals if v), len(vals)) if vals else None
 
     def rate(rows: list[dict], key: str = "success") -> float | None:
-        vals = [r[key] for r in rows if r.get(key) is not None]
-        return round(sum(1 for v in vals if v) / len(vals), 4) if vals else None
+        c = hits(rows, key)
+        return round(c[0] / c[1], 4) if c else None      # 展示值（4 位）
 
-    s_cold, s_mem = rate(cold_rows), rate(mem_rows)
-    delta_raw = (s_mem - s_cold) * 100 \
-        if s_cold is not None and s_mem is not None else None
+    h_cold, h_mem = hits(cold_rows), hits(mem_rows)
+    s_cold = round(h_cold[0] / h_cold[1], 4) if h_cold else None
+    s_mem = round(h_mem[0] / h_mem[1], 4) if h_mem else None
+    delta_raw = ((h_mem[0] / h_mem[1] - h_cold[0] / h_cold[1]) * 100
+                 if h_cold and h_mem else None)          # 展示值（未取整）
     delta_pp = round(delta_raw, 2) if delta_raw is not None else None
     t_cold = sum(r["tokens"] for r in cold_rows)
     t_mem = sum(r["tokens"] for r in mem_rows)
@@ -196,12 +260,18 @@ def evaluate_ab(dim: str, *, cold_rows: list[dict],
     ratio = round(ratio_raw, 4) if ratio_raw is not None else None
     checks: dict[str, bool] = {}
     if "min_success_pp_delta" in spec:
+        # 精确判据：Δpp ≥ 阈值 ⇔ (h_mem·n_cold − h_cold·n_mem)·100 ≥ 阈值·
+        # n_mem·n_cold——整数交叉相乘，取整/减法噪声都进不了判据轴。
         checks["success_pp_delta_pass"] = bool(
-            delta_raw is not None and delta_raw >= spec["min_success_pp_delta"])
+            h_cold and h_mem
+            and (h_mem[0] * h_cold[1] - h_cold[0] * h_mem[1]) * 100
+            >= spec["min_success_pp_delta"] * h_mem[1] * h_cold[1])
     if "max_token_ratio" in spec:
         checks["token_ratio_pass"] = bool(
             ratio_raw is not None and ratio_raw <= spec["max_token_ratio"])
     if spec.get("faithfulness_not_worse"):
+        _validate_rows(cold_rows, arm="cold", keys=("faithful",))
+        _validate_rows(mem_rows, arm="mem", keys=("faithful",))
         f_cold, f_mem = rate(cold_rows, "faithful"), rate(mem_rows, "faithful")
         checks["faithfulness_not_worse_pass"] = bool(
             f_cold is not None and f_mem is not None and f_mem >= f_cold)
@@ -304,7 +374,9 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
     - ``out_dir``：receipts 落盘目录（receipts-ab-agent-<stamp>.json；前缀
       SUITE 消歧，≠ 冻结基准持有方的 receipts-task-continuation-*）。
     - ``limit``：**任务表切片**（前 N 个冻结任务，开发自验；判据在切片上评估
-      并随回执注记——正式口径恒 None=全任务表 60 任务）。
+      并随回执注记——正式口径恒 None=全任务表 60 任务。切片 <tc.MIN_TASKS
+      （50）时 corpus_min_pass 轴红 ∧ passed 红 ∧ 退出码 1，同 tc 口径：切片
+      回执不与正式达成无异）。
     - 返回 receipts record（判据账在 ``criteria``，判定基准 pin 账在 ``judge``，
       两臂逐任务行在 ``runs``）。
     """
@@ -334,7 +406,14 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
     # （判定脚本+语料逐文件磁盘字节 == HEAD 版本字节）出数才算达成——否则
     # 判据红，回执带 trial_run=true（试跑口径）。
     account["judge_pinned_pass"] = pin["state"] == "pinned"
-    account["passed"] = bool(account["passed"] and account["judge_pinned_pass"])
+    # N≥50 判据轴（2026-12-01 评审必改，同 tc 口径 task_continuation:527 的
+    # corpus_min_pass）：limit 切片是开发自验，切片 <tc.MIN_TASKS 时本轴红 ∧
+    # passed 红 ∧ 退出码 1——切片回执不得与正式达成无异（trial_run=false /
+    # passed=true 曾让只看回执的消费方把 3 任务切片当成达成）。MIN_TASKS 单源
+    # 取自判定基准持有方，本模块不设第二份。
+    account["corpus_min_pass"] = len(tasks) >= tc.MIN_TASKS
+    account["passed"] = bool(account["passed"] and account["judge_pinned_pass"]
+                             and account["corpus_min_pass"])
 
     # 逐问轴（与冻结基准同轴）另报：两套回执的数字可互相对账。
     def q_rate(q: list[dict]) -> float | None:
@@ -373,8 +452,9 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
            pin["judge_sha256"][:12], tc.RETRIEVE_LIMIT, tc.HIT_K, tc.TOP_M,
            len(cold_items), len(warm_items),
            inject.TOKEN_CHARS, CRITERIA_TABLE["task-continuation"]["source"],
-           pin["state"], limit, "任务表切片（开发自验口径）" if limit is not None
-           else "全任务表（正式口径）"))
+           pin["state"], limit,
+           "任务表切片（开发自验口径；<%d 判据 corpus_min_pass 红）" % tc.MIN_TASKS
+           if limit is not None else "全任务表（正式口径）"))
 
     record = harness_judge.base_record(
         suite=SUITE, dataset=tc.DATASET,
@@ -467,8 +547,9 @@ def main() -> int:
     ap.add_argument("--json", action="store_true", help="receipts 同时打到 stdout")
     ap.add_argument("--limit", type=int, default=None,
                     help="开发自验**任务表**切片（前 N 个冻结任务；缺省=None="
-                         "全任务表（60，冻结语料 tasks_v1）——正式口径；判据在"
-                         "切片上评估并随回执注记）")
+                         "全任务表（60，冻结语料 tasks_v1）——正式口径；切片 "
+                         "<tc.MIN_TASKS=50 时 corpus_min_pass 轴红 ∧ passed "
+                         "红 ∧ 退出码 1，同 tc 口径）")
     a = ap.parse_args()
 
     global RUN_BASE

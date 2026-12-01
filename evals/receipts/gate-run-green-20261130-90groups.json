@@ -1,0 +1,26 @@
+{
+ "schema": "eco-gate-run-receipt/1",
+ "description": "全量门 90/90 组绿整跑凭证固化（2026-12-01 组修批落档；评审必改：同一工作树同轮内红/绿两种报告并存——robustness 86/90 红 404.9min / security 88/90 / intent 87/90 / regression 第 3 轮 90/90 绿 10.4min——红绿并存的绿侧凭证此前只活在 regression 视角报告文本里，robustness/security/intent 三方均未引用，视角间口径分裂）。**来源与边界如实登记**：本凭证按同轮 regression 视角第 3 轮整跑报告原文固化（python -X utf8 -I run_tests.py 全量整跑，exit 0、90/90 组绿、墙钟 10.4min）；固化批未复跑全量（约束=「不要跑全量（脚本统一跑）」，本批如实遵守），被固化跑次的精确起止时刻在固化批可达材料中不可得、不虚构。GROUPS=90 由固化批 AST 计数实测（与回归跑同树基线），红绿两轮跑间代码零改动（regression 视角报告原文）。",
+ "measured_at": "2026-12-01T06:20:50+0800",
+ "measured_at_note": "固化时点（本凭证落盘时刻）。被固化的整跑发生窗=2026-11-30 评审窗（regression 视角第 3 轮）——精确起止时刻不可得，以窗口记账，不冒充跑次时间戳。",
+ "run": {
+  "command": "python -X utf8 -I run_tests.py",
+  "exit_code": 0,
+  "groups_total": 90,
+  "groups_green": 90,
+  "wall_clock_min": 10.4,
+  "wall_clock_note": "10.4min（run_tests 六轴 ⑥ 行口径=当前树全量门墙钟）——同树 robustness 红跑 404.9min 为慢窗签名（≈39×，非代码红：两次跑间代码零改动）；红窗按 run_tests.py 模块 docstring 自设 flake 协议（2026-11-17 T11 `gate 1` 先例：复现时先隔离复跑本组，绿即按 flake 处理，别当回归追）收口"
+ },
+ "red_reports_same_tree": [
+  {"perspective": "robustness", "groups_green": 86, "wall_clock_min": 404.9,
+   "resolution": "慢窗红 + 隔离绿收口（flake 协议）：红组隔离复跑（四组面）各视角均绿"},
+  {"perspective": "security", "groups_green": 88,
+   "resolution": "慢窗红 + 隔离绿收口（flake 协议）：红组隔离复跑（两组面）各视角均绿"},
+  {"perspective": "intent", "groups_green": 87,
+   "resolution": "慢窗红 + 隔离绿收口（flake 协议）：红组隔离复跑各视角均绿"}
+ ],
+ "consumption_rule": "组闸门收口条目统一引用本份凭证作全量门绿侧口径（消除视角间口径分裂）。引用时两条边界：①本凭证只固化 2026-11-30 评审窗工作树（HEAD 344cf3b 基线 + 当窗脏区）的整跑实况，其后组修批改动不在其覆盖内——组提交/合流点树的全量门仍由统一脚本真实重放出自己的凭证，本份不代偿后续树；②六轴 ⑥ 行墙钟口径按跑法分标（全量跑标「当前树全量门墙钟」、-k 子集跑只许标子集口径），引用墙钟时同规则。",
+ "environment": {"os": "Windows-11-10.0.26200-SP0", "python": "3.13.13", "sqlite": "3.53.2"},
+ "tree_at_fixation": {"head": "344cf3b", "worktree_dirty_entries": 49,
+  "note": "固化时点实取（git rev-parse --short HEAD + git status --porcelain 计数）；被固化整跑发生在同一工作树同 HEAD 基线的评审窗（红绿两轮间代码零改动）。先例同款：evals/receipts/bench-live-green-20261120.json（全量 live 绿跑凭证，随批入库）。"}
+}

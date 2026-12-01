@@ -32,7 +32,12 @@ tests/test_serve.py 钉住）。
   · HTTP：POST + `--http --port N`。**只绑 127.0.0.1**——不提供 `--bind` 选项，
     不是做不到，是不给做错的机会；并做 **Host 精确校验**（只认
     `127.0.0.1:<port>` / `localhost:<port>` 整串匹配，其余 403）——DNS
-    rebinding 防线：浏览器发起的跨站请求 Host 必然不是这两者。
+    rebinding 防线：浏览器发起的跨站请求 Host 必然不是这两者。GET 面同阀
+    （M8-G3-3 起 GET 有了会回数据的 /metrics，rebinding 防线必须跟过去）。
+  · /metrics 可选端点（M8-G3-3，上限表 ㉖）：`--http --metrics` 才挂载——
+    Prometheus 文本 exposition（v0.0.4），body 全部出自 metrics.exposition
+    单点（账本既有表聚合，本壳零聚合逻辑）；默认**不挂**：观测数据面不白
+    送，要的人显式打开。
   · 错误分层：HTTP 状态码只管传输层（403/405/413/415）；进到 JSON-RPC 层的
     一律 200，错误走 error 成员（-32700 解析/-32600 请求/-32601 方法/
     -32602 参数/-32603 内部）。方法载荷里的 `{ok:false}`（CLI 失败口径）放在
@@ -49,7 +54,7 @@ import json
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import cli, paths, root as rootmod
+from . import cli, metrics, paths, root as rootmod
 
 # 注入热面只读命令（spawn 税真正落在它们身上的那批；键 = CLI 子命令名 =
 # JSON-RPC 方法名，同一名字少一张映射表）。inject（M1-G3-2 起接线）是注入
@@ -236,9 +241,19 @@ class _Handler(BaseHTTPRequestHandler):
     timeout = 30
     root = None                          # serve_http 注入（类属性：单 root）
     registry: dict = {}
+    metrics = False                      # /metrics 可选端点（serve_http 注入）
 
     def log_message(self, fmt, *args):   # noqa: A002 - 签名是基类的
         pass                             # 静默：访问账走 ledger，不往 stderr 刷
+
+    def _host_check(self) -> str | None:
+        """Host 精确校验（POST/GET 共用同一阀——rebinding 防线不分动词）。
+        None=放行；否则返回拒因串（原样进 error message）。"""
+        host = (self.headers.get("Host") or "").lower()
+        port = self.server.server_address[1]
+        if host not in ("127.0.0.1:%d" % port, "localhost:%d" % port):
+            return "host-not-allowed:%s" % host[:80]
+        return None
 
     def _send(self, code: int, payload: dict) -> None:
         body = json.dumps(payload, ensure_ascii=False,
@@ -257,9 +272,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         # ---- Host 精确校验（第一道，先于读 body）----
-        host = (self.headers.get("Host") or "").lower()
-        port = self.server.server_address[1]
-        if host not in ("127.0.0.1:%d" % port, "localhost:%d" % port):
+        reason = self._host_check()
+        if reason is not None:
             # 403 前排空已声明的残体（有界）：残体不读就断连，Windows 下客户端
             # 会吃 RST、连 403 都读不到（实测 WinError 10053 偶发）。只丢弃不
             # 解析——不信任来源的字节不进任何处理路径。
@@ -267,8 +281,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self._drain(int(self.headers.get("Content-Length") or 0))
             except ValueError:
                 pass
-            self._reject(403, _rpc_error(None, _INVALID_REQUEST,
-                                         "host-not-allowed:%s" % host[:80]))
+            self._reject(403, _rpc_error(None, _INVALID_REQUEST, reason))
             return
         try:
             length = int(self.headers.get("Content-Length") or -1)
@@ -323,23 +336,53 @@ class _Handler(BaseHTTPRequestHandler):
         return got
 
     def do_GET(self):
-        # JSON-RPC 没有可 GET 的资源——显式 405，比默认 501 诚实
+        # Host 阀与 POST 同一函数：/metrics 一上线 GET 就是回数据的动词，
+        # rebinding 防线必须跟着动词走（POST-only 时代不需要，现在需要）。
+        reason = self._host_check()
+        if reason is not None:
+            self._reject(403, _rpc_error(None, _INVALID_REQUEST, reason))
+            return
+        path = self.path.split("?", 1)[0]
+        if path == "/metrics" and self.metrics:
+            # 可选 Prometheus 端点（M8-G3-3，上限表 ㉖）：body 由
+            # metrics.exposition 单点产出（账本既有表聚合 + 格式渲染都在
+            # 那边，本壳零指标逻辑）；该函数在 sqlite3.Error 面绝不抛（账本
+            # 不可读降级成 eco_ledger_up=0 的有效输出），兜底 500 只防契约外
+            # bug。500 文案固定不回显异常原文（str(exc) 可能带库路径/SQL
+            # 片段——阀面只保本机可读，也不白送）；细节落 stderr 日志。
+            try:
+                body = metrics.exposition(self.root).encode("utf-8")
+            except Exception as exc:  # noqa: BLE001 - 契约外的 bug 不裸崩线程
+                sys.stderr.write("serve /metrics 500: %r\n" % (exc,))
+                sys.stderr.flush()
+                self._send(500, _rpc_error(None, _INVALID_REQUEST,
+                                           "internal: metrics exposition failed"))
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", metrics.CONTENT_TYPE)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        # 其余 GET 路径：JSON-RPC 没有可 GET 的资源——显式 405，比默认 501 诚实
         self._send(405, _rpc_error(None, _INVALID_REQUEST, "POST only"))
 
 
-def build_http_server(root, port: int = 0) -> ThreadingHTTPServer:
+def build_http_server(root, port: int = 0, metrics_enabled: bool = False) -> ThreadingHTTPServer:
     """建好但**不进入循环**的 HTTP 常驻（serve_http 与测试共用：测试起
-    port=0 随机端口后要能拿到实绑地址再发请求）。"""
+    port=0 随机端口后要能拿到实绑地址再发请求）。metrics_enabled 才挂
+    /metrics（可选端点，M8-G3-3：观测数据面不白送）。"""
     _Handler.root = root
     _Handler.registry = build_registry()
+    _Handler.metrics = metrics_enabled
     httpd = ThreadingHTTPServer(("127.0.0.1", port), _Handler)
     httpd.daemon_threads = True
     return httpd
 
 
-def serve_http(root, port: int = 0) -> None:
+def serve_http(root, port: int = 0, metrics_enabled: bool = False) -> None:
     """HTTP 常驻。绑定硬编码 127.0.0.1（模块 docstring：不给 --bind）。"""
-    httpd = build_http_server(root, port)
+    httpd = build_http_server(root, port, metrics_enabled)
     _ready_note("http", port=httpd.server_address[1])
     try:
         httpd.serve_forever()
@@ -374,6 +417,9 @@ def main(argv=None) -> int:
                       help="HTTP 传输：POST，只绑 127.0.0.1，Host 精确校验")
     ap.add_argument("--port", type=int, default=0,
                     help="HTTP 端口（默认 0=随机；仅 --http 有效）")
+    ap.add_argument("--metrics", action="store_true",
+                    help="HTTP 挂载 /metrics（Prometheus 文本 exposition，"
+                         "可选端点 M8-G3-3；仅 --http 有效，默认不挂）")
     args = ap.parse_args(argv)
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -383,7 +429,7 @@ def main(argv=None) -> int:
     # 与 cli._open 同一句：serve 不是第二条 root 语义
     root = rootmod.Root(paths.resolve_root(args.root)).open(create=False)
     if args.http:
-        serve_http(root, args.port)
+        serve_http(root, args.port, metrics_enabled=args.metrics)
     else:
         _ready_note("stdio")
         serve_stdio(root)
