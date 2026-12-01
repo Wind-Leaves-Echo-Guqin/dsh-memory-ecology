@@ -323,8 +323,11 @@ def auto_commit(root, conn=None, trigger: str = "maintain",
       - dry_run=True → 只盘点 changed 计数，不 add 不 commit 不落账（对账
         回填同属落账面，一并跳过）。
 
-    回执：{ok, committed, ref, branch, changed, skipped, ledger_row,
-    backfilled, why?, ledger_error?}。"""
+    回执：{ok, committed, ref, branch, changed, files, skipped, ledger_row,
+    backfilled, trigger, why?, ledger_error?, ledger_skipped?}——files=
+    commit 实物逐文件计数、ledger_skipped=commit 已成而 rev-parse HEAD 读
+    不到时的不落账回执（组修第3次新增，2026-12-01 补列）；trigger 令牌
+    自始在 rec 而枚举漏列，一并补——「令牌即契约」，回执枚举随批更新。"""
     rec = {"ok": True, "committed": False, "ref": "", "branch": "",
            "changed": 0, "skipped": "", "ledger_row": False,
            "backfilled": 0, "trigger": trigger}
@@ -594,6 +597,14 @@ def back(root, branch: str | None = None) -> dict:
     本质是 checkout 的分支档（连带清账），vault 根同样炸响。没有记录且
     未给分支 → ok:False why="no-return-branch"（如实报，不猜）。
 
+    回程目标已消失（分支被改名/删除，记录还在）→ 同回
+    why="no-return-branch"、stale 分支名在 return_branch 字段如实可见
+    （组修第4次 advisory②，第2轮已报：解析失败曾丢给 git，换回误导性的
+    'git:fatal: --detach does not take a path argument'——名字看着像
+    pathspec 是 git 对不可解析 arg 的兜底措辞，非本模块语义）；前置判据 =
+    refs/heads/<b> 可解析（git 缺席/非仓根不预判，交给 checkout 原有
+    no-git/no-repo 面，行为零漂移）。
+
     root 身份**原样透传**给 checkout：传 `_root(root)` 的 Path 会丢掉 Root
     身份（readonly 字段丢失），只在 checkout 补的只读阀被 back 这条近路
     绕过。"""
@@ -602,6 +613,12 @@ def back(root, branch: str | None = None) -> dict:
     if not b:
         return {"ok": False, "moved": "", "head": "", "detached": False,
                 "return_branch": "", "why": "no-return-branch"}
+    if available() and (rp / ".git").exists():
+        rc, _out, _err = _git(rp, "rev-parse", "--verify", "--quiet",
+                              "refs/heads/%s" % b)
+        if rc != 0:
+            return {"ok": False, "moved": "", "head": "", "detached": False,
+                    "return_branch": b, "why": "no-return-branch"}
     return checkout(root, b)
 
 
@@ -630,16 +647,17 @@ def _log_rows(rp: Path, rev_args: tuple[str, ...],
 
 def _limit_arg(limit, who: str) -> str:
     """limit 收口（2026-11-30 评审 MED——同周 a70c9e7③/sea.search 消灭
-    静默变形同型残留）：≤0 → "0"（空表语义，调用方明说要空，不再被
-    max(1,·) 钳成 1；负数 git 自带语义是「不限数」——实测 `-n -5` 返回
-    全量，必须归一到 0 才是空）；非整数（"abc"/[]）显式 ValueError 拒收
-    ——message 带面名，不再裸抛 int() 的无坐标 ValueError/TypeError。返回
+    静默变形同型残留）：isinstance(int) 显式校验——bool 亦拒（True→1 是
+    类型冒充）；数字串/浮点不再走 int() 静默截断通道（组修第4次 advisory①
+    实证 2.7→2、True→1，与「非整数拒收」字面不符，2026-12-01 收口）。
+    ≤0 → "0"（空表语义，调用方明说要空，不再被 max(1,·) 钳成 1；负数 git
+    自带语义是「不限数」——实测 `-n -5` 返回全量，必须归一到 0 才是空）；
+    其余非整数（"abc"/[]）显式 ValueError 拒收——message 带面名。返回
     list[dict] 的读面（消费面直读 rows）没有 {'ok':False,...} 回执通道，
     拒收走异常面并在此显式登记——file_history 越界路径 ValueError 同族。"""
-    try:
-        return str(max(int(limit), 0))
-    except (TypeError, ValueError):
-        raise ValueError("%s: limit 非整数 %r" % (who, limit)) from None
+    if isinstance(limit, bool) or not isinstance(limit, int):
+        raise ValueError("%s: limit 非整数 %r" % (who, limit))
+    return str(max(limit, 0))
 
 
 def history(root, limit: int = 20) -> list[dict]:

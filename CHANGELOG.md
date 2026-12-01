@@ -599,15 +599,64 @@
   匹配——pii-planes/root-registry 同款 S18-a 教训：契约测试必须入组，全量门才
   拦得住；test_core 红线 gitops f.unlink 例外引用的补偿断言随组入闸；二轮补
   头部「分组」枚举漏登的 gitops/vfs 两行，与 GROUPS 重新同步）。
-  ④**tests/test_gitops.py 38 测试 + tests/test_vfs.py 26 测试**（golden 逐字节/
+  ④**tests/test_gitops.py 42 测试 + tests/test_vfs.py 26 测试**（golden 逐字节/
   rebuild 逐位一致/路径 fail-closed 含 reparse 包围与 hardlink 守卫/vault 透明
   与错钥 unreadable/travel 全判据/只读阀与 back 透传/回执化/派生面边界/嵌套
   错误行路径/目录枚举降级含 ls 浅探测/env 注入四形态剥离与钩子面结构收口/账行
   缺口回填/config 写失败回执化/身份探测 name+email 同权/hardlink 守卫含
   eco.db* 面与回执同形与 files 语义钉；计数对实物四视角校准——一轮误登
   32/22，评审实测 33/23，二轮 36/25，三轮 37/26，四轮用例内扩展断言不增
-  函数——本批 countTestCases 实测 gitops 38（37 系登记误，随 M6-G2 必改批
-  校准；federation 26/vfs 26 相符）。
+  函数——本批 countTestCases 实测 gitops 38（37 系登记误；federation 26/vfs 26
+  相符）。**接续校准（组修第3/4次，2026-12-01）**：第3次 +3 钉（A8-2 目录
+  聚合/A12 rev-parse 失败不落假账行/B8-2 limit 边界）countTestCases 实测 41
+  （评审 correctness/robustness/intent 三视角复跑一致）、第4次 +1 钉
+  （B3-2 回程分支消失回执化）实测 **42**（本批 `python -X utf8 -I
+  tests/test_gitops.py` Ran 42 tests OK）——合流树以 42 为准，后续补钉批以
+  countTestCases 实值为准、不逐批追改本行）。
+- **㉙/㉞ M6-G1 组修第3次收口（评审未过 S_eff=72 五条逐条修，2026-12-01；
+  载体=提交 dce2659 + 210f2ea）**：受影响调用方逐条对号——
+  ①test_core 红线豁免块（gitops/bundle/attachment/screenforensics/models/
+  evolve 六面）+ 顶层 xml 白名单随收口提交落库——豁免 hunk 滞留脏区曾令
+  提交点树自红（fresh worktree @9ee268e 实跑 `python -X utf8 -I
+  run_tests.py -k core` 三 FAIL 复现：test_no_unlink offender 含
+  gitops.py:285、test_core_imports offender bundle.py:81 xml、
+  test_version_report_shape 3.5.0≠3.4.2；修后 @210f2ea 同命令 1/1 组绿；
+  别名 rmtree 检查 hunk 未随落——配套 curriculum.py:196 措辞修正属
+  2026-11-26 评审批，留其批次）；②auto_commit commit 已成而 rev-parse
+  HEAD 失败 → 不落 ref='' 假账行（rc 曾不检查即落，_reconcile_log 的
+  WHERE ref=? 不识别空坐标行、垃圾行永久留存——现 ledger_skipped
+  回执化、缺口留下一跑对账回填，A12 钉）；③history/file_history limit
+  收口（_limit_arg：≤0→空表、非整数 ValueError 带面名拒收，B8-2 钉）+
+  vfs grep limit≤0 边界 docstring 登记；④registry ㉙/㉞ 行补 per-row
+  note（--suite time-travel/clone-sync 实跑『❌ 未注册的套件』——死分发
+  「口径已挂、命令未通」如实登记，机制判据面 test_gitops.py/
+  test_federation.py，归 M0-G1 registry 维护面）；⑤账行 files=N 改按
+  commit 实物逐文件计数（add 后 `git diff --cached --name-only`，与
+  commit 同 pathspec；porcelain 未跟踪新目录聚一行曾冒充——newdir/ 下
+  3 文件 files=1 实为 3，A8 断言改档 + A8-2 目录聚合钉）。附 210f2ea
+  **版本四处对齐 3.5.0 落库**（CHANGELOG 已随早前批次入库 3.5.0 而其余
+  四处滞留脏区，version_report_shape 提交点自红；四文件逐 diff 核验仅
+  版本行无夹带；README 不在 version.report() 扫描面，留发版批）。
+- **㉙/㉞ M6-G1 组修第4次（评审未过 S_eff=86）两条必改 + advisory 入账
+  （2026-12-01）**：受影响调用方逐条对号——
+  ①**CHANGELOG ④行计数校准 38→42**（本条；本批实跑 Ran 42 tests OK）+ 组修第3次
+  条目补登（上条，上轮收口批 CHANGELOG 零留账——登记滞后同病本条收口）；
+  auto_commit docstring **回执枚举补列** files/ledger_skipped/trigger
+  （「令牌即契约」：本批新增回执字段曾不入枚举，接线批消费方按旧枚举
+  编程面收口）；
+  ②**advisory 逐条收口/入账**：ⓐ_limit_arg 改 isinstance 显式校验——bool
+  亦拒（True→1 是类型冒充）、数字串/浮点不再走 int() 静默截断通道（探针
+  实证 2.7→2，与「非整数拒收」字面不符；B8-2 钉扩 2.7/True/"10"）；
+  ⓑback() 回程目标已消失（分支被改名/删除）→ why="no-return-branch"、
+  stale 名字 return_branch 字段如实可见（曾把解析失败丢给 git 换误导性
+  'git:fatal: --detach does not take a path argument'——第2轮已报未修，
+  B3-2 钉）；ⓒ三项低档残留**本批只入账、随接线批逐条显式裁决**：账行 ts
+  双轨（live 行 ts=paths.now() 记账时刻 vs backfill 行 ts=git commit 时刻，
+  _log_commit/_reconcile_log 两轨并存——接线批定单一口径或登记双轨语义）、
+  vault 根 ensure_repo 的 `git init` 面不在 GIT_RESTRICTED 枚举（init 在
+  allowed 白名单外操作炸响口径之外，接线批裁决是否入枚举）、vfs 视图
+  进程内可返 quarantine 原文（视图面与「拒收面证据不出根」的进程内边界
+  张力，接线批裁决读面是否排除或登记放行）。
 - **⑯/⑳ M5 收口批：C7 可携带 eco-bundle 落库 + 合规矩阵全绿（2026-11-21）**：受影响调用
   方逐条对号：
   ①**新模块 `src/memory_ecology/bundle.py`**（蓝图 §4⑯ 第 3 条 + §4⑳ 机制行

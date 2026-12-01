@@ -540,6 +540,26 @@ class TestTimeTravel(Base):
         self.assertEqual(self.tree_state(), tree_at_b, "逐位复现")
         self.assertEqual(gitops.status(self.root)["return_branch"], "")
 
+    def test_back_vanished_return_branch_receipted(self):
+        """B3-2（组修第4次 advisory②，第2轮已报未修本轮收口）：回程目标已
+        消失（return_branch 记录还在、分支被删）→ ok:False
+        why="no-return-branch"，stale 分支名在 return_branch 字段如实可见
+        ——不再把解析失败丢给 git 换误导性的 'fatal: --detach does not
+        take a path argument'（不可解析 arg 被 git 当 pathspec 兜底）。"""
+        rec_a, _rec_b, _s1, _s2 = self.two_commits()
+        gone = self.branch()
+        self.assertTrue(gone, "前置：须在分支上（return_branch 有原料）")
+        r = gitops.checkout(self.root, rec_a["ref"])   # travel：记录回程分支
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["return_branch"], gone, r)
+        rc, _out, err = gitops._git(self.root_path, "branch", "-D", gone)
+        self.assertEqual(rc, 0, err)   # detached 态删自身分支合法
+        rb = gitops.back(self.root)
+        self.assertFalse(rb["ok"], rb)
+        self.assertEqual(rb["why"], "no-return-branch", rb)
+        self.assertEqual(rb["return_branch"], gone, rb)
+        self.assertNotIn("--detach", rb["why"], rb)   # 误导性措辞不再透出
+
     def test_checkout_branch_name_is_return_path(self):
         """B4：分支名本身是合法 ref——checkout(分支) 即回程（不依赖回程
         记录），记录随之清账。"""
@@ -608,13 +628,15 @@ class TestTimeTravel(Base):
     def test_history_limit_boundaries(self):
         """B8-2（2026-11-30 评审 MED）：limit 边界显式登记（_limit_arg）——
         ≤0 → 空表（调用方明说要空，不被 max(1,·) 钳成 1）；1 → 恰一行；
-        非整数（"abc"/[]）ValueError 拒收（message 带面名，不裸抛无坐标
-        异常；list 读面无 {'ok':False} 回执通道，异常面即登记）。"""
+        非整数（数字串/浮点截断/bool/"abc"/[]）ValueError 拒收（isinstance
+        显式校验——组修第4次 advisory①：int() 通道曾 2.7→2、True→1 静默
+        截断；message 带面名，不裸抛无坐标异常；list 读面无 {'ok':False}
+        回执通道，异常面即登记）。"""
         self.two_commits()
         self.assertEqual(gitops.history(self.root, limit=0), [])
         self.assertEqual(gitops.history(self.root, limit=-5), [])
         self.assertEqual(len(gitops.history(self.root, limit=1)), 1)
-        for bad in ("abc", [], None):
+        for bad in ("abc", [], None, 2.7, True, "10"):
             with self.assertRaises(ValueError):
                 gitops.history(self.root, limit=bad)
         with self.assertRaises(ValueError):
