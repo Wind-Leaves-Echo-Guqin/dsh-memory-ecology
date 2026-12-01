@@ -64,6 +64,43 @@ class TestGroupsIntegrity(unittest.TestCase):
             " 先例）；注册与入库同批，归属批次收口。"
             % "\n  ".join(missing))
 
+    def test_every_registered_script_file_is_tracked(self):
+        # 提取面扩到 GROUPS 注册组引用的**非 tests 脚本**（2026-12-01 评审必改
+        # ①：quickstart_check/build_zipapp 两组已注册而其 tools/*.py 滞留 ??
+        # ——同型债在 tools 面的活体漏网，本钉第一版提取面只有 test_*.py 拦
+        # 不住）。提取 = run_tests.py 源文本全字面 ``REPO / "目录" / "文件"``
+        # 三段式（GROUPS 条目与 docstring 引用同形，宽配无害只增对账项）；
+        # tests/ 目录归上一钉管，此处只对账其余目录（tools/evals/plugin）。
+        probe = subprocess.run(["git", "rev-parse", "--git-dir"],
+                               cwd=REPO, capture_output=True)
+        if probe.returncode != 0:
+            self.fail("git 不可得（%s 下无仓库？rc=%d）——索引对账判据失守，"
+                      "fail-fast 不放行" % (REPO, probe.returncode))
+        pairs = sorted(set(re.findall(
+            r'REPO / "([a-z_0-9]+)" / "([A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:py|mjs))"',
+            RUN_TESTS.read_text(encoding="utf-8"))))
+        # 非空拦截（同上一钉同法）：脚本引用面缩水=提取失效，fail-loud。
+        # 下限=当前实数快照（2026-12-01 评审必改③：原下限 6 少 1 个引用仍不
+        # 红，偏松）——注册组增删本钉同步翻红，正是钉子目的；合法扩缩面时
+        # 随批更新这个数并落 CHANGELOG。
+        script_refs = [(d, n) for d, n in pairs if d != "tests"]
+        self.assertGreaterEqual(
+            len(script_refs), 7,
+            "run_tests.py 的非 tests 脚本引用面只提取到 %d 个（实数快照下限"
+            " 7）——提取失效或注册脚本面缩水，别静默放行" % len(script_refs))
+        missing = []
+        for d, name in script_refs:
+            rel = "%s/%s" % (d, name)
+            if subprocess.run(["git", "ls-files", "--error-unmatch", rel],
+                              cwd=REPO, capture_output=True).returncode != 0:
+                missing.append(rel)
+        self.assertEqual(
+            missing, [],
+            "GROUPS 注册组引用的脚本面未入库（?? 态）：\n  %s\n——fresh-clone"
+            " 树这些组必走 run_tests.py:689-693 env_missing（quickstart-check/"
+            "build-zipapp 先例）；注册与入库同批，归属批次收口。"
+            % "\n  ".join(missing))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -193,8 +193,10 @@ def detect(root, *, now: float | None = None, conn=None,
 
     连接账（2026-11-23 评审必改）：自开的 ``root.connect_ro()`` 走
     try/finally close（否则语句缓存把句柄钉到进程退出，Windows 上宿主
-    ``rmtree(ignore_errors=True)`` 静默败——沙盒目录滞留，%TEMP% 实测 645
-    个 eco-eval-run-* 残留）；显式传入的 ``conn`` 归调用方管，不动。
+    的 rmtree 静默败（ignore_errors=True）——沙盒目录滞留，%TEMP% 实测 645
+    个 eco-eval-run-* 残留；词面注：这里不写该调用的 ASCII 括号形态，
+    test_core 红线钉子扫 src 是文本级，评审必改 2026-11-26 收裸调用面后
+    注释示例同算命中）；显式传入的 ``conn`` 归调用方管，不动。
     **db-less 根**（paths.connect_ro 对不存在 eco.db 返回 None——新初始化
     未跑过门班的根恰是此形态，本模块 docstring 自述纯读投影可直接调）：
     None 不 close、按缺席口径计数（attempts/handoff 双 available=False，
