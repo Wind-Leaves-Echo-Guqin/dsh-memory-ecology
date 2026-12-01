@@ -2632,7 +2632,15 @@ class TestSafety(Base):
         offenders = []
         for f in src:
             text = f.read_text(encoding="utf-8")
-            for ln, line in enumerate(text.splitlines(), 1):
+            # 通配 os 导入在文件任一行在场即激活合取面（评审必改 2026-12-02
+            # S_eff=78 探针实证：通配导入 + 裸删除调用在旧钉子判 clean——
+            # 与 redline.scan/patch.REDLINE_PATTERNS 三面同款收口；def 行与
+            # 点前缀（fts_index.remove 的 def 形/惯用 list 调用）不误伤，
+            # 目标位 tmp/probe 豁免同 redline 口径）
+            lines = text.splitlines()
+            wild_os = any(re.search(r"from\s+os\s+import\s*\*", _l)
+                          for _l in lines)
+            for ln, line in enumerate(lines, 1):
                 if "unlink(" in line and "tmp" not in line and "probe" not in line:
                     offenders.append("%s:%d %s" % (f.name, ln, line.strip()))
                 if "shutil.rmtree" in line or "os.remove(" in line:
@@ -2650,6 +2658,14 @@ class TestSafety(Base):
                              r"(?:[\w.]+(?:\s+as\s+[\w.]+)?\s*,\s*)*"
                              r"(?:removedirs|rmdir|remove|unlink)\b", line):
                     offenders.append("%s:%d %s" % (f.name, ln, line.strip()))
+                if wild_os:
+                    m2 = re.search(r"(?<!def )(?<![\w.])(?:removedirs|rmdir|"
+                                   r"remove|unlink)\s*\(\s*([\w.]*)", line)
+                    if m2:
+                        tgt = (m2.group(1) or "").rsplit(".", 1)[-1].lower()
+                        if "tmp" not in tgt and "probe" not in tgt:
+                            offenders.append("%s:%d %s"
+                                             % (f.name, ln, line.strip()))
         # 允许的例外（各有限定，防止例外膨胀成后门）：
         #  · 蒸馏候选的 .md → .promoted.md 改名后的清理（注释已说明）；
         #  · keyring 的销钥 unlink（crypto-shred，M5-G2）：销的是 per-item 密钥

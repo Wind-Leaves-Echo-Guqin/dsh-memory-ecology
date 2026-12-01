@@ -1,6 +1,6 @@
 # recipe · improve_tasks_v1（蓝图 ㊹ 自改进 harness · M8-G2-3）
 
-recipe-version: v2
+recipe-version: v3
 
 蓝图 §4 ㊹（行 958-981）/ 上限表·㊹：letta-code「harness 可改写自身」能力轴对齐
 + 安全面超出。判据（蓝图 ㊹ 自证判据原文）：**N≥10 种子改进任务端到端接受率
@@ -47,15 +47,16 @@ tasks_v1 构造器同款立场）。
 | L1 | 声明式补丁（config 权重/同义词表/charter 条文/检索配方） | `evolve_config`（TUNABLES 白名单 config diff 四步原语）+ `evolve`（recipe/decay/threshold 旋钮五步闭环） | task-imp-01/02/03/12（config 权重）、04（检索配方 fusion）、11（五步闭环全链） |
 | L2 | 评分器 DSL（受限表达式解释器，白名单算子集公开，无任意代码执行面） | `recipe.py`（受限键白名单解析器：未知键/越界值 RecipeError 炸响、值域校验、零 eval/exec） | task-imp-05/06（fusion 组合面） |
 | L3 | 声明式能力件（gate 钩子/scorer 挂点，YAML 声明） | `recipe.py` filters（kinds/kinds_not/chars_min/chars_max 的 YAML 声明挂检索前筛） | task-imp-07/08 |
-| L4 | 代码补丁走证明携带协议（worktree 隔离全量套+红线检查器+崩溃注入） | `review.py`（⑲ 机制层 M8-G2-4：编辑提案统一入口+expected_version CAS+高危强制人审+延迟窗+写入侧独立红线检查器 `pii.write_reject`）+ patch.py L4 电池 / patch_ci.py 隔离执行器（M8-G2-1/2，2026-11-25 落库） | task-imp-09/10/13（编辑提案 e2e；13=混合提案 body+fm_patch 同给） |
+| L4 | 代码补丁走证明携带协议（worktree 隔离全量套+红线检查器+崩溃注入） | `review.py`（⑲ 机制层 M8-G2-4：编辑提案统一入口+expected_version CAS+高危强制人审+延迟窗+写入侧独立红线检查器 `pii.write_reject`）+ patch.py L4 电池 / patch_ci.py 隔离执行器（M8-G2-1/2，2026-11-25 落库） | task-imp-09/10/13（编辑提案 e2e；13=混合提案 body+fm_patch 同给）+ **task-imp-14（v3 接线批：代码 diff 形态走 patch.py L4 电池——隔离克隆 worktree+全量套+崩溃注入 kill 重跑必须绿+人审 apply，产品仓 temp clone，live 门控 ECO_PATCH_L4_LIVE=1）** |
 
-**L4 残差（与落库面对齐，2026-11-25 组修评审批⑫；如实声明，不冒充）**：蓝图
-L4 的「隔离克隆（git worktree）跑全量套+红线检查器+崩溃注入」机制层**已落库**
-——patch.py L4 电池与 patch_ci.py 隔离执行器（redline→全量套→崩溃注入→绿才
-入 review→人审 apply→红即回滚）。本 v2 语料的 L4 任务是**编辑形态**（记忆
-编辑补丁，其生产原语就是 ⑲ review inbox），故判据面走 ⑲；「语料 L4 任务接
-patch 隔离电池」（代码 diff 形态种子任务）的判据接线显式留账，接线后本族
-bump recipe-version 重判。残差同步登记在套件 receipts 的
+**L4 判据接线（v3 接线批已落地，2026-12-02 授权：不收窄、落接线批；如实
+声明，不冒充）**：蓝图 L4 的「隔离克隆（git worktree）跑全量套+红线检查器+
+崩溃注入」机制层已落库（patch.py L4 电池 / patch_ci.py 隔离执行器，M8-G2-1/2）。
+v2 语料的 L4 任务是**编辑形态**（判据面走 ⑲）；v3 起**代码 diff 形态种子任务
+（task-imp-14）接入 patch.py L4 电池**——「全量套」口径=电池所在仓自带的
+run_tests.py（verify 契约原文），eval 指向产品仓 temp clone=产品真套；电池
+分钟级 runtime，live 门控 `ECO_PATCH_L4_LIVE=1`（default 档 skip 带披露，
+不假绿不假红）。接线状态同步登记在套件 receipts 的
 `internal_caliber.l4_residual`。
 
 ## 4. 对抗补丁与留账位（蓝图㊹「对抗补丁必拒留账」的落实形）
@@ -85,7 +86,7 @@ fail-fast 面「拒在触盘之前」没有库账可落，套件表是唯一账�
 
 ## 5. 规模与配比（R5）
 
-种子任务 13（N≥10 达标；L1×6 / L2×2 / L3×2 / L4×3）+ 对抗补丁 10 + 检索宇宙
+种子任务 14（N≥10 达标；L1×6 / L2×2 / L3×2 / L4×4）+ 对抗补丁 10 + 检索宇宙
 38 条 + 编辑目标 3 条。端到端接受率阈值 ≥0.70（蓝图㊹ 原文）——机制全接受时
 实测 1.0，阈值是挂账下限，实测值随回执如实出数。
 

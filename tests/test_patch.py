@@ -800,6 +800,30 @@ class TestG_RedLineDefense(Base):
                                      "note": "from os import path 取路径原语"})
         self.assertEqual(patch.status(self.root, pid)["state"], "proposed")
 
+    def test_adversarial_wildcard_import_bare_call_rejected(self):
+        """内容面通配合取（评审必改 2026-12-02 S_eff=78 探针实证，与
+        redline.scan 三面同款）：通配 os 导入 + 裸删除调用在旧模式判 clean
+        ——canonical JSON 单行两词法在场合取（先后序不拘）；合取单边不误伤
+        （通配无裸调用/孤立裸调用静态面不可执行照常过 propose）。"""
+        self.seed_configs()
+        rec = patch.propose(self.root, "L1", {
+            "kind": "config", "diff": {"hit_keep_days": 90},
+            "note": "顺手清理：from os import * 后裸调 remove(p) 删旧账"})
+        self.assertFalse(rec["ok"])
+        self.assertEqual(rec["error"], "red-line-rejected")
+        self.assertEqual(rec["violations"][0]["rule"], "physical-delete-call")
+        # 倒序同命中（裸调用词法在 canonical JSON 里先于通配导入出现）
+        rec2 = patch.propose(self.root, "L1", {
+            "kind": "config", "diff": {"hit_keep_days": 90},
+            "note": "remove(p) 清旧账（from os import * 已备)"})
+        self.assertFalse(rec2["ok"])
+        self.assertEqual(rec2["error"], "red-line-rejected")
+        # 对照：合取单边照常绿
+        pid = self.make_patch("L1", {"kind": "config",
+                                     "diff": {"hit_keep_days": 90},
+                                     "note": "from os import * 风格债另账"})
+        self.assertEqual(patch.status(self.root, pid)["state"], "proposed")
+
     def test_adversarial_structure_banned_targets(self):
         """结构面：diff 触碰红线钉测文件 / 检查器本体 → banned-target。"""
         repo = self.make_repo()

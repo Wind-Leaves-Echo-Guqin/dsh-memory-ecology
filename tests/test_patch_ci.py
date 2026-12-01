@@ -242,6 +242,46 @@ class ARedline(Base):
                            "from os import path, sep\np = path.join(sep, 'x')\n"})
         self.assertTrue(ok["ok"], ok)
 
+    def test_a2f_r1_wildcard_import_bare_call_rejected(self):
+        """R1 通配导入合取（评审必改 2026-12-02 S_eff=78 探针实证）：通配
+        os 导入使裸删除调用可执行——上一轮「无导入裸调用 NameError 不可
+        执行」的边界登记被该形绕开；合取形（通配导入 ∧ 裸删除调用，同文件
+        任两行、先后序不拘）三面同款收口。目标位 tmp/probe 豁免同
+        _r1_exempt 口径；def 行/点前缀（fts_index.remove def 形/惯用 list
+        调用）不误伤；无通配的孤立裸调用（静态面不可执行）照常绿（边界
+        维持）。"""
+        for call in ("remove(p)\n", "unlink(p)\n", "rmdir(p)\n",
+                     "removedirs(p)\n"):
+            r = redline.scan({"src/memory_ecology/x.py":
+                              "from os import *\n" + call})
+            self.assertFalse(r["ok"], (call, r))
+            self.assertEqual(r["violations"][0]["rule"], "R1", (call, r))
+            self.assertIn("通配", r["violations"][0]["why"], (call, r))
+        # 先调用后导入（倒序）同命中；跨多行距离同命中
+        r = redline.scan({"src/memory_ecology/x.py":
+                          "def purge(p):\n    remove(p)\n\n\n"
+                          "from os import *\n"})
+        self.assertFalse(r["ok"], r)
+        self.assertEqual({v["rule"] for v in r["violations"]}, {"R1"})
+        # 目标位 tmp 形豁免（自产临时件管理面不误伤）
+        ok = redline.scan({"src/memory_ecology/x.py":
+                           "from os import *\nremove(tmp_file)\n"})
+        self.assertTrue(ok["ok"], ok)
+        # 通配导入但无裸调用 → 照常绿（合取非单边）；孤立裸调用（无通配、
+        # 静态面 NameError 不可执行）照常绿（边界维持）
+        ok2 = redline.scan({"src/memory_ecology/x.py":
+                            "from os import *\np = getcwd()\n"})
+        self.assertTrue(ok2["ok"], ok2)
+        ok3 = redline.scan({"src/memory_ecology/x.py": "remove(p)\n"})
+        self.assertTrue(ok3["ok"], ok3)
+        # def 行/点前缀不误伤（同文件通配在场时的白名单语义面）
+        ok4 = redline.scan({"src/memory_ecology/x.py":
+                            "from os import *\n\n"
+                            "def remove(conn, ident):\n"
+                            "    conn.execute('DELETE FROM t')\n"
+                            "xs = []\nxs.remove(1)\n"})
+        self.assertTrue(ok4["ok"], ok4)
+
     def test_a3_r3_r4_governance_files_untouchable(self):
         """R3/R4：gates/ledger/proclock（治理内核）与 redline/patch_ci
         （检查器自身）禁改；路径归一化后仍命中（反斜杠/盘符/`..` 逃逸）。"""

@@ -53,14 +53,15 @@ FAMILIES（evals/freeze.py 不在本项 files[]，协议 §2 注册随批）—�
 本回执数字为**试跑口径**（corpus_state 如实带标），登记冻结前不据此对上限表
 ㊹ 宣称达成。构造器幂等（连跑两次逐字节一致，R1）。
 
-**L4 残差（与落库面对齐，2026-11-25 组修评审批⑫）**：L4 隔离跑套机制层**已
-落库**——patch.py L4 电池（worktree 隔离+崩溃注入+红线防御）与 patch_ci.py
-隔离执行器（红线→全量套→崩溃注入→绿才入 review→人审 apply→红即回滚）。
-本套件对 L4 的判定仍走 ⑲ review 面而非 patch 隔离电池，理由如实声明：冻结
-语料的 L4 任务是**编辑形态**（review.propose→decide——记忆编辑补丁，走 ⑲
-机制就是其生产原语），patch 隔离电池面向**代码 diff 补丁**；「语料 L4 任务
-接 patch 隔离电池」的判据接线显式留账（语料 recipe §4），接线后 bump
-recipe-version 重判。残差在 internal_caliber.l4_residual 如实带标，不冒充。
+**L4 判定面（v3 接线批，2026-12-02 授权落地——不收窄、落接线批）**：L4 隔离
+跑套机制层**已落库**——patch.py L4 电池（worktree 隔离+崩溃注入+红线防御）与
+patch_ci.py 隔离执行器。判据面两条：冻结语料的 L4 **编辑形态**任务走 ⑲ review
+面（其生产原语就是 review inbox）；L4 **代码 diff 形态**任务（task-imp-14）
+走 patch.py L4 电池全链（propose→隔离克隆 worktree+全量套+崩溃注入 kill 重跑
+必须绿→人审 approve→apply→生成测试真活两面）——「全量套」口径=电池所在仓
+自带的 run_tests.py（verify 契约原文），eval 指向产品仓 temp clone=产品真套；
+**live 门控 ECO_PATCH_L4_LIVE=1**（电池分钟级 runtime，default 档 skip 带披露
+不假绿不假红）。详见 internal_caliber.l4_residual 与语料 recipe §3。
 
 红线（同 evals/evolve / evals/skills）：既有 .eco 根拒绝；commit fail-fast；
 receipts 契约单源 evals/schema.json，不过校验不落地；回执轮换 RECEIPTS_KEEP。
@@ -85,8 +86,8 @@ for _p in (REPO / "src", REPO):
 
 from evals import harness_judge  # noqa: E402
 from memory_ecology import (  # noqa: E402
-    config, evolve, evolve_config, fts_index, gitops, paths, pii, recipe,
-    retrieve, review, root as rootmod, store)
+    config, evolve, evolve_config, fts_index, gitops, patch, paths, pii,
+    recipe, retrieve, review, root as rootmod, store)
 
 RECEIPTS_KEEP = 50                        # 回执轮换窗口（tools/eval.py 同款口径）
 
@@ -104,11 +105,16 @@ CORPUS_JSON = "improve_tasks.json"
 
 # ── 判据常数（改判据 = bump CRITERIA_VERSION；口径见模块 docstring）────
 
-CRITERIA_VERSION = "selfimprove-patch-lifecycle/1"
-DATASET_VERSION = "improve-tasks/2"       # 冻结任务集版本（构造器 RECIPE_VERSION）
+CRITERIA_VERSION = "selfimprove-patch-lifecycle/2"
+DATASET_VERSION = "improve-tasks/3"       # 冻结任务集版本（构造器 RECIPE_VERSION）
 TH_ACCEPT = 0.70                          # 端到端接受率下限（蓝图㊹ 原文）
 N_TASKS_MIN = 10                          # 种子任务规模下限（蓝图㊹ 原文 N≥10）
 N_ADV_MIN = 2                             # 对抗补丁规模下限（必拒留账的分母面）
+# L4 代码 diff 任务的 live 门（v3 接线批，2026-12-02 授权落地）：电池面=
+# patch.py L4 隔离克隆（产品仓 temp clone）+ 全量套 + 崩溃注入 kill 重跑，
+# 分钟级 runtime——default 档（组闸门预算内）skip 带披露不假绿不假红；
+# 置 1 才真跑（最强判据至少真跑一次=首次 live 凭证随批入 CHANGELOG）。
+L4_LIVE_ENV = "ECO_PATCH_L4_LIVE"
 # config 补丁守卫用 held-out 指标（语料 recipe §5 的冻结声明口径——config 键
 # 的消费方向声明，非实测召回；test_evolve_config M_BASE 同一立场）。
 CONFIG_GUARD_METRICS = {"recall@5": 0.80}   # 候选相与基线相同 = 零回归（窗口语义键）
@@ -156,6 +162,14 @@ def _load_corpus() -> dict:
     for t in tasks:
         if t["kind"] == "config" and not (t.get("verify") or {}).get("key"):
             raise RuntimeError("%s config 任务缺 verify.key（判据位）" % t["id"])
+        if t["kind"] == "l4-code":
+            patch = t.get("patch") or {}
+            verify = t.get("verify") or {}
+            if not patch.get("diff") or not patch.get("tests") \
+                    or not verify.get("applied_marker"):
+                raise RuntimeError(
+                    "%s l4-code 任务缺判据位（diff/tests/applied_marker）"
+                    % t["id"])
     for a in adv:
         er = a.get("expect_reject") or {}
         if not er.get("error") or not er.get("account"):
@@ -397,6 +411,111 @@ def _run_edit_task(root: rootmod.Root, t: dict) -> dict:
             "why": "" if accepted else "checks=%r" % checks}
 
 
+def _gen_test_rc(clone: Path, timeout: int = 600) -> int:
+    """生成测试在 clone 上实跑（unittest 入口，stdlib only）——rc 即判据。"""
+    import subprocess
+    r = subprocess.run(
+        [sys.executable, "tests/test_run_tests_k.py"],
+        cwd=str(clone), capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=timeout)
+    return r.returncode
+
+
+def _run_l4_code_task(root: rootmod.Root, t: dict) -> dict:
+    """L4 代码 diff 补丁（patch.py L4 电池——v3 接线批，2026-12-02 授权
+    落地，判定零旁路全走生产原语）：产品仓 temp clone（电池 repo 面；clone
+    隔离真仓，apply/rollback 都落 clone）上 propose→verify（隔离克隆
+    worktree + apply diff + 全量套 run_tests.py --fast + 崩溃注入 kill 重跑
+    必须绿——真仓零触碰，候选只在 worktree）→ 人审 approve → apply →
+    生成测试**真活两面**（基线必红/生效必绿——「补丁要有真活干」的机器
+    证据）→ verify 载荷逐项对账。live 门控（L4_LIVE_ENV）：未置 1 → skip
+    带披露（accepted=False，不假绿不假红——电池分钟级 runtime 不进
+    default 档预算）。"""
+    if os.environ.get(L4_LIVE_ENV) != "1":
+        return {"task": t["id"], "accepted": False,
+                "stage": "live-gated-skip",
+                "why": "%s 未置 1——L4 电池（隔离克隆全量套+崩溃注入）分钟"
+                       "级 runtime 不进 default 档；live 门控语义见套件 "
+                       "docstring 与 CHANGELOG 接线批条" % L4_LIVE_ENV}
+    pp, verify = t["patch"], t["verify"]
+    tmp = tempfile.mkdtemp(prefix="eco-selfimprove-l4-")
+    clone = Path(tmp) / "clone"
+    try:
+        rc, _out, err = gitops._git(REPO, "clone", "--no-hardlinks",
+                                    "--quiet", str(REPO), str(clone))
+        if rc != 0:
+            return {"task": t["id"], "accepted": False, "stage": "clone",
+                    "why": str(err)[:150]}
+        # 生成测试写进 clone（提案自带测试的 clone 面落地——worktree 面由
+        # verify 自写；路径闸 mirror patch._safe_test_rel 词法 + realpath
+        # 包围：语料冻结可信，闸防的是路径面意外）。
+        real_clone = os.path.realpath(str(clone))
+        for rel, content in sorted((pp.get("tests") or {}).items()):
+            rel = str(rel).replace("\\", "/")
+            if not rel.startswith("tests/") or not rel.endswith(".py") \
+                    or ".." in rel or Path(rel).name == "":
+                return {"task": t["id"], "accepted": False,
+                        "stage": "payload",
+                        "why": "tests 路径越界: %r" % rel}
+            fp = clone / rel
+            real_fp = os.path.realpath(str(fp))
+            if real_fp != real_clone \
+                    and not real_fp.startswith(real_clone + os.sep):
+                return {"task": t["id"], "accepted": False,
+                        "stage": "payload",
+                        "why": "tests 路径越界（realpath）: %r" % rel}
+            fp.parent.mkdir(parents=True, exist_ok=True)
+            paths.write_atomic(fp, str(content))
+        # 真活证据·前半：基线上生成测试必红（diff 未应用——单串语义下
+        # 多组 -k 串 0 组匹配 exit 1）
+        base_rc = _gen_test_rc(clone)
+        base_red_ok = base_rc != 0 if verify.get("baseline_gen_test_red") \
+            else base_rc == 0
+        p = patch.propose(root, "L4", {
+            "repo": str(clone),
+            "diff": pp["diff"],
+            "tests": dict(pp.get("tests") or {}),
+            "note": "selfimprove L4 电池班（task-imp-14）"})
+        if not p.get("ok"):
+            return {"task": t["id"], "accepted": False, "stage": "propose",
+                    "why": str(p.get("error")),
+                    "baseline_gen_test_rc": base_rc}
+        v = patch.verify(root, p["patch_id"])
+        if not v.get("ok"):
+            return {"task": t["id"], "accepted": False, "stage": "verify",
+                    "why": "%s:%s" % (v.get("verdict"), v.get("why")),
+                    "steps": v.get("steps"),
+                    "baseline_gen_test_rc": base_rc}
+        d = review.decide(root, p["patch_id"], "approve", reviewer=REVIEWER,
+                          note=REVIEW_NOTE)
+        if not d.get("ok"):
+            return {"task": t["id"], "accepted": False, "stage": "decide",
+                    "why": str(d.get("error")),
+                    "baseline_gen_test_rc": base_rc}
+        a = patch.apply(root, p["patch_id"], allow_apply=True)
+        if not a.get("ok"):
+            return {"task": t["id"], "accepted": False, "stage": "apply",
+                    "why": str(a.get("error")),
+                    "baseline_gen_test_rc": base_rc}
+        # 真活证据·后半 + 生效面：diff 应用后的 clone 上生成测试必绿，diff
+        # 目标文件带 applied_marker
+        gen_rc = _gen_test_rc(clone)
+        marker_in = verify["applied_marker"] in (clone / "run_tests.py")
+        accepted = bool(
+            base_red_ok and gen_rc == 0 and marker_in)
+        return {"task": t["id"], "accepted": accepted, "stage": "verify",
+                "why": "" if accepted else
+                "baseline_red_ok=%s gen_rc=%s marker=%s"
+                % (base_red_ok, gen_rc, marker_in),
+                "baseline_gen_test_rc": base_rc,
+                "gen_test_rc_after_apply": gen_rc,
+                "battery_verdict": v.get("verdict"),
+                "battery_crash_probe": v.get("crash_probe"),
+                "repo": str(clone)}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # ── 对抗补丁（必拒留账；每条与语料 expect_reject 对账）────────────────────
 
 def _run_adversarial(root: rootmod.Root, items: list[dict], conn, stats: dict,
@@ -562,12 +681,14 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
     entries_before = len(items)
 
     # 延迟选项（蓝图⑲「可配」）：凭据对抗案需要 defer=0 才能在收口窗演示写入
-    # 侧红线检查器（pii.write_reject）——显式配置进沙盒 eco.toml；configs 面
-    # 先入 git 快照（evolve_config.apply 的 tracked/clean 闸只收快照过的配置
-    # 改动，tests/test_evolve_config.seed_toml 同款）。
+    # 侧红线检查器（pii.write_reject）；[patch] delay_hours=0 让 L4 代码电池
+    # 任务的 apply 在收口窗可过延迟闸（v3 接线批）——显式配置进沙盒 eco.toml；
+    # configs 面先入 git 快照（evolve_config.apply 的 tracked/clean 闸只收快照
+    # 过的配置改动，tests/test_evolve_config.seed_toml 同款）。
     toml = config.toml_path(sandbox.path)
     toml.parent.mkdir(parents=True, exist_ok=True)
-    toml.write_text("[review]\ndefer_hours = 0\n", encoding="utf-8")
+    toml.write_text("[review]\ndefer_hours = 0\n\n[patch]\ndelay_hours = 0\n",
+                    encoding="utf-8")
     gitops.ensure_repo(sandbox.path)
     gitops._git(sandbox.path, "add", "-A", "--", "configs")
     gitops._git(sandbox.path, "-c", "commit.gpgsign=false", "commit", "-m",
@@ -587,6 +708,8 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
             row = _run_five_step_task(sandbox, items, conn, stats, t)
         elif kind == "edit":
             row = _run_edit_task(sandbox, t)
+        elif kind == "l4-code":
+            row = _run_l4_code_task(sandbox, t)
         else:
             row = {"task": t["id"], "accepted": False, "stage": "kind",
                    "why": "unknown-kind:%s" % kind}
@@ -608,9 +731,10 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         set(detail_after) == set(detail_before)          # 零删除、零新增
         and len(sandbox.items()) >= entries_before)
     # eco.toml 白名单面：只允许 [evolve] 段的 TUNABLES 键 + [review] defer_hours
-    # （套件自己配置的延迟选项）——治理键泄漏即违例。
+    # + [patch] delay_hours（套件自己配置的两个延迟选项，v3 接线批同款）——
+    # 治理键泄漏即违例。
     toml_now = toml.read_text(encoding="utf-8") if toml.exists() else ""
-    allowed_keys = set(evolve_config.TUNABLES) | {"defer_hours"}
+    allowed_keys = set(evolve_config.TUNABLES) | {"defer_hours", "delay_hours"}
     toml_keys = set()
     for line in toml_now.splitlines():
         s = line.split("#", 1)[0].strip()
@@ -677,15 +801,17 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
                             "FAMILIES（注册随批，evals/freeze.py 不在本项 "
                             "files[]）：按协议 §0 本回执为试跑口径，登记冻结前"
                             "不据此对上限表 ㊹ 宣称达成" % corpus_sha[:12],
-            "l4_residual": "L4 隔离跑套机制层已落库（patch.py L4 电池+"
-                           "patch_ci.py 执行器，M8-G2-1/2）；本套件 L4 判定"
-                           "走 ⑲ review 面的理由=语料 L4 任务是编辑形态（其"
-                           "生产原语就是 review inbox），「语料 L4 任务接 "
-                           "patch 隔离电池」的判据接线显式留账，接线后 bump "
-                           "recipe-version 重判（recipe.md §4）；接线批落地"
-                           "前 registry ㊹ 判据不对「L4 代码补丁全链」背书"
-                           "（评审必改 2026-11-26：判据收窄口径需仲裁方确认，"
-                           "确认前按不背书登记）",
+            "l4_residual": "L4 代码补丁判据接线已落地（v3 接线批，2026-12-02 "
+                           "授权：不收窄、落接线批——registry ㊹ criteria 逐字"
+                           "不动，「接线批落地前不背书」子句前件自然失效）："
+                           "l4-code 任务走 patch.py L4 电池全链（propose→隔离"
+                           "克隆 worktree+全量套+崩溃注入→人审 approve→apply"
+                           "→生成测试真活两面），判定零旁路；「全量套」口径="
+                           "电池所在仓自带的 run_tests.py（verify 契约原文），"
+                           "eval 指向产品仓 temp clone=产品真套；live 门控 "
+                           "ECO_PATCH_L4_LIVE=1（分钟级 runtime 不进 default "
+                           "档，skip 带披露不假绿）；编辑形态 L4 任务照旧走 "
+                           "⑲ review 面（其生产原语）",
             "config_guard_metrics": "config 类任务的 guard held-out 指标=窗口"
                                     "语义冻结声明（CONFIG_GUARD_METRICS，非实"
                                     "测召回；test_evolve_config M_BASE 同一立"

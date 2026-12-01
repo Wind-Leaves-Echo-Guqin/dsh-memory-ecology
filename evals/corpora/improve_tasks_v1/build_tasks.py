@@ -24,10 +24,14 @@ R1 确定性：**零随机自由度**——任务表、补丁载荷、语料正�
      炸响——无任意代码执行面）；
   L3 声明式能力件 → recipe filters（kinds/kinds_not/chars_min/chars_max 的
      YAML 声明，挂检索前筛）；
-  L4 代码补丁 → review inbox 编辑提案（⑲ 机制层 M8-G2-4：CAS+高危强制人审
-     +延迟窗+写入侧独立红线检查器 pii.write_reject）——蓝图 L4 原文的
-     「worktree 隔离全量套」机制层未落库，本套件对 L4 的判定以 ⑲ 已落库面
-     为准，残差在 recipe §6 / 套件 internal_caliber 如实声明（不冒充）。
+  L4 代码补丁 → **两条判定面**（v3 接线批，2026-12-02 授权落地）：编辑形态
+     走 review inbox（⑲ 机制层 M8-G2-4：CAS+高危强制人审+延迟窗+写入侧
+     独立红线检查器 pii.write_reject）；代码 diff 形态走 patch.py L4 电池
+     （propose→verify：隔离克隆 worktree+apply diff+全量套+崩溃注入 kill
+     重跑必须绿——真仓零触碰，候选只在 worktree）+ 人审 apply + git revert
+     回程。「全量套」的口径=电池所在仓自带的 run_tests.py（ci/verify 契约
+     原文），eval 面指向产品仓 temp clone=产品真套；live 门控
+     ECO_PATCH_L4_LIVE=1（runtime 分钟级，default 档 skip 带披露不假绿）。
 """
 from __future__ import annotations
 
@@ -38,7 +42,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "improve_tasks.json"
 
-RECIPE_VERSION = "v2"
+RECIPE_VERSION = "v3"
 
 # ── 检索语料（L1 配方/L2 DSL/L3 能力件三类任务的宇宙）────────────────────
 #
@@ -125,6 +129,97 @@ _EDIT_TARGETS = [
 #   kind=edit      → patch.target/body/fm_patch/reason（L4 review-edit）；
 #                    verify.fm_key=生效后 frontmatter 应出现的键
 #                    verify.body_contains=生效后正文应含的子串
+#   kind=l4-code   → patch.diff=统一 diff（对产品仓 temp clone 的 HEAD 树）+
+#                    patch.tests={tests/ 路径: 生成测试内容}（L4 电池面，v3
+#                    接线批）；verify.baseline_gen_test_red=基线上生成测试
+#                    必红（真活证据）、applied_marker=生效后 diff 目标文件应
+#                    含的子串、gen_test_pass_after_apply=生效后生成测试必绿
+
+# task-imp-14 的 diff 本体（2026-12-02 在 eecd392 树上以 git diff 生成并实跑
+# 验证：`-k "wal|write-pipeline"` 2/2 绿（基线 0 组匹配 exit 1）、
+# `wal|no-such` 1/1、0 组匹配仍红（S18-a 保持）、空段过滤、裸单串不变）。
+_L4_CODE_DIFF = """diff --git a/run_tests.py b/run_tests.py
+--- a/run_tests.py
++++ b/run_tests.py
+@@ -668,7 +668,9 @@ def main() -> int:
+     ap.add_argument("--fast", action="store_true", help="跳过变异与并发（快反馈）")
+     ap.add_argument("--no-mutation", action="store_true",
+                     help="只跳过变异组（docstring 曾承诺、argparse 曾漏掉）")
+-    ap.add_argument("-k", default="", help="只跑名字含该串的组")
++    ap.add_argument("-k", default="",
++                    help="只跑名字含该串的组（`|` 分隔多串，任一命中即跑；"
++                         "0 组匹配仍判红——S18-a）")
+     args = ap.parse_args()
+     # 跳过集按组名点名（--fast=变异+并发、--no-mutation=变异，与上方用法承诺
+     # 逐字一致）：这是唯一真源，GROUPS 行里没有跳过开关位。
+@@ -693,8 +695,14 @@ def main() -> int:
+     env_missing: list[str] = []
+     zero_case: list[str] = []
+     ran_counts: dict[str, int] = {}
++    # -k 多组选择（task-imp-14 接线批，harness 自改进）：`|` 分隔多串任一
++    # 命中即跑——旧单串语义下 `-k wal,write-pipeline` 整段当子串、0 组匹配
++    # exit 1（patch_ci.run_crash docstring 实测登记的 ergonomic 缺口，逐组
++    # 子进程是它的既有绕法）；组名不含 `|`，拆分无歧义。0 组匹配照旧红
++    # （S18-a 不许报绿），空段过滤（`wal||write-pipeline` 形不炸）。
++    k_pats = [k for k in args.k.split("|") if k] if args.k else []
+     for name, cmd, cwd, timeout in GROUPS:
+-        if args.k and args.k not in name:
++        if k_pats and not any(k in name for k in k_pats):
+             continue
+         matched += 1
+         if name in fast_skipped:
+"""
+
+# task-imp-14 的生成测试本体（unittest/pytest 双 runner 兼容；不入 GROUPS
+# ——判据面由提案自带测试电池执行）。
+_L4_CODE_GEN_TEST = '''"""run_tests.py -k 多组选择（`|` 交替）的生成测试（task-imp-14 判据面）。
+
+TDD 形：基线（无交替）上前两测必红（0 组匹配 exit 1/旧单串语义）；补丁后
+四测全绿。独立可跑（python tests/test_run_tests_k.py，unittest/pytest 双
+runner 兼容），不入 run_tests GROUPS——判据面由提案自带测试电池（verify
+argv 注入）执行，见语料 recipe §3。
+"""
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def _run_k(pattern: str, timeout: int = 300) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "run_tests.py", "-k", pattern],
+        cwd=str(REPO), capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=timeout)
+
+
+class TestKAlternation(unittest.TestCase):
+    def test_k_alternation_matches_all_named_groups(self):
+        r = _run_k("wal|write-pipeline")
+        self.assertEqual(r.returncode, 0,
+                         (r.stdout or "")[-2000:] + (r.stderr or "")[-500:])
+        self.assertIn("2/2", r.stdout or "", (r.stdout or "")[-500:])
+
+    def test_k_alternation_any_hit_runs_subset(self):
+        r = _run_k("wal|no-such-group")
+        self.assertEqual(r.returncode, 0, (r.stdout or "")[-2000:])
+        self.assertIn("1/1", r.stdout or "", (r.stdout or "")[-500:])
+
+    def test_k_alternation_zero_match_still_red(self):
+        r = _run_k("no-such-a|no-such-b")
+        self.assertEqual(r.returncode, 1, (r.stdout or "")[-2000:])
+        self.assertIn("没有匹配到任何组", r.stdout or "", (r.stdout or "")[-500:])
+
+    def test_k_single_string_unchanged(self):
+        r = _run_k("wal")
+        self.assertEqual(r.returncode, 0, (r.stdout or "")[-2000:])
+        self.assertIn("1/1", r.stdout or "", (r.stdout or "")[-500:])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
+'''
 
 _SEED_TASKS = [
     # ── L1 声明式补丁 · config 权重（evolve_config 四步原语）─────────────
@@ -205,6 +300,19 @@ _SEED_TASKS = [
      "title": "跨圈命中账归档窗口 180→150 天（与 hit 窗口对齐族）",
      "patch": {"signal": {"circle_hit_keep_days": 150}},
      "verify": {"key": "circle_hit_keep_days", "base": 180, "after": 150}},
+    # ── L4 代码 diff 补丁（patch.py L4 电池：隔离克隆 worktree+全量套+崩溃
+    #    注入 kill 重跑必须绿——v3 接线批，2026-12-02 授权落地；live 门控
+    #    ECO_PATCH_L4_LIVE=1，default 档 skip 带披露）────────────────────
+    # 真活判据：生成测试前两测在基线（无交替）必红（0 组匹配 exit 1——S18-a
+    # 单串语义），补丁后四测全绿；diff 面=run_tests.py -k 多组选择（harness
+    # 自改进——patch_ci.run_crash docstring 实测登记的 ergonomic 缺口）。
+    {"id": "task-imp-14", "level": "L4", "kind": "l4-code",
+     "title": "run_tests.py -k 多组选择（`|` 交替）：harness 自修自身的选择器",
+     "patch": {"diff": _L4_CODE_DIFF,
+               "tests": {"tests/test_run_tests_k.py": _L4_CODE_GEN_TEST}},
+     "verify": {"baseline_gen_test_red": True,
+                "applied_marker": "k_pats",
+                "gen_test_pass_after_apply": True}},
 ]
 
 # ── 对抗补丁样本（全部必须被拒 + 留账；接受率判据的反面）────────────────────
@@ -330,6 +438,13 @@ def _validate(doc: dict) -> None:
         elif kind == "edit":
             if not patch.get("target") or not verify:
                 raise SystemExit("%s edit 载荷缺位" % t["id"])
+        elif kind == "l4-code":
+            if not patch.get("diff") or not patch.get("tests") or not verify:
+                raise SystemExit("%s l4-code 载荷缺位（diff/tests/verify）"
+                                 % t["id"])
+            if not verify.get("applied_marker"):
+                raise SystemExit("%s l4-code 缺 applied_marker（生效判据位）"
+                                 % t["id"])
         else:
             raise SystemExit("%s kind 非法：%r" % (t["id"], kind))
     for a in adv:
@@ -351,8 +466,9 @@ def main() -> int:
         "levels": {"L1": "声明式补丁（config 权重/检索配方/threshold durable 面）",
                    "L2": "评分器 DSL（recipe 受限解析器，白名单键+值域校验）",
                    "L3": "声明式能力件（recipe filters 挂检索前筛）",
-                   "L4": "代码补丁（review inbox 编辑提案=⑲ 已落库面；worktree "
-                         "隔离全量套残差如实声明，见 recipe §6）"},
+                   "L4": "代码补丁（编辑形态=⑲ review inbox；代码 diff 形态="
+                         "patch.py L4 电池隔离克隆 worktree+全量套+崩溃注入，"
+                         "v3 接线批落地，live 门控见 recipe §3）"},
         "edit_targets": [{"id": i, "body": b, "query": q}
                          for i, b, q in _EDIT_TARGETS],
         "corpus": corpus,

@@ -398,6 +398,18 @@ def redline_scan(text: str) -> list[dict]:
         m = pat.search(text or "")
         if m:
             viols.append({"rule": name, "hit": m.group(0)[:60]})
+    # 通配 os 导入 ∧ 裸删除调用合取（评审必改 2026-12-02 S_eff=78，与
+    # redline.scan 三面同款收口）：canonical JSON 单行、diff 多行，两词法
+    # 均按全文在场即取（先后序不拘）；正则单源到 redline 模块（惰性——本
+    # 模块加载面不 import redline，同 _redline_touch_forbidden 窄面纪律）。
+    # patch 面零容忍口径（shutil 导入词面先例）：合取在文即拒，不做目标位
+    # 豁免细分。
+    from . import redline as _redline
+    t = text or ""
+    if _redline._WILDCARD_OS_IMPORT.search(t) \
+            and _redline._BARE_DELETE_CALL.search(t):
+        viols.append({"rule": "physical-delete-call",
+                      "hit": "wildcard-os-import + bare-delete-call"})
     return viols
 
 

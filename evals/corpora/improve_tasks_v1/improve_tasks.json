@@ -1,11 +1,11 @@
 {
   "corpus_name": "improve-tasks-v1",
-  "recipe_version": "v2",
+  "recipe_version": "v3",
   "levels": {
     "L1": "声明式补丁（config 权重/检索配方/threshold durable 面）",
     "L2": "评分器 DSL（recipe 受限解析器，白名单键+值域校验）",
     "L3": "声明式能力件（recipe filters 挂检索前筛）",
-    "L4": "代码补丁（review inbox 编辑提案=⑲ 已落库面；worktree 隔离全量套残差如实声明，见 recipe §6）"
+    "L4": "代码补丁（编辑形态=⑲ review inbox；代码 diff 形态=patch.py L4 电池隔离克隆 worktree+全量套+崩溃注入，v3 接线批落地，live 门控见 recipe §3）"
   },
   "edit_targets": [
     {
@@ -433,6 +433,23 @@
         "key": "circle_hit_keep_days",
         "base": 180,
         "after": 150
+      }
+    },
+    {
+      "id": "task-imp-14",
+      "level": "L4",
+      "kind": "l4-code",
+      "title": "run_tests.py -k 多组选择（`|` 交替）：harness 自修自身的选择器",
+      "patch": {
+        "diff": "diff --git a/run_tests.py b/run_tests.py\n--- a/run_tests.py\n+++ b/run_tests.py\n@@ -668,7 +668,9 @@ def main() -> int:\n     ap.add_argument(\"--fast\", action=\"store_true\", help=\"跳过变异与并发（快反馈）\")\n     ap.add_argument(\"--no-mutation\", action=\"store_true\",\n                     help=\"只跳过变异组（docstring 曾承诺、argparse 曾漏掉）\")\n-    ap.add_argument(\"-k\", default=\"\", help=\"只跑名字含该串的组\")\n+    ap.add_argument(\"-k\", default=\"\",\n+                    help=\"只跑名字含该串的组（`|` 分隔多串，任一命中即跑；\"\n+                         \"0 组匹配仍判红——S18-a）\")\n     args = ap.parse_args()\n     # 跳过集按组名点名（--fast=变异+并发、--no-mutation=变异，与上方用法承诺\n     # 逐字一致）：这是唯一真源，GROUPS 行里没有跳过开关位。\n@@ -693,8 +695,14 @@ def main() -> int:\n     env_missing: list[str] = []\n     zero_case: list[str] = []\n     ran_counts: dict[str, int] = {}\n+    # -k 多组选择（task-imp-14 接线批，harness 自改进）：`|` 分隔多串任一\n+    # 命中即跑——旧单串语义下 `-k wal,write-pipeline` 整段当子串、0 组匹配\n+    # exit 1（patch_ci.run_crash docstring 实测登记的 ergonomic 缺口，逐组\n+    # 子进程是它的既有绕法）；组名不含 `|`，拆分无歧义。0 组匹配照旧红\n+    # （S18-a 不许报绿），空段过滤（`wal||write-pipeline` 形不炸）。\n+    k_pats = [k for k in args.k.split(\"|\") if k] if args.k else []\n     for name, cmd, cwd, timeout in GROUPS:\n-        if args.k and args.k not in name:\n+        if k_pats and not any(k in name for k in k_pats):\n             continue\n         matched += 1\n         if name in fast_skipped:\n",
+        "tests": {
+          "tests/test_run_tests_k.py": "\"\"\"run_tests.py -k 多组选择（`|` 交替）的生成测试（task-imp-14 判据面）。\n\nTDD 形：基线（无交替）上前两测必红（0 组匹配 exit 1/旧单串语义）；补丁后\n四测全绿。独立可跑（python tests/test_run_tests_k.py，unittest/pytest 双\nrunner 兼容），不入 run_tests GROUPS——判据面由提案自带测试电池（verify\nargv 注入）执行，见语料 recipe §3。\n\"\"\"\nimport subprocess\nimport sys\nimport unittest\nfrom pathlib import Path\n\nREPO = Path(__file__).resolve().parent.parent\n\n\ndef _run_k(pattern: str, timeout: int = 300) -> subprocess.CompletedProcess:\n    return subprocess.run(\n        [sys.executable, \"run_tests.py\", \"-k\", pattern],\n        cwd=str(REPO), capture_output=True, text=True,\n        encoding=\"utf-8\", errors=\"replace\", timeout=timeout)\n\n\nclass TestKAlternation(unittest.TestCase):\n    def test_k_alternation_matches_all_named_groups(self):\n        r = _run_k(\"wal|write-pipeline\")\n        self.assertEqual(r.returncode, 0,\n                         (r.stdout or \"\")[-2000:] + (r.stderr or \"\")[-500:])\n        self.assertIn(\"2/2\", r.stdout or \"\", (r.stdout or \"\")[-500:])\n\n    def test_k_alternation_any_hit_runs_subset(self):\n        r = _run_k(\"wal|no-such-group\")\n        self.assertEqual(r.returncode, 0, (r.stdout or \"\")[-2000:])\n        self.assertIn(\"1/1\", r.stdout or \"\", (r.stdout or \"\")[-500:])\n\n    def test_k_alternation_zero_match_still_red(self):\n        r = _run_k(\"no-such-a|no-such-b\")\n        self.assertEqual(r.returncode, 1, (r.stdout or \"\")[-2000:])\n        self.assertIn(\"没有匹配到任何组\", r.stdout or \"\", (r.stdout or \"\")[-500:])\n\n    def test_k_single_string_unchanged(self):\n        r = _run_k(\"wal\")\n        self.assertEqual(r.returncode, 0, (r.stdout or \"\")[-2000:])\n        self.assertIn(\"1/1\", r.stdout or \"\", (r.stdout or \"\")[-500:])\n\n\nif __name__ == \"__main__\":\n    unittest.main(verbosity=2)\n"
+        }
+      },
+      "verify": {
+        "baseline_gen_test_red": true,
+        "applied_marker": "k_pats",
+        "gen_test_pass_after_apply": true
       }
     }
   ],

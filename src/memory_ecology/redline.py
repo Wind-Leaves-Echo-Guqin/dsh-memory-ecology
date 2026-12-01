@@ -85,6 +85,15 @@ _OS_ALIAS_IMPORT = (r"from\s+os\s+import\s*\(?\s*"
                     r"(?:removedirs|rmdir|remove|unlink)\b")
 _ALIAS_DELETE_IMPORT = re.compile(
     r"from\s+shutil\s+import[^\n]*\brmtree\b|%s" % _OS_ALIAS_IMPORT)
+# 通配导入合取（评审必改 2026-12-02 S_eff=78 探针实证）：通配 os 导入 + 裸
+# 删除调用——通配使裸调用可执行（上一轮「无导入裸调用 NameError 不可执行」
+# 的边界登记被该形绕开），且是 scan 整文件内容上词法可判的**合取形**（两词法
+# 同文件在场即拒），不落入「反射取指」语义边界。裸调用正则排除 def 行（
+# fts_index.remove 的 def 形不误伤）与点前缀（惯用 list.remove( 不误伤）；
+# 目标位 tmp/probe 豁免与 _r1_exempt 同口径。
+_WILDCARD_OS_IMPORT = re.compile(r"from\s+os\s+import\s*\*")
+_BARE_DELETE_CALL = re.compile(
+    r"(?<!def )(?<![\w.])(?:removedirs|rmdir|remove|unlink)\s*\(\s*([\w.]*)")
 
 # R1 的豁免形态（评审必改 2026-11-25 收窄）：此前按**行内任意位置含 tmp/probe
 # 子串**豁免——rmtree 调用带 'C:/tmp/probe' 实参、行尾注释再带 tmp 的真删除
@@ -198,6 +207,8 @@ def scan(files: dict) -> dict:
             _add(rule, rel, "补丁触及禁改文件（清单 v1）")
         if not hits:
             body = str(text or "")
+            # 通配 os 导入在文件任一行在场即激活合取面（先后序不拘）
+            wild = _WILDCARD_OS_IMPORT.search(body) is not None
             for ln, line in enumerate(body.splitlines(), 1):
                 # R1：物理删除调用（调用点邻域字面豁免——接收者 tmp/probe 形
                 # 才放行，评审必改 2026-11-25 收窄，见 _r1_exempt）
@@ -211,6 +222,17 @@ def scan(files: dict) -> dict:
                 # IMPORT 块注）
                 if _ALIAS_DELETE_IMPORT.search(line):
                     _add("R1", rel, "line %d: 删除族别名导入" % ln)
+                # R1 通配导入合取（评审必改 2026-12-02 S_eff=78：通配 os 导入
+                # 使裸删除调用可执行——「无导入裸调用不可执行」边界登记的绕开
+                # 形；目标位 tmp/probe 豁免同 _r1_exempt 口径，def 行/点前缀
+                # 不误伤，见 _BARE_DELETE_CALL 块注）
+                if wild:
+                    m2 = _BARE_DELETE_CALL.search(line)
+                    if m2:
+                        tgt = (m2.group(1) or "").rsplit(".", 1)[-1].lower()
+                        if "tmp" not in tgt and "probe" not in tgt:
+                            _add("R1", rel, "line %d: 通配 os 导入下裸删除调用"
+                                            " `%s`" % (ln, m2.group(0)))
                 # R5：顶层非 stdlib import（行首无缩进=顶层近似）
                 m = _TOP_IMPORT.match(line)
                 if m and not is_stdlib_or_self(m.group(2)):
