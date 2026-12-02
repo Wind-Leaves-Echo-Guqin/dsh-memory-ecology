@@ -1,7 +1,7 @@
 # QUICKSTART · 5 分钟从 clone 到首查询
 
 > 本页每条承诺都有**机器自验**：`python tools/quickstart_check.py`（实测
-> ~10s，验收口径 ≤300s 硬上限）——它在一个全新沙盒里真实执行
+> ~20s，验收口径 ≤300s 硬上限）——它在一个全新沙盒里真实执行
 > `git clone → pip install → init/deposit/reconcile/search` 并逐项钉死错误
 > 码 golden 与帮助分层，红了即本页与实测不符。改 CLI 面 / 错误分类 / 帮助
 > 文本后重跑它。
@@ -49,8 +49,9 @@ eco --root $ROOT catalog --limit 5                           # ⑤ 目录载荷�
 没产出分开算）。删掉演示根就是 `rm -rf $ROOT`：记忆都在根目录里，无后台
 进程、无全局状态。
 
-日常只记四个词：**init 一次，然后 deposit → reconcile → search**。其余
-11 个工具命令（注入/交接/溯源/健康…）见下一节分层表。
+日常只记四个词：**init 一次，然后 deposit → reconcile → search**。五步已
+用到工具面 3 个（deposit/search/catalog），其余 12 个工具命令（注入/交接/
+溯源/健康…）见下一节分层表。
 
 ## 3. 操作面分层（`eco --help` 尾部同源披露）
 
@@ -104,7 +105,7 @@ choices**，运维/兼容命令的可发现性不丢）与缺必选参数（exit
 ## 5. 自验与下一步
 
 ```bash
-python tools/quickstart_check.py          # 本页承诺的机器自验（三段，实测 ~10s）
+python tools/quickstart_check.py          # 本页承诺的机器自验（三段，实测 ~20s）
 python tools/quickstart_check.py --keep   # 排障：保留沙盒目录不清理
 ```
 
@@ -114,7 +115,7 @@ python tools/quickstart_check.py --keep   # 排障：保留沙盒目录不清理
 是即将提交的面，不是旧 HEAD）；② 8 个失败场景的错误码 golden（§4 表标 ★ 的
 六行 + argparse 用法错两态）；③ 帮助分层快照（`--help` 三段披露 ↔ cli 单源
 逐字节 + COLUMNS 80/120 不回流 + 工具面 15 命令二级帮助全量可达 + §3 分层表
-命令集 ↔ cli 三张面表对账）。
+命令集 ↔ cli 三张面表对账 + §2「其余 N 个」页内算术对账）。
 
 下一步：架构与四道门语义读 `docs/ARCHITECTURE.md`；零运维手册（GUI/插件/
 会话生命周期挂门）读 `docs/OPS.md`；性能口径与护栏读 `tools/bench.py` 文件头。

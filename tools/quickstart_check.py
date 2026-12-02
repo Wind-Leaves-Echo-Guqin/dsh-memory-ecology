@@ -21,7 +21,8 @@
      golden 在 tests/test_tool_surface.py）+ COLUMNS 80/120 不回流
      （RawDescriptionHelpFormatter 承诺）+ 工具面 15 命令二级帮助逐个可达
      （分层 = 顶层披露命令名 + 一层下探详情，就这两层）+ QUICKSTART §3
-     分层表命令集 ↔ cli 三张面表对账（文档教用户的清单不许与单源漂）。
+     分层表命令集 ↔ cli 三张面表对账（文档教用户的清单不许与单源漂）+
+     §2「其余 N 个工具命令」页内算术对账（五步演示数 + 其余数 = 面表全集）。
 
 口径同 bench.py/eval.py 的红线（机制保证不靠自觉）：
   1. 子进程 env 摘掉 MEMORY_ECOLOGY_* 等 6 键（名单与 bench.py 同款）——
@@ -41,6 +42,7 @@ import argparse
 import atexit
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -399,6 +401,20 @@ def help_layers(sandbox: Path, home: Path, site: Path, clone: Path) -> None:
         if sorted(cell) != sorted(set(table)):
             raise _Fail("QUICKSTART §3「%s…」行命令集 ≠ cli 面表：\n  文档=%s\n  单源=%s"
                         % (header, cell, sorted(table)))
+
+    # ⑥ §2「其余 N 个工具命令」页内算术对账：五步代码块演示过的工具面命令数
+    #    + 文档写的「其余 N 个」必须拼满 TOOL_SURFACE 全集——面表增删命令后
+    #    计数没跟着改（本窗实证 11≠12），页内算术自己就先红。
+    fences = doc.split("```")[1::2]           # 成对围栏的奇数位 = 围栏内部
+    five = next((b for b in fences if "catalog --limit" in b), "")
+    shown = set(re.findall(r"[a-z0-9][a-z0-9-]*", five)) & set(clone_cli.TOOL_SURFACE)
+    m = re.search(r"其余\s*(\d+)\s*个工具命令", doc)
+    if m is None:
+        raise _Fail("QUICKSTART §2 缺「其余 N 个工具命令」计数句——页内算术没得对账")
+    if int(m.group(1)) + len(shown) != len(clone_cli.TOOL_SURFACE):
+        raise _Fail("QUICKSTART §2 计数漂移：五步演示 %d 个（%s）+「其余 %d 个」≠ 工具面 %d 个"
+                    % (len(shown), "/".join(sorted(shown)), int(m.group(1)),
+                       len(clone_cli.TOOL_SURFACE)))
 
 
 # ── 主流程 ──────────────────────────────────────────────────────────────
