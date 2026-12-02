@@ -53,8 +53,9 @@ C2/B2 组号）。
     那是收尾装饰，这是真相源突变）；
   - config 写回生效时机 = 下一命令/进程（config.py「改配置=重开命令」的
     既有语义），本模块不热载；
-  - run_tests.py GROUPS 组登记、evals/evolve 接线、CLI 面（`eco evolve …`）
-    随接线批（本批文件清单只授权本模块+测试）。
+  - run_tests.py GROUPS 组登记**已落**（run_tests.py:475「evolve-config」组，
+    M8-G1 第1轮评审批 2026-11-24 补注册）；evals/evolve 接线、CLI 面
+    （`eco evolve …`）随接线批（本批文件清单只授权本模块+测试）。
 """
 from __future__ import annotations
 
@@ -69,13 +70,15 @@ from . import config, gitops, paths
 # config.get 活消费者（见模块 docstring「可调面白名单」）；缺省值必须落
 # 在界内（否则全新根从默认值出发 propose 必撞界）。
 TUNABLES = {
-    # → ledger.prune_hit()（gates.maintain 每班经 config.get 实读，gates.py:1411）
+    # → ledger.prune_hit()（gates._auto_prune 经 config.get 实读，gates.py:1466
+    #   ——maintain 非 dry-run 收尾顺带，gates.py:1503/1515；cli `eco prune`
+    #   同款 cli.py:1224）
     "hit_keep_days": ("HIT_KEEP_DAYS", 30, 365),
-    # → ledger.prune_inject_event()（gates.py:1421）
+    # → ledger.prune_inject_event()（gates.py:1476；cli.py:1228 同款）
     "inject_keep_days": ("INJECT_KEEP_DAYS", 30, 365),
-    # → 同一 prune 链（gates.py:1414）
+    # → 同一 prune 链（gates.py:1470；cli.py:1226 同款）
     "circle_hit_keep_days": ("CIRCLE_HIT_KEEP_DAYS", 30, 365),
-    # → cli.cmd_circles_stats()（cli.py:859）
+    # → cli.cmd_circles_stats()（cli.py:858）
     "circle_attach_suggest_after": ("CIRCLE_ATTACH_SUGGEST_AFTER", 1, 10),
 }
 

@@ -26,7 +26,9 @@ guard 注入必滚 = B2，其余为两条款项的机制钉子）：
                  必拒，绿路不误伤）
 
 **本批边界（如实钉住）**：度量面归 evals/evolve（指标由测试自造传入）；
-recipe 参数面、CLI 面、run_tests.py 组登记随接线批——本文件只承证原语。
+recipe 参数面、CLI 面随接线批（run_tests.py 组登记已落：run_tests.py:475
+「evolve-config」组，M8-G1 第1轮评审批 2026-11-24 补注册）——本文件只承
+证原语。
 
 运行：
     python tests/test_evolve_config.py      # 全部（独立单文件自验口径）
@@ -36,6 +38,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import stat
 import sys
 import tempfile
 import unittest
@@ -64,7 +67,26 @@ class Base(unittest.TestCase):
         self.toml = config.toml_path(self.rp)
 
     def tearDown(self):
-        shutil.rmtree(self.tmp, ignore_errors=True)
+        # 沙盒零残留自查（D:/Temp 残留账同类，2026-12-02 组级反馈②）：git
+        # commit 落的 .git/objects/** 在 Windows 带只读位，裸 rmtree 对它们
+        # PermissionError——ignore_errors=True 静默跳过后整个沙盒成残（本窗
+        # 实测：一次 33 测跑 eco-evolve-* 净增 15，残留实读只含只读 git 对象
+        # 文件）。修法=失败后清只读位重试；仍残（外部句柄占用，非本进程可
+        # 清）才降级 best-effort 并落一行诊断——残留在场即真实，不冒充已清。
+        try:
+            shutil.rmtree(self.tmp)
+        except OSError:
+            for p in self.tmp.rglob("*"):
+                try:
+                    m = p.stat().st_mode
+                    if not m & stat.S_IWRITE:
+                        p.chmod(m | stat.S_IWRITE)
+                except OSError:
+                    pass   # 逐件尽力清位；单件失败不挡其余
+            shutil.rmtree(self.tmp, ignore_errors=True)
+            if self.tmp.exists():
+                print("沙盒拆除残留（外部句柄占用，如实留痕）：%s" % self.tmp,
+                      file=sys.stderr)
 
     # ---- 操纵助手 ----
 
@@ -759,12 +781,18 @@ class EEvolMechFace(Base):
         self.assertTrue(a["ok"], a)                         # 绿行不被屏蔽
         self.assertTrue(a["applied"])
         # 全 repeat 无实质裁定：propose 后手工清掉绿行只留 repeat 形态——
-        # 直接构造（不依赖账删除）验证 no-guard 判据对纯 repeat 史成立
+        # 直接构造（不依赖账删除）验证 no-guard 判据对纯 repeat 史成立。
+        # 连接即开即关（组级反馈②同款纪律：不关连接是 D:/Temp 残留根因
+        # 之一——依赖 refcount 收尾在 Windows 上留句柄窗口，不赌它）。
+        import sqlite3
         from memory_ecology import evolve as ev
-        self.assertTrue(ev.ensure(
-            __import__("sqlite3").connect(self.rp / "eco.db")))
+        conn = sqlite3.connect(self.rp / "eco.db")
+        try:
+            self.assertTrue(ev.ensure(conn))
+        finally:
+            conn.close()
         prop3 = self.proposal({"hit_keep_days": 120})
-        conn = __import__("sqlite3").connect(self.rp / "eco.db")
+        conn = sqlite3.connect(self.rp / "eco.db")
         try:
             verdict = json.dumps({"ok": False, "why": "repeat",
                                   "regressions": {}, "baseline": {},

@@ -8,9 +8,9 @@
   三态断言  —— 一次 run 的终态 ∈ {llm, rules, rejected}，逐态各有一枚钉：
     · llm      LLM 档产出即停（降级链不空转，链后档不被调）；budget 压线
                （tokens==budget）照常成功——over-budget 判据是严格大于；
-    · rules    llm 档缺席/抛错/空产出/形态非法/超预算任一 → 降级到 rules
-               档；降级与超限档**已花 token 照账不隐没**（账本按子任务计
-               成本——降级不是免费票）；
+    · rules    llm 档缺席/抛错/空产出/形态非法/超预算/挂起超时任一 → 降级
+               到 rules 档；降级与超限档**已花 token 照账不隐没**（账本按子
+               任务计成本——降级不是免费票）；
     · rejected 链走完仍无产出 → 拒绝且**留账**：route_cost 落一行
                state='rejected'（拒绝不许是静默的）；拒绝行的成本口径与
                产出行同一本账（已花 token 在拒绝行照记）。
@@ -18,6 +18,16 @@
     预演不落账；账行随调用方事务（不自带 commit）；落账失败 recorded=False
     如实回执不冒充已入账；治理账（ledger_events）零新增行——不扩 ACTIONS
     枚举的红线钉死。
+  timeout 护栏 —— S_eff=91 评审硬义务①（登记义务「fn(…,deadline=…) 或管线
+    侧超时中断」之后者）落地钉：挂起档到点弃档降级（verdict=timeout）且
+    **弃档不吞掉后面档的机会**（降级链在挂起形态下仍然活着）、timeout<=0
+    档不起跑（fail-closed，确定性判定）、宽裕 timeout 不误伤快档（线程路与
+    直调路同判）；执行器契约不扩（fn(task,payload,budget=…) 原形——协作式
+    fn(…,deadline=…) 是接线批可选增强位，非本护栏判定面）。
+  prune_cost —— S_eff=91 评审硬义务②·原语半边落地钉：prune_inject_event
+    同款口径（substr(ts,1,19) 本地水位 + keep_days，严格小于才删）；keep_days
+    <=0/conn=None 零动作；新根表缺席=惰性补建 0 行 no-op；自带 commit。
+    config 门控键与调度挂接属 maintain 接线批（登记见 routes 模块 docstring）。
   配置自解析 —— [llm_routes] 段由 routes 直接解析（config 扁平短名模型装不
     下段内子任务表，不改 config.py）；每子任务独立 chain+budget；坏条目逐条
     丢弃回默认链且**每条丢弃带 note**（死配置教训：静默丢弃=改配置没反应）；
@@ -32,7 +42,9 @@ from __future__ import annotations
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -233,6 +245,91 @@ class TestThreeStates(Base):
                          ("rejected", 7, "llm:empty,rules:error(rules down)"))
 
 
+# ── timeout 挂起护栏（评审硬义务①·管线侧超时中断落地钉）─────────────
+
+class TestTimeoutGuard(Base):
+    """挂起不降级的边界收口：timeout 到点弃档，链继续走——「fn 不返回，
+    run 就地等死」的原始病灶钉死在这里（登记段原文见 routes 模块 docstring；
+    语义弃链级绝对 deadline 取每档 timeout——理由在该段「弃档不吞掉后面档
+    的机会」）。"""
+
+    def setUp(self):
+        super().setUp()
+        self.write_toml("[llm_routes.trait]\nchain = \"llm→rules\"\nbudget = 100\n")
+        self.reg = routes.load_registry(self.root)
+
+    def test_hung_llm_abandoned_and_degrades(self):
+        # llm 档挂起（Event.wait 不返回）+ timeout 0.2s → 到点弃档降 rules——
+        # 弃档不吞掉后面档的机会（降级链在挂起形态下仍然活着）；
+        # 弃档回执不可得：token 不可对账，按 0 记（如实登记的边界）
+        release = threading.Event()
+        self.addCleanup(release.set)     # 弃档线程终有出口（daemon 上界自断）
+        def llm_hang(task, payload, budget=0):
+            release.wait(5)
+            return {"text": "L", "tokens": 1}
+        out = routes.run(self.reg, "trait", "p", llm=llm_hang,
+                         rules=lambda t, p, budget=0: {"text": "R", "tokens": 0},
+                         conn=self.conn, timeout=0.2)
+        self.assertEqual(out["state"], "rules")
+        self.assertEqual(out["steps"][0]["verdict"], "timeout")
+        self.assertEqual(out["tokens"], 0)
+        (_t, state, _tk, _c, _ch, note), = self.rows()
+        self.assertEqual(state, "rules")
+        self.assertIn("timeout", note)
+        self.assertIn("弃档", note)      # 账行可对出「为什么降级」
+
+    def test_hung_rules_step_also_bounded(self):
+        # 挂起护栏对每档生效：llm 缺席（unavailable 不耗时限），rules 挂起
+        # 同判 timeout——链走尽 → rejected（拒绝留账面）
+        release = threading.Event()
+        self.addCleanup(release.set)
+        def rules_hang(task, payload, budget=0):
+            release.wait(5)
+            return {"text": "R", "tokens": 0}
+        out = routes.run(self.reg, "trait", "p", rules=rules_hang,
+                         conn=self.conn, timeout=0.2)
+        self.assertEqual(out["state"], "rejected")
+        self.assertEqual([s["verdict"] for s in out["steps"]],
+                         ["unavailable", "timeout"])
+
+    def test_timeout_nonpositive_fails_closed(self):
+        # timeout<=0 = 档不起跑（fail-closed，确定性判定，不赌线程起跑竞速）
+        calls = []
+        def sentinel(task, payload, budget=0):
+            calls.append(task)
+            return {"text": "x", "tokens": 0}
+        out = routes.run(self.reg, "trait", "p", llm=sentinel, rules=sentinel,
+                         conn=self.conn, timeout=0)
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["state"], "rejected")
+        self.assertEqual(calls, [])
+        self.assertEqual([s["verdict"] for s in out["steps"]],
+                         ["timeout", "timeout"])
+
+    def test_generous_timeout_does_not_hurt_fast_llm(self):
+        # timeout 是护栏不是误伤：宽裕时限下快档照常成功（线程路与直调路
+        # 同判——终态/steps/budget 口径一致）
+        out = routes.run(self.reg, "trait", "p",
+                         llm=lambda t, p, budget=0: {"text": "L", "tokens": 10},
+                         rules=lambda t, p, budget=0: {"text": "R", "tokens": 0},
+                         conn=self.conn, timeout=30)
+        self.assertEqual(out["state"], "llm")
+        self.assertEqual(out["tokens"], 10)
+        self.assertEqual(out["steps"][0]["verdict"], "ok")
+
+    def test_executor_error_still_degrades_with_timeout_set(self):
+        # 线程化不因 timeout 改判：执行器抛错照旧走 error 降级（异常装盒
+        # 带回主线程原样重抛——直调路与线程路同一收口）
+        def llm_boom(task, payload, budget=0):
+            raise RuntimeError("net down")
+        out = routes.run(self.reg, "trait", "p", llm=llm_boom,
+                         rules=lambda t, p, budget=0: {"text": "R", "tokens": 0},
+                         conn=self.conn, timeout=5)
+        self.assertEqual(out["state"], "rules")
+        self.assertEqual(out["steps"][0]["verdict"], "error")
+        self.assertIn("net down", out["steps"][0]["detail"])
+
+
 # ── 验收口径②：账本按子任务计成本（成本落账）────────────────────────
 
 class TestCostLedgerPerTask(Base):
@@ -332,6 +429,64 @@ class TestCostLedgerPerTask(Base):
         after = self.conn.execute(
             "SELECT count(*) FROM ledger_events").fetchone()[0]
         self.assertEqual(before, after)
+
+
+# ── prune_cost（评审硬义务②·prune 原语半边落地钉）───────────────────
+
+class TestPruneCost(Base):
+    """prune_inject_event 同款口径（substr(ts,1,19) 本地水位 + keep_days）。
+
+    边界行取水位 ±10s 的余量（不钉「恰等于水位」——本测试与 prune_cost 各自
+    算水位，秒界穿过会翻转判定，那正是 test_core:2586 hash flake 的教训，
+    不复刻第二枚）。"""
+
+    def insert(self, ts: str, task: str = "trait") -> None:
+        routes._ensure_table(self.conn)
+        self.conn.execute(
+            "INSERT INTO route_cost(ts, task, state, chain, budget, tokens, "
+            "chars, note) VALUES (?, ?, 'llm', 'rules', 0, 1, 1, '')", (ts, task))
+
+    def watermark(self, keep_days: int = 30) -> str:
+        return (datetime.now() - timedelta(days=keep_days)).isoformat(
+            timespec="seconds")
+
+    def test_prunes_only_stale_rows(self):
+        # 水位前 10s 的陈账删、水位后 10s 的与当下行留——严格小于才删
+        wm = self.watermark()
+        stale = (datetime.fromisoformat(wm) - timedelta(seconds=10)
+                 ).isoformat(timespec="seconds")
+        fresh = (datetime.fromisoformat(wm) + timedelta(seconds=10)
+                 ).isoformat(timespec="seconds")
+        now_ts = paths.now()             # 一次取定：断言不吃秒界翻转的 flake
+        self.insert(stale)
+        self.insert(fresh)
+        self.insert(now_ts)
+        self.assertEqual(routes.prune_cost(self.conn, keep_days=30), 1)
+        left = self.rows("SELECT ts FROM route_cost ORDER BY ts")
+        self.assertEqual([r[0][:19] for r in left], [fresh[:19], now_ts[:19]])
+
+    def test_keep_days_zero_and_none_conn_noop(self):
+        # keep_days<=0 / conn=None → 0 不动账（prune_inject_event 同款闸位）
+        self.insert("2020-01-01T00:00:00")
+        self.assertEqual(routes.prune_cost(self.conn, keep_days=0), 0)
+        self.assertEqual(routes.prune_cost(None, keep_days=30), 0)
+        (left,) = self.rows("SELECT count(*) FROM route_cost")
+        self.assertEqual(left[0], 1)
+
+    def test_missing_table_is_noop_not_error(self):
+        # 新根从未落账：惰性补建后 0 行 no-op，不是 no-such-table 异常——
+        # 调度方 fail-open 会把这种异常误记成失败态（prune_hit 家族口径）
+        self.assertEqual(routes.prune_cost(self.conn, keep_days=30), 0)
+        cols = [r[1] for r in self.conn.execute("PRAGMA table_info(route_cost)")]
+        self.assertEqual(len(cols), 8)   # 表已惰性补建（写路径同款 DDL）
+
+    def test_prune_commits(self):
+        # 自带 commit（归档是独立维护动作，inject_event 前例同款——与 _record
+        # 的「不自带 commit 随调用方事务」是两回事）：归档后事务归零
+        self.insert("2020-01-01T00:00:00")
+        self.conn.commit()
+        self.assertEqual(routes.prune_cost(self.conn, keep_days=30), 1)
+        self.assertFalse(self.conn.in_transaction)
 
 
 # ── 路由配置自解析（[llm_routes] 段，不改 config.py）─────────────────

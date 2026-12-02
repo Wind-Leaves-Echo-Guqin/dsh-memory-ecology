@@ -8,7 +8,7 @@
 **三态契约**（验收口径·三态断言）：一次 run 的终态 ∈ STATES——
   "llm"      LLM 档产出（链停在此档，后面的档不再动）；
   "rules"    降级到规则档产出（触发面：llm 档缺席/抛错/空产出/形态非法/
-             超预算——任一即降，降级不是错误，是链的正常工作）；
+             超预算/挂起超时——任一即降，降级不是错误，是链的正常工作）；
   "rejected" 链走完仍无产出 → 拒绝，且**留账**：route_cost 落一行
              state='rejected'（拒绝不许是静默的——审计要能查到「哪些
              子任务今天没产出、为什么」）。
@@ -46,30 +46,44 @@ metrics 的 collect 只读面按 COST_TABLE 名单缺席=家族缺席）。conn=
 注释预定的形态）。落账失败不阻断产出，但 recorded=False 如实回执
 （pii.mask-off 旗标兜底同款——审计缺口可见，绝不冒充已入账）。
 
-**已知边界（如实登记——评审必改 2026-12-02 连续两轮，不得再带去下一轮）**：
-route_cost
-今天没有保留/归档策略——gates._auto_prune 只覆盖 hit/circle_hit/
-inject_event 与备份（姊妹账 inject_event 有 ledger.prune_inject_event
-同款口径），路由接线进 maintain 循环后本表随每次 run 一行**无界增长**。
-prune 不随注册表批搭车：保留窗口要配 config 门控键（config.py 不在本项
-files[]），且 sa 契约把 gate all 的 stdout 逐字节钉死（gates._auto_prune
-载荷加键即红，inject_event 计数出账先例同款）——两者都属 maintain 接线
-批的授权面，随接线批落（届时 prune 原语对齐 prune_inject_event 口径：
-substr(ts,1,19) 水位 + keep_days；**接线批硬义务——S_eff=91 评审预埋
-重开条件：接线批未同步兑现本项即重开登记条**）。接线前本表只增不删
-（`eco prune` 子命令名单同 _auto_prune，也不覆盖它）——账面若失速，
-今天唯一出口是手工 DELETE，如实登记不假装修正。
+**成本账保留窗口（prune）——S_eff=91 评审硬义务②·原语半边本批兑现**：
+route_cost 每次 run 一行、不归档就无界增长（inject_event 无界爬升的前科，
+ledger.prune_inject_event docstring 在案）。归档原语 `prune_cost` 已随本批
+落地，prune_inject_event **同款口径**：substr(ts,1,19) 剥毫秒尾 + keep_days，
+水位在 **Python 侧本地时间**算好再下发（sqlite julianday('now') 是 UTC，
+与本地时间戳错一个时区）；sqlite3.Error 向上抛不吞（prune_hit 同款理由：
+吞掉会让调度方把失败记成"今天已归档"）；自带 commit（归档是独立维护动作，
+家族前例同款——与 _record 的「不自带 commit 随调用方事务」是两回事）。
+仍属 maintain 接线批授权面（不在本批 files[]，**预埋重开条件对剩余半边
+继续有效**）：①config 门控键——config.load 只回 _DEFAULTS/_ALIASES 已登记
+键名，eco.toml 裸键经 config.get 读不到（config.py load 只并已知名，
+本批实读核对），须 config.py 登记（建议名 ROUTE_KEEP_DAYS，config.py 不在
+本项 files[]）；②调度挂接——gates._auto_prune/`eco prune` 名单不含本表，
+挂接时**计数走 ledger.event 备注、不进 auto_prune 载荷**（sa 契约
+golden[6] 把 gate all stdout 逐字节钉死，inject_event 计数出账先例同款）。
+接线前自动归档不跑——失速出口从「手工 DELETE」升级为调用方显式
+prune_cost。
 
-**执行器挂起=管线挂起（同段登记，评审必改 2026-12-02）**：链上护栏今天
-只有 token 预算闸（run 兜底复核）——执行器抛错/空产出/形态非法/超预算
-都逐档降级，但**挂起不降级**：fn 不返回，run 就地等死。接线批接入 llm
-网络执行器后，一次挂起将占住 gate proclock（propose/apply/measure 同锁
-互斥），其他班全部 locked-out。deadline 形参（执行器契约扩
-fn(task, payload, budget=…, deadline=…) 或管线侧超时中断）随接线批落
-——本批执行器是调用方注入的纯本地函数契约，不扩面（**接线批硬义务
-——S_eff=91 评审预埋重开条件：接线批未同步兑现本项即重开登记条**；
-接线批 obligations 清单=本段 deadline + 上段 prune + evolve._write_state
-双写原子再评估，三件缺一即重开）。
+**执行器挂起=管线挂起 → 已收口（S_eff=91 评审硬义务①·本批兑现）**：登记
+义务原文「执行器 deadline 形参（fn(task,payload,budget=…,deadline=…)
+或管线侧超时中断）」——本批兑现**管线侧超时中断**分支：run(timeout=…)
+每档以 timeout 秒为最长等待，到点未返回即弃档（verdict='timeout'）降到
+下一档——**弃档不吞掉后面档的机会**（若按链级绝对 deadline 结转剩余，
+挂起档会把预算吃光、规则档恒不可达，「弃档降级」在挂起这一最重要的
+llm 失效形态下就成了空话——本批实测打回后改定）；整链上限 =
+len(chain)×timeout，调用方以此保 gate proclock（propose/apply/measure
+同锁互斥不被占死）。None（缺省）=不限时，直调零变化（不起线程、不背
+时钟）；<=0 = 档不起跑（fail-closed）。执行器契约保持 fn(task, payload,
+budget=…) 原形不扩——协作式 deadline 形参（fn(…, deadline=…)）留接线批
+按需选装（网络执行器想早退自查的增强位，非本护栏判定面）。边界如实
+（retrieve 通道挂起护栏同款）：Python 不能杀线程——被弃线程残留到进程
+退出（daemon 不拦解释器退出，serve 常驻下每次超时泄漏一个线程）；弃档
+档的真实花费可能高于账面（回执不可得，token 按 0 记）。护栏保的是「链
+不被钉死、proclock 不被占死」，不是执行器资源回收。接线批 obligations
+清单收口：routes.py 面两件（本段超时中断 + 上段 prune 原语）本批已兑现；
+剩余=evolve._write_state 双写原子再评估 + prune 的 config 门控键/调度
+挂接——不在本批 files[]，随各自授权批，**S_eff=91 预埋重开条件对剩余件
+继续有效**。
 
 **注册表现读不缓存**：读取是管线级动作、非逐条热路径，eco.toml 改动即时
 生效；config._TOML_CACHE 的短名归一装不下段表，不复用。
@@ -256,14 +270,58 @@ def _consume(out) -> tuple[str, str, int]:
     return "ok", text, tokens
 
 
+def _invoke(fn, task: str, payload, budget: int, timeout) -> tuple:
+    """单档调用 → (out, timeout_detail)。timeout_detail 非空 = 该档因挂起
+    护栏未产出（out 恒 None）。timeout<=0 = 档不起跑（fail-closed，确定性
+    判定，不赌线程起跑竞速）。
+
+    timeout=None 直调（缺省路径零变化：不起线程、不背时钟）；timeout 在场
+    才走工作线程 + join(timeout)——retrieve 通道挂起护栏同款形态（结果盒 +
+    daemon 线程 + is_alive 判弃档）。执行器异常装盒带回主线程**原样重抛**：
+    与直调路同语义（BaseException 穿透不吞），run 的 except 统一收口，不因
+    线程化改判。
+    """
+    if timeout is None:
+        return fn(task, payload, budget=budget), ""
+    import threading   # 惰性（retrieve.py:354 同款）：只有配了 timeout 的调用
+                       # 才起线程背时钟，core 缺省路径不背
+    if timeout <= 0:
+        return None, "档未起跑（timeout<=0，fail-closed）"
+    box: dict = {}
+
+    def _run() -> None:
+        try:
+            box["out"] = fn(task, payload, budget=budget)
+        except BaseException as exc:   # noqa: BLE001 - 异常带过线程边界重抛
+            box["exc"] = exc
+
+    th = threading.Thread(target=_run, name="eco-route-step-" + task[:32],
+                          daemon=True)
+    th.start()
+    th.join(timeout)
+    if th.is_alive():
+        return None, ("超过 %.1fs 未返回，弃档——回执不可得，"
+                      "该档 token 不可对账" % timeout)
+    if "exc" in box:
+        raise box["exc"]
+    return box.get("out"), ""
+
+
 def run(registry: dict | None, task: str, payload, *, llm=None, rules=None,
-        conn=None) -> dict:
+        conn=None, timeout=None) -> dict:
     """沿子任务的降级链执行一次，终态三选一并按子任务计成本落账。
 
     执行器契约（注入模式泛化）：`fn(task, payload, budget=预算) ->
     {"text": str, "tokens": int}`——llm 档的 tokens 计费、rules 档恒 0；
-    抛错 / 空产出 / 形态非法 / 超预算 → 降到链下一档。链走完仍无产出 →
-    终态 rejected（**拒绝留账**：route_cost 落一行 state='rejected'）。
+    抛错 / 空产出 / 形态非法 / 超预算 / 挂起超时 → 降到链下一档。链走完仍无
+    产出 → 终态 rejected（**拒绝留账**：route_cost 落一行 state='rejected'）。
+
+    timeout（挂起护栏，S_eff=91 评审硬义务①·「管线侧超时中断」分支）：每档
+    执行的最长等待秒数——到点未返回即弃档降级（verdict='timeout'），降级链
+    照常走完（弃档不吞掉后面档的机会）；整链上限 = len(chain)×timeout，调用
+    方以此保 gate proclock。None=不限时（缺省，直调零变化）；<=0=档不起跑
+    （fail-closed）。边界见模块 docstring「执行器挂起」段（弃档线程残留、
+    弃档 token 不可对账）。
 
     conn=None 是预演快路径（不落账，recorded=False）；给 conn 时落 route_cost
     专账、**不自带 commit**（账行随调用方事务提交——gates 落账同口径）。
@@ -282,10 +340,14 @@ def run(registry: dict | None, task: str, payload, *, llm=None, rules=None,
                           "detail": "执行器未注入"})
             continue
         try:
-            out = fn(task, payload, budget=route["budget"])
+            out, timed_out = _invoke(fn, task, payload, route["budget"], timeout)
         except Exception as exc:   # noqa: BLE001 - 执行器爆炸=该档降级，非管线崩溃
             steps.append({"step": step, "verdict": "error", "tokens": 0,
                           "detail": str(exc)[:200]})
+            continue
+        if timed_out:            # 挂起超时（timeout 护栏）：弃档降级不等于死等
+            steps.append({"step": step, "verdict": "timeout", "tokens": 0,
+                          "detail": timed_out})
             continue
         verdict, body, tokens = _consume(out)
         spent += tokens           # 花费照账：降级/超限档已花的 token 不隐没
@@ -382,3 +444,30 @@ def cost_by_task(conn) -> list[dict]:
         return []
     return [{"task": r[0], "runs": int(r[1] or 0), "tokens": int(r[2] or 0),
              "chars": int(r[3] or 0), "rejects": int(r[4] or 0)} for r in rows]
+
+
+def prune_cost(conn, keep_days: int = 180) -> int:
+    """route_cost 成本账归档（S_eff=91 评审硬义务②·prune 原语半边）。
+
+    ledger.prune_inject_event **同款口径**（prune_hit 家族）：ts 是本地 ISO
+    秒级串（paths.now 口径），字典序即时间序；水位在 **Python 侧本地时间**
+    算好再下发（sqlite 的 julianday('now') 是 UTC，与本地时间戳错一个时区，
+    归档窗口随时区漂移）；`substr(ts,1,19)` 剥掉可能的毫秒尾再比。删的是
+    **严格小于**水位的行（压线行留）。sqlite3.Error **向上抛、不吞**（
+    prune_hit 同款理由：吞掉会让调度方把失败记成"今天已归档"——水位照写、
+    24h 不重试，失败与 0 行不可区分）。自带 commit（归档是独立维护动作，
+    家族前例同款）。conn=None 或 keep_days<=0 → 0 不动账；表不在场（新根
+    从未落账）先惰性补建再删 = 0 行 no-op，不是 no-such-table 异常——调度方
+    fail-open 会把这种异常误记成失败态。keep_days 缺省 180 与 hit 家族一致；
+    config 门控键（建议名 ROUTE_KEEP_DAYS）与 gates._auto_prune/`eco prune`
+    调度挂接属 maintain 接线批（见模块 docstring「成本账保留窗口」段）。
+    """
+    if conn is None or keep_days <= 0:
+        return 0
+    from datetime import datetime, timedelta
+    _ensure_table(conn)
+    watermark = (datetime.now() - timedelta(days=keep_days)).isoformat(timespec="seconds")
+    cur = conn.execute(
+        "DELETE FROM %s WHERE substr(ts,1,19) < ?" % COST_TABLE, (watermark,))
+    conn.commit()
+    return int(cur.rowcount or 0)
