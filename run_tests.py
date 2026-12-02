@@ -606,6 +606,19 @@ GROUPS = [
     ("gui-perf", ["node", str(COMPANION / "integrations" / "gui-v3" /
                               "tests" / "test_perf_budget.mjs")],
      COMPANION / "integrations" / "gui-v3", 900),
+    # M3/M4 时代五组孤儿契约测试注册（M8-G4-1 第 5 轮裁决 C 案，2026-12-02）：
+    # 五文件均已入库（tests/ 下 TRACKED、pytest collect 一直计入）而 GROUPS
+    # 零注册——「collect 与执行面两本账」的盲区病：全量门执行面从来跑不到
+    # 这 71 测（S18-a「契约测试必须入组」家族的存量敞口，五文件判据面归属
+    # 各自原组 M3-G1-3/M3-G2-1/M3-G3-1/M3-G3-3/M4-G1-2；escalate 裁决
+    # 2026-12-02：C 案注册落本文件数据段=本工作项动面，红了如实上报修复，
+    # 不许为绿改测试或摘除注册）。注册前单跑实测 71/71 绿（claim-once 21/
+    # contradiction 28/decay 6/dedup 3/tier-accounting 13）。
+    ("claim-once", [PY, str(REPO / "tests" / "test_claim_once.py")], REPO, 300),
+    ("contradiction", [PY, str(REPO / "tests" / "test_contradiction.py")], REPO, 300),
+    ("decay", [PY, str(REPO / "tests" / "test_decay.py")], REPO, 300),
+    ("dedup", [PY, str(REPO / "tests" / "test_dedup.py")], REPO, 300),
+    ("tier-accounting", [PY, str(REPO / "tests" / "test_tier_accounting.py")], REPO, 300),
 ]
 # 观测舱测试（2026-12-02 起挂入上方 gui-logs/gui-views/gui-perf 三组）：GUI
 # 真源是 companion 仓库（C:/Users/qy160/dsh-memory-ecology）的
