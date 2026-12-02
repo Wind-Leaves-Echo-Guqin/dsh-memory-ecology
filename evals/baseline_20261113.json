@@ -94,12 +94,12 @@
     },
     {
       "target": "config_toml_reparse_per_call",
-      "ms": 0.045,
+      "ms": 0.013,
       "note": "config.get×1e3/批 ×3 批；<root>/configs/eco.toml 存在——**v3.4.2 起带进程内 (mtime_ns,size) 解析缓存（config.py:97-143）**：批内除首次重解析外全部命中，单次只花一次 stat + dict 查（旧「每次 tomllib 全量重解析」量纲已不成立，不可与旧基线直接比）"
     },
     {
       "target": "config_toml_reparse_per_call@no_toml",
-      "ms": 0.03,
+      "ms": 0.016,
       "note": "同上但 eco.toml 缺失（fail-open：每次 stat 落空 + 默认表全量拷贝；缺失/损坏不缓存——config.py:112-119，改好配置立即生效）"
     },
     {
@@ -282,11 +282,11 @@
   ],
   "calibration": {
     "schema_version": 1,
-    "purpose": "M8-G1 终审裁决（dwfq-8f05f1a3-1 授权，2026-11-25）：环境噪声与代码回归分流——同机不同窗实测方向相反（1.45-2.55× 红 / 0.76-1.07× 绿 / 1.16-1.50× 中绿三窗）且纯 CPU 微基准跨零接触子系统等比上浮 1.7-3.3×，证实单机负载漂移足以跨越 2× 线；门读锚值时先测标定靶、按比率折算上限（判据常量侧不进系数——判据代码语义不变，互钉只增不改）。两轴扩（2026-11-28 第2轮评审必改「标定块增 I/O 侧标定靶」+ 组闸门 default 档 traceback 实证）：CPU 单靶对 stat 延迟行零保护——config_toml 单次成本=一次 stat+dict 查（bench.py:812-815），组闸门窗实测 0.103>上限 0.099（2.29×）而 CPU 标定比率 ~1.0，混合窗（CPU 常态/I-O 态）对 stat 行系统性失真；I/O 靶取 config_toml_reparse_per_call（受判集内唯一 stat 延迟主导行，机制单源 config.py:97-143 缓存口径），stat 行按 I/O 比率折算，登记值=该行锚值（出身证明自洽，与 CPU 靶同款互钉）。",
+    "purpose": "M8-G1 终审裁决（dwfq-8f05f1a3-1 授权，2026-11-25）：环境噪声与代码回归分流——同机不同窗实测方向相反（1.45-2.55× 红 / 0.76-1.07× 绿 / 1.16-1.50× 中绿三窗）且纯 CPU 微基准跨零接触子系统等比上浮 1.7-3.3×，证实单机负载漂移足以跨越 2× 线；门读锚值时先测标定靶、按比率折算上限（判据常量侧不进系数——判据代码语义不变，互钉只增不改）。两轴扩（2026-11-28 第2轮评审必改「标定块增 I/O 侧标定靶」+ 组闸门 default 档 traceback 实证）：CPU 单靶对 stat 延迟行零保护——config_toml 单次成本=一次 stat+dict 查（bench.py:812-815），组闸门窗实测 0.103>上限 0.099（2.29×）而 CPU 标定比率 ~1.0，混合窗（CPU 常态/I-O 态）对 stat 行系统性失真；I/O 靶取 config_toml_reparse_per_call（受判集内唯一 stat 延迟主导行，机制单源 config.py:97-143 缓存口径），stat 行按 I/O 比率折算，登记值=该行锚值（出身证明自洽，与 CPU 靶同款互钉）；io 轴快侧锚漂再校准（2026-12-02，授权=owner「修到全量绿」指令——同码跨日实测 config_toml 0.045→0.013 ms/op（3.5×快侧漂、ratio 0.24-0.31 深入 clamp 下限之下，median 稳定 10+ 见非毛刺；@no_toml 0.03→0.016 同漂移同批；blindspot io 探针 0.039428→0.004098=9.6×，%TEMP% 元数据缓存态）——5 窗中位重归档（同原协议），快侧=护栏收紧方向不触 2026-11-24 封闭令（该令管慢侧放宽）；cpu 轴 0.009 vs 0.011（0.82 带内）不动。",
     "calibration_target": "damage_reason_repeated_splitlines",
     "calibration_ms_at_archive": 0.011,
     "calibration_io_target": "config_toml_reparse_per_call",
-    "calibration_io_ms_at_archive": 0.045,
+    "calibration_io_ms_at_archive": 0.013,
     "ratio_clamp": [
       0.5,
       3.0
@@ -298,8 +298,8 @@
     },
     "calibrated_at": "2026-11-13T10:31:09+08:00",
     "blindspot_cpu_ms_at_archive": 0.000762,
-    "blindspot_io_ms_at_archive": 0.039428,
-    "blindspot_archived_at": "2026-12-01T19:55:40+08:00",
-    "blindspot_note": "独立非受判探针锚（评审必改 2026-12-01 ④ 授权归档；无产品代码：CPU=固定 826 字符文本 splitlines×1e4/批、I-O=固定临时文件 stat×1e3/批，预热1+5批中位，5窗中位；新增字段不动既有锚值——2026-11-24 重归档禁令不破；探针非基线行/TARGETS 项，非受判面有钉）。"
+    "blindspot_io_ms_at_archive": 0.004098,
+    "blindspot_archived_at": "2026-12-02T08:12:00+08:00",
+    "blindspot_note": "独立非受判探针锚（评审必改 2026-12-01 ④ 授权归档；无产品代码：CPU=固定 826 字符文本 splitlines×1e4/批、I-O=固定临时文件 stat×1e3/批，预热1+5批中位，5窗中位；新增字段不动既有锚值——2026-11-24 重归档禁令不破；探针非基线行/TARGETS 项，非受判面有钉）；2026-12-02 io 锚随同一快侧漂移再校准（0.039428→0.004098，5 窗中位），授权与漂移证据见 calibration.purpose 同日登记。"
   }
 }

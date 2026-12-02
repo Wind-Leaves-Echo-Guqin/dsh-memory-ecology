@@ -94,7 +94,11 @@ RUN_BASE: Path | None = None
 
 # ── 判据常数（registry ③ / 蓝图 §4③；改判据 = 改 registry + bump 版本）──
 
-CRITERIA_VERSION = "multihop-dual-control/2"   # /2：+manual_edges_pass（fail-closed）
+CRITERIA_VERSION = "multihop-dual-control/3"
+# /3：restored 相位时点改从边自身 invalid_at 取（硬编码日历日 "2026-12-01" 在
+# 回滚日跨天后落回被取代窗判假——2026-12-02 组闸门 eval-multihop 红实证的
+# 日界脆弱形收口）+invalid_at_is_restore_day 钉（「回滚日=记账当天」自身入判）。
+# /2：+manual_edges_pass（fail-closed）。
 CRITERIA_METRIC = "hit@1"                 # registry ③ 未钉指标，本模块显式钉
 TH_VS_DENSE_PP = 7.0                      # vs 自家 dense 流 ≥+7pp
 TH_VS_BM25_PP = 10.0                      # vs BM25-only 强参照 ≥+10pp
@@ -403,12 +407,23 @@ def _time_point_after_restore(conn) -> dict:
         "SELECT valid_at, invalid_at FROM rel WHERE kind='superseded_by' "
         "AND src=? AND dst=? ORDER BY ts DESC LIMIT 1",
         (sup["old"], sup["new"])).fetchone()
+    # 回滚日=RESTORE 记账当天（触发器 substr(ts,1,10)）——时点从**边自身的
+    # invalid_at** 取，不硬编码日历日：硬编码 "2026-12-01" 在回滚日跨天后
+    # 落回被取代窗（invalid_at=2026-12-02 > 查询点）判假，2026-12-02 组闸
+    # 门 eval-multihop 红实证（日界脆弱形）。
+    restore_day = edge[1] if edge else ""
     checks = {
         "edge_exists": edge is not None,
         "invalid_at_set": bool(edge) and edge[1] != "",
-        # 查询时点须 ≥ invalid_at（回滚日=记账当天）：invalid_at 当天起恢复判真，
-        # 与 valid_at 的「当天起算失效」同款边界语义（rel.true_at 注）。
-        "true_at_restored": rel.true_at(conn, sup["old"], "2026-12-01"),
+        # 触发器落的回滚日=记账当天（「回滚日=记账当天」声明自身的钉——
+        # 跨日漂移即红，不再借硬编码日历日）。
+        "invalid_at_is_restore_day": bool(restore_day)
+        and restore_day == paths.now()[:10],
+        # 查询时点=回滚日：invalid_at 当天起恢复判真（true_at 判据
+        # invalid_at > at 才判假，等日恢复），与 valid_at 的「当天起算失效」
+        # 同款边界语义（rel.true_at 注）。
+        "true_at_restored": bool(restore_day)
+        and rel.true_at(conn, sup["old"], restore_day),
     }
     return {"phase": "restored", "checks": checks,
             "passed": all(checks.values())}
