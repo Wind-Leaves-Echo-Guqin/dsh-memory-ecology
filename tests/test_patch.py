@@ -3,7 +3,7 @@
 
 验收口径（工作项 M8-G2-1，上一轮反馈钉定「补丁生命周期测试 + propose-only
 默认 + 延迟选项测试——挂上限表 ㊹ 判据」；真源 docs/超越SOTA蓝图-v3.5.0-设计.md
-§4㊹ 行 951-967 + §5 验收矩阵行 ㊹）：
+§4㊹ 行 1034-1055 + §5 验收矩阵行 ㊹ 行 1305）：
 
   A 生命周期      propose（分级校验/红线必拒留账/幂等重提）→ review（approve/
                   reject，terminal 不可改判，L4 须 verify 全绿）→ apply（状态机
@@ -14,10 +14,11 @@
   C 延迟选项      默认 24h；[patch] delay_hours 覆盖（0/负/NaN/1e400/超上限
                   回缺省——方向安全：坏配置永不缩短延迟）；延迟未满 apply 必拒
                   （delay-not-elapsed），静置满足后放行。
-  D L2 DSL        白名单算子集（DSL_GRAMMAR ↔ _op_table 互钉）：合法表达式
-                  求值/白名单外构造（属性/下标/lambda/推导式/任意调用）全拒/
-                  NaN·inf/幂炸弹（指数与位宽双闸）/未绑定名字 fail-closed；
-                  **零 eval/exec**——源码面断言（红线「无任意代码执行面」）。
+  D L2 DSL        白名单算子集（DSL_GRAMMAR 函数行 ↔ DSL_FUNCS 互钉）：合法
+                  表达式求值/白名单外构造（属性/下标/切片/lambda/推导式/任意
+                  调用）全拒/NaN·inf/幂炸弹（指数与位宽双闸）/未绑定名字
+                  fail-closed；**零 eval/exec**——源码面断言（红线「无任意
+                  代码执行面」）。
   E L3 能力件     hook 白名单/when·scorer 必须过 L2 同一套 DSL/name 唯一/
                   资产读面（capabilities 现校验 dsl_ok）。
   F L4 代码补丁   证明携带协议：真仓 + worktree 隔离电池（绿提案 verified/
@@ -185,6 +186,19 @@ class TestA_Lifecycle(Base):
         self.assertEqual(steps, [("propose", "proposed"), ("review", "approved"),
                                  ("apply", "applied"), ("rollback", "rolled-back")])
         self.assertEqual(patch.status(self.root, pid)["state"], "rolled_back")
+
+    def test_repropose_same_payload_is_idempotent(self):
+        """幂等重提（docstring 承诺的「幂等重提」的活提案面）：同 payload 同
+        id，重提回 already_proposed、**不重复落 propose 账行**——生命周期
+        账面不因重放膨胀（拒终态的幂等重放在 TestG 对面）。"""
+        self.seed_configs()
+        payload = {"kind": "config", "diff": {"hit_keep_days": 90}}
+        pid = self.make_patch("L1", payload)
+        rec2 = patch.propose(self.root, "L1", payload)
+        self.assertTrue(rec2["ok"], rec2)
+        self.assertTrue(rec2["already_proposed"])
+        self.assertEqual(rec2["patch_id"], pid)
+        self.assertEqual([r["step"] for r in self.rows(pid)], ["propose"])
 
     def test_terminal_states_immutable(self):
         """⑲ terminal 纪律（㊹ 复用同一闸）：reject 后不可 approve、
@@ -355,7 +369,11 @@ class TestC_DelayOption(Base):
 
 
 class TestD_DslWhitelist(Base):
-    """D L2 评分器 DSL：白名单算子集 + 零任意代码执行面。"""
+    """D L2 评分器 DSL：白名单算子集 + 零任意代码执行面。
+
+    白名单算子集「公开」的两面互钉：DSL_GRAMMAR（文档面）函数行 ↔
+    DSL_FUNCS（机器面）——改一处必同步另一处；算子/节点枚举在
+    patch._op_table（惰性建表，同源白名单）。"""
 
     def test_grammar_matches_table(self):
         """DSL_GRAMMAR ↔ DSL_FUNCS 互钉（白名单算子集公开的文档面与机器面
@@ -378,12 +396,14 @@ class TestD_DslWhitelist(Base):
                 self.assertEqual(patch.dsl_eval(expr, ctx), want)
 
     def test_eval_rejects_arbitrary_code(self):
-        """任意代码执行面全拒（红线）：属性链/任意调用/推导式/lambda/
-        f-string/关键字实参。"""
+        """任意代码执行面全拒（红线）：属性链/下标/切片/任意调用/推导式/
+        lambda/f-string/关键字实参。"""
         bad = [
             '__import__("os").system("echo pwned")',
             "().__class__",
             "x.__dict__",
+            "x[0]",
+            "x[0:2]",
             "[i for i in x]",
             "(lambda: 1)()",
             "f'{x}'",
@@ -396,6 +416,17 @@ class TestD_DslWhitelist(Base):
                 self.assertTrue(patch.dsl_validate(expr), expr)
                 with self.assertRaises(patch.PatchError):
                     patch.dsl_eval(expr, {"x": [1]})
+
+    def test_no_eval_exec_in_module_source(self):
+        """源码面断言（蓝图㊹「无任意代码执行面」的字面兑现，docstring 承诺
+        的「零 eval/exec」）：patch.py 全文无裸 eval(/exec( 调用词法——左界
+        负向环视排除 dsl_eval(/execute( 等共用词根的名字；解释器求值面只有
+        ast 白名单 + _ev 递归一条路，源码层可机检，不只靠行为面。"""
+        import re
+        src = (REPO / "src" / "memory_ecology" / "patch.py").read_text(
+            encoding="utf-8")
+        hits = re.findall(r"(?<![A-Za-z0-9_.])(?:eval|exec)\s*\(", src)
+        self.assertEqual(hits, [])
 
     def test_eval_nan_inf_and_bomb_gates(self):
         """NaN/±inf 恒假穿透防线 + 幂炸弹双闸（指数先拦、位宽兜底）。"""
@@ -996,6 +1027,22 @@ class TestH_Governance(Base):
         rec2 = patch.propose(self.root, "L1",
                              {"kind": "config", "diff": {"hit_keep_days": 90}})
         self.assertTrue(rec2["ok"])
+
+    def test_db_unavailable_propose_reports_honestly(self):
+        """库缺席如报（docstring 承诺面；模块 docstring「无账行即无生命周期，
+        提案不收」）：落账面不可用（ledger.open_rw→None）→ propose 回
+        ok:False log-unavailable、回执**无 patch_id**（生命周期从未落地，
+        回执不冒充提案成功）；patch_log 全表零账行。"""
+        from memory_ecology import ledger
+        self.seed_configs()
+        with mock.patch.object(ledger, "open_rw", return_value=None):
+            rec = patch.propose(self.root, "L1",
+                                {"kind": "config", "diff": {"hit_keep_days": 90}})
+        self.assertFalse(rec["ok"])
+        self.assertEqual(rec["error"], "log-unavailable")
+        self.assertEqual(rec["exit"], 4)
+        self.assertNotIn("patch_id", rec)
+        self.assertEqual(self.rows(), [])   # 无账行即无生命周期
 
     def test_input_gates(self):
         """级别白名单 ValueError 炸响（调用方 bug 当场炸）；L1 kind 白名单/

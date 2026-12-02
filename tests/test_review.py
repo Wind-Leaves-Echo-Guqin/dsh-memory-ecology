@@ -8,6 +8,9 @@
      A1 提案落单后目标条目 revision 漂移（并发编辑另一口生效）→ decide
         approve 必拒 version-mismatch，目标条目零写入；
      A2 revision 漂移后 re-propose 捕获新基相 → 新提案可过（修复面）；
+     A2b 同入口并发双提案（同窗同基相）：先批生效后，后批拿旧相裁决必拒
+        version-mismatch 零写入——CAS 对「并发编辑」两形态（带外直写/
+        同窗双提案）都必拒；
      A3 手编提案文件 expected_version 非数值 → proposal-corrupt 拒（防伪）。
   B. **review e2e（批→审→驳→再批→terminal 不可改）**：
      B1 propose（批）→ reject（驳）→ 再 propose（再批）→ approve 生效全链；
@@ -23,6 +26,8 @@
      D1 缺省 24h：高危提案落账后立刻 approve → defer-not-elapsed
         （remaining_hours 如实）；
      D2 eco.toml [review] defer_hours=0 → 立即 approve 可过（「默认可配」）；
+     D2b 自定正值（48h）全链拦 + 改配 0 后同提案放行——窗值可改、改了
+        就认（「可配」的兑现面，不只 0=关一形）；
      D3 坏值（负数/非数值/缺段）回缺省 24；
      D4 低危提案不受延迟窗（defer 只压高危——冷静窗是高危档的缓解件）。
   E. 统一入口治理面：写者锁（gate 被占 → propose/decide 零写入退出）/
@@ -126,6 +131,32 @@ class TestCasMustRefuse(Base):
         d = review.decide(self.root, p2["id"], "approve", reviewer="评审席")
         self.assertTrue(d["ok"], d)
         self.assertEqual(d["revision"], 2)
+
+    def test_two_concurrent_proposals_loser_must_refuse(self):
+        """并发编辑的**同入口形态**（验收口径「并发编辑 expected_version
+        失配」的另一半）：同一目标同窗开出两条提案（基相同为 0），先裁的
+        approve 生效 revision 0→1，后裁的拿着旧相来翻状态——CAS 必拒
+        version-mismatch 且零写入（上一测 A1 钉的是**带外**直写漂移；本测
+        钉两条都走统一入口时后到提案同样不许踩掉先到窗口的编辑）。"""
+        p1 = review.propose(self.root, "d-port", body="A 窗编辑", reason="窗A")
+        p2 = review.propose(self.root, "d-port", body="B 窗编辑", reason="窗B")
+        self.assertTrue(p1["ok"] and p2["ok"])
+        self.assertEqual(p1["expected_version"], 0)
+        self.assertEqual(p2["expected_version"], 0)
+        # 先到窗口批准生效（低危提案：匿名+无延迟窗，闸面不误伤）
+        d2 = review.decide(self.root, p2["id"], "approve")
+        self.assertTrue(d2["ok"], d2)
+        self.assertEqual(d2["revision"], 1)
+        # 后到窗口拿旧相（expected 0）裁决 → CAS 必拒，零写入
+        d1 = review.decide(self.root, p1["id"], "approve")
+        self.assertFalse(d1["ok"])
+        self.assertEqual(d1["error"], "version-mismatch")
+        self.assertEqual(d1["expected_version"], 0)
+        self.assertEqual(d1["revision"], 1)
+        self.assertEqual(self.root.item("d-port")["body"], "B 窗编辑")
+        row = next(r for r in review.inbox(self.root)["inbox"]
+                   if r["id"] == p1["id"])
+        self.assertEqual(row["status"], "pending")   # 旧提案留档待重提
 
     def test_tampered_expected_version_rejected(self):
         """手编提案文件的 expected_version 为非数值 → proposal-corrupt
@@ -320,6 +351,28 @@ class TestDeferOption(Base):
         self.assertEqual(review.defer_hours(self.root), 0.0)
         d = review.decide(self.root, p["id"], "approve", reviewer="评审席")
         self.assertTrue(d["ok"], d)
+
+    def test_toml_custom_positive_value_binds(self):
+        """自定正值全链（验收口径「延迟选项**可配**」的字面兑现——不只是
+        0=关：owner 配 48h 窗就按 48h 拦）：eco.toml [review] defer_hours=48
+        → 高危提案落账即 approve 拒 defer-not-elapsed（defer_hours=48 如实
+        回显）；改配 0 后同提案立即放行（窗值可改、改了就认）。"""
+        p = self._high_risk_proposal()
+        toml = self.root.path / "configs" / "eco.toml"
+        toml.parent.mkdir(parents=True, exist_ok=True)
+        toml.write_text("[review]\ndefer_hours = 48\n", encoding="utf-8")
+        d = review.decide(self.root, p["id"], "approve", reviewer="评审席")
+        self.assertFalse(d["ok"])
+        self.assertEqual(d["error"], "defer-not-elapsed")
+        self.assertEqual(d["defer_hours"], 48)
+        self.assertGreater(d["remaining_hours"], 47.9)
+        row = next(r for r in review.inbox(self.root)["inbox"]
+                   if r["id"] == p["id"])
+        self.assertEqual(row["defer_remaining_hours"], 48.0)
+        # 同提案、改配 0 → 立即放行（配置改了就认，不缓存不漂移）
+        toml.write_text("[review]\ndefer_hours = 0\n", encoding="utf-8")
+        d2 = review.decide(self.root, p["id"], "approve", reviewer="评审席")
+        self.assertTrue(d2["ok"], d2)
 
     def test_bad_values_fall_back_to_default(self):
         """坏值回缺省（负数/非数值/段缺——「配错不炸门」姿态）。"""
