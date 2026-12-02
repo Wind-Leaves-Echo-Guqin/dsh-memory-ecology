@@ -31,7 +31,7 @@ REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / "src"
 sys.path.insert(0, str(SRC))
 
-from memory_ecology import gates, ledger, paths, retrieve, root as rootmod, store  # noqa: E402
+from memory_ecology import fts_index, gates, ledger, paths, retrieve, root as rootmod, store  # noqa: E402
 from memory_ecology.cli import main as cli_main  # noqa: E402
 
 RESULTS: list[tuple[str, bool, str]] = []
@@ -226,6 +226,30 @@ def s4(tmp: Path) -> None:
     retrieve.materialize(root)
     dt2 = time.time() - t0
     check("S4d 物化耗时 %.2fs" % dt2, dt2 < 30)
+
+    # **建 FTS 索引**（v3.5.1 修订）：上面 300 条 detail 是 `root.write_item`
+    # 直接落的（跳过整合，模拟存量库），**从未过门①**——而 v3.5.1 起门① 的
+    # 写侧会增量 upsert 索引，因此这 300 条不在 mem_fts 里。真实存量库的
+    # 情况相反：索引覆盖全库，只有新增条目待增量。这里显式 rebuild 一次，
+    # 把测试场景对齐到"存量库 + 索引齐全"。
+    #
+    # 不这样做的话 S4f 会红，且红的原因与检索逻辑无关：FTS 池只有 60 条
+    # seed，而 seed 的正文里也含"内容"，bm25 被钳到 1e-6 —— 一批零区分度
+    # 的 rank 位次会挤掉 scan 通道排第 1 的真答案。
+    #
+    # 为什么不在 retrieve._fts_channel 里过滤 1e-6 噪声：那样会改 sa 契约
+    # 的 golden（score 0.0328 → 0.0164），而 sa 是向后兼容的硬基线。问题在
+    # 测试构造，不该让生产检索逻辑为测试的构造缺口让路。
+    _conn = root.connect()
+    try:
+        _rows = [{"id": (it["fm"].get("id") or it["name"]),
+                  "kind": it.get("type") or "semantic",
+                  "scope": it.get("scope") or "global",
+                  "body": it["body"]} for it in root.items()]
+        fts_index.rebuild(_conn, _rows)
+        _conn.commit()
+    finally:
+        _conn.close()
 
     t0 = time.time()
     hits = retrieve.search(root.items(), "批量条目 100", limit=5)
