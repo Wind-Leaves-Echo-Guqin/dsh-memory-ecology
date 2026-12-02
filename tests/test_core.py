@@ -1641,7 +1641,11 @@ class TestHybridSearch(Base):
         items = root.items()
         if build_fts:
             # 条目 → FTS 行（id 归一到检索口径，同 fts_index._row 的入参形），
-            # rebuild 单事务自提交。写侧增量填充由 M1-G2-5 接线，测试里显式重建。
+            # rebuild 单事务自提交。
+            #
+            # v3.5.1 注记：写侧增量填充已由 gates.integrate 接线（本次修复），
+            # 此处显式 rebuild 仍保留——它把索引口径钉成"全量一致"，与写侧
+            # 增量互为对账（rebuild 后逐行 == 增量累积结果）。
             rows = [{"id": it["fm"].get("id") or it["name"],
                      "kind": it.get("type") or "semantic",
                      "scope": it.get("scope") or "global",
@@ -1649,6 +1653,16 @@ class TestHybridSearch(Base):
             conn = root.connect()
             try:
                 fts_index.rebuild(conn, rows)
+                conn.commit()
+            finally:
+                conn.close()
+        else:
+            # **显式清空索引**（v3.5.1 起必需）：写侧已接线，`gate 1` 会自动
+            # 建索引，靠"不 rebuild"再也构造不出"无索引"场景。降级档的判据
+            # 变成"索引为空"，而不是"从没建过"。
+            conn = root.connect()
+            try:
+                fts_index.rebuild(conn, [])   # 空 items = 清光 FTS 行（rebuild 契约）
                 conn.commit()
             finally:
                 conn.close()
@@ -1710,7 +1724,15 @@ class TestHybridSearch(Base):
         真去读（serve 的 ThreadingHTTPServer 下 clear/update 非原子）。"""
         self.init()
         self.seed(2)
-        self.cli("gate", "1")   # 不建 FTS 索引 → FTS 通道不可用 → 显式降级
+        self.cli("gate", "1")   # v3.5.1：写侧已接线，此处自动建索引
+        # 显式清空索引 → 构造"索引不可用"降级档（rebuild 空集 = 清光 FTS 行）
+        _r = rootmod.Root(self.root_path).open()
+        _c = _r.connect()
+        try:
+            fts_index.rebuild(_c, [])
+            _c.commit()
+        finally:
+            _c.close()
         out = self.cli("search", "固定内容 1", "--limit", "3")
         self.assertTrue(out["ok"])
         self.assertEqual(out["backend"], "scan")
@@ -2206,6 +2228,128 @@ class TestHybridSearch(Base):
             self.assertIn("no-terms", meta2["reason"])
             self.assertEqual(consulted, [],
                              "no-terms 早退咨询了扩展通道（早退先于一切通道）")
+
+
+class TestFtsIncrementalHook(Base):
+    """门① 写侧 FTS 增量挂钩（v3.5.1 修复批，gates.integrate 收敛点）。
+
+    2026-12-02 评审两轮钉面：门控键 FTS_INCREMENTAL_MAINTAIN（config.py，
+    默认开，翻转前已按既定流程重抓 sa 契约 golden[7]——授权链在码）、增量
+    语义（只 upsert 本轮新条目，不做全量 rebuild）、失败可见化出口
+    out["fts_incremental_errors"]（ensure 抛错与返 False/fts5-unavailable
+    两形态都不得静默——上轮 except:pass 使钩子效果非定的收口本体；无钉则
+    可见化出口可被静默删除）。"""
+
+    def _fts_count(self, root) -> tuple[bool, int]:
+        """→ (mem_fts 表在场, 行数)；表缺席 → (False, 0)。"""
+        conn = root.connect()
+        try:
+            names = {r[0] for r in conn.execute(
+                "select name from sqlite_master where type='table'").fetchall()}
+            if "mem_fts" not in names:
+                return False, 0
+            return True, int(conn.execute(
+                "select count(*) from mem_fts").fetchone()[0] or 0)
+        finally:
+            conn.close()
+
+    def test_gate1_builds_index_by_default(self):
+        """默认开：gate1 落新条目即建索引入行，检索 rides FTS 通道（hybrid、
+        不降级）——「写侧从不更新索引、search 恒降级 scan」的 v3.5.1 原始
+        缺陷终结的正面钉。"""
+        self.init()
+        self.seed(2)
+        g = self.cli("gate", "1")
+        self.assertTrue(g["ok"], g)
+        root = rootmod.Root(self.root_path).open()
+        built, n = self._fts_count(root)
+        self.assertTrue(built, "默认开挂钩没建 mem_fts（门控键被翻回去？）")
+        self.assertEqual(n, 2, g)   # 本轮 integrate 的新条目全部入索引
+        items = root.items()
+        meta = {}
+        hits = retrieve.search(items, "固定内容 1", meta=meta)
+        self.assertGreater(len(hits), 0)
+        self.assertEqual(meta["backend"], "hybrid")
+        self.assertFalse(meta["degraded"])
+        self.assertNotIn("fts_incremental_errors", g, g)   # 健康路零错误字段
+
+    def test_gate1_indexes_incrementally_no_rebuild(self):
+        """增量语义：只 upsert 本轮新条目——先手动挖掉一行制造索引落后，
+        再入一条新账：被挖行**不**被回填（rebuild 是 O(全库)，增量不做），
+        新条目在场。全量一致入口留给显式 reindex（fts_index 契约）。"""
+        self.init()
+        self.seed(2)
+        self.cli("gate", "1")
+        root = rootmod.Root(self.root_path).open()
+        conn = root.connect()
+        try:
+            gone = conn.execute(
+                "select id from mem_fts order by id limit 1").fetchone()[0]
+            conn.execute("delete from mem_fts where id=?", (gone,))
+            conn.commit()
+        finally:
+            conn.close()
+        self.deposit("增量挂钩钉子新条目：独一无二内容戊己庚辛", kind="semantic",
+                     scope="global")
+        g = self.cli("gate", "1")
+        self.assertTrue(g["ok"], g)
+        built, n = self._fts_count(root)
+        self.assertTrue(built and n == 2, (built, n))   # 挖 1 加 1，不回填
+        conn = root.connect()
+        try:
+            ids = {r[0] for r in conn.execute(
+                "select id from mem_fts").fetchall()}
+        finally:
+            conn.close()
+        self.assertNotIn(gone, ids, "被挖行被回填——增量挂钩偷偷做了全量 rebuild")
+        self.assertEqual(len([i for i in ids if i in g.get("ids", [])]), 1,
+                         "本轮新条目没进索引")
+
+    def test_flag_off_via_toml_skips_hook(self):
+        """门控关路：eco.toml 显式 false → 挂钩整段跳过、不建索引——且这
+        **不是错误**（无 fts_incremental_errors 字段；索引缺席是合法降级态，
+        search 落显式降级档出旗）。"""
+        self.init()
+        cfg_dir = self.root_path / "configs"
+        cfg_dir.mkdir(exist_ok=True)
+        (cfg_dir / "eco.toml").write_text("fts_incremental = false\n",
+                                          encoding="utf-8")
+        self.seed(2)
+        g = self.cli("gate", "1")
+        self.assertTrue(g["ok"], g)
+        built, n = self._fts_count(rootmod.Root(self.root_path).open())
+        self.assertFalse(built, "门控关路却建了索引（旗标没被读到——死配置）")
+        self.assertNotIn("fts_incremental_errors", g, g)
+        items = rootmod.Root(self.root_path).open().items()
+        meta = {}
+        retrieve.search(items, "固定内容 1", meta=meta)
+        self.assertEqual(meta["backend"], "scan")
+        self.assertTrue(meta["degraded"])
+
+    def test_ensure_raise_visible_not_silent(self):
+        """失败可见化（2026-12-02 评审必改的本体钉）：ensure 抛错 → 门① 不炸
+        （fail-open）但 out 必须带 fts_incremental_errors 且含真因——出口被删
+        或改回 except:pass 本钉必红。"""
+        self.init()
+        self.seed(2)
+        with mock.patch("memory_ecology.fts_index.ensure",
+                        side_effect=RuntimeError("mock-ensure-fail")):
+            g = self.cli("gate", "1")
+        self.assertTrue(g["ok"], g)   # 索引面故障不阻塞门①
+        errs = g.get("fts_incremental_errors")
+        self.assertEqual(errs, ["RuntimeError: mock-ensure-fail"], g)
+
+    def test_ensure_false_records_fts5_unavailable(self):
+        """ensure 返 False（FTS5 缺席/只读连接，sqlite3.Error 被 ensure 吞下）
+        也不得静默（第3轮评审必改②：上轮只闭合了抛错半边）——fts5-unavailable
+        留账，钩子效果从「非确定不可见」收窄到「不可见即红」。"""
+        self.init()
+        self.seed(2)
+        with mock.patch("memory_ecology.fts_index.ensure", return_value=False):
+            g = self.cli("gate", "1")
+        self.assertTrue(g["ok"], g)
+        errs = g.get("fts_incremental_errors")
+        self.assertTrue(errs and errs[0].startswith("fts5-unavailable"), g)
 
 
 # ── 圈 ────────────────────────────────────────────────────────────────

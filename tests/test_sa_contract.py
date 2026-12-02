@@ -192,18 +192,21 @@ GOLDEN = [
     # golden[7]（search）：M0-G3-3 评审必改补钉——本批清洗的正是 load wire
     # 面，GOLDEN 却不含 load/search，「契约过」的声明覆盖不到自己的改动面
     # （上一轮失实的根因）；ms 值归一化见上方第 5 条（耗时不是契约值，键
-    # 在场性才是）。2026-11-15 抓取（种子根无 FTS 索引，scan 降级档就是
-    # 今天的真 wire 形；冻结时钟不变，字节任何一天可复现）。
-    # （2026-11-26 收口实跑镜像仓重放：第 209 字节起分歧——镜像仓 core 的
+    # 在场性才是）。2026-12-02 重抓（FTS 写侧增量挂钩落库轮，授权链见
+    # config.FTS_INCREMENTAL_MAINTAIN 注记；重抓两见归一化逐字节一致）：
+    # 种子 reconcile 即建索引，hybrid 融合档（fts+scan 双通道、score
+    # 0.0328、degraded:false）就是今天的真 wire 形；冻结时钟不变，字节
+    # 任何一天可复现。旧基线（2026-11-15 抓取的 scan 降级档，score 0.2236、
+    # degraded:true）随写侧接线退役。
+    # （镜像仓 search 维持缺席：镜像仓 core 无写侧挂钩、FTS 通道缺席，且其
     # search 输出仍无 backend/channels/degraded/reason/ms 五键与 items[].tier
-    # 键（"chars":20}]} 即收口），逐字节钉不了，维持仅 D 仓重放；镜像仓
-    # 补齐五键账后再按 --sync --full 整文件收口。）
+    # 键（2026-11-26 收口实跑重放第 209 字节起分歧），逐字节钉不了；镜像仓
+    # 补齐后按 --sync --full 整文件收口。）
     (["search", "路由"], 0,
      '{"ok":true,"query":"路由","count":1,"items":[{"id":"mem-20261112-7da9e181",'
-     '"kind":"semantic","scope":"projdemo","score":0.2236,"line":"契约基线测试条目：'
+     '"kind":"semantic","scope":"projdemo","score":0.0328,"line":"契约基线测试条目：'
      '路由最长前缀匹配验证用","chars":20,"tier":"L2"}],"terms":["路由"],'
-     '"backend":"scan","channels":[],"degraded":true,"reason":"FTS 通道不可用'
-     '（未传 conn 且 items 根上没有可用索引）","ms":2.11}',
+     '"backend":"hybrid","channels":["fts","scan"],"degraded":false,"reason":"","ms":5.25}',
      False),
     # <<< SA-CONTRACT-DIVERGENCE
     # golden[8]（load）：同上评审必改补钉。load 输出键集同形

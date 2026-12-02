@@ -82,6 +82,14 @@ PACK_MAX_CHARS = 20000          # → packs.install()
 # 显式配置 false——注入面关闭生效时由消费点落 sys 账 pii.mask-off 留痕。
 PII_INJECT_MASK = True          # → pii.inject_mask_enabled()（inject.assemble 掩码网关）
 PII_WRITE_REJECT = True         # → pii.write_reject_enabled()（store.deposit / gates.integrate 拒收）
+# FTS 写侧增量索引维护（v3.5.1 修复批挂钩的门控键；门控=2026-12-02 评审必改，
+# 翻转=同日第3轮评审落库轮——授权链已在码登记后履行）：门① integrate 收敛点
+# 的 mem_fts 增量 upsert。**默认开**（终结 CLI search 恒降级 scan、
+# degraded:true 恒真的 v3.5.1 原始缺陷）；翻转前已按既定流程重抓 sa 契约
+# no-role #7 search golden（2026-12-02 抓取，hybrid 融合档 wire 形）——旧基线
+# 是 2026-11-12 的 scan 降级档形态，不重抓即翻转必红（实测 3 轮连红
+# score 0.2236→0.0328）。关闭=eco.toml 显式 false（别名 FTS_INCREMENTAL 同认）。
+FTS_INCREMENTAL_MAINTAIN = True  # → gates.integrate 增量挂钩（eco.toml 显式 false 关）
 # 附件 V3 例外（M7-G3-1）：二进制保留期覆盖键（缺省 7 天，与
 # attachment.RETENTION_DAYS 同值；坏值回缺省）
 ATTACHMENT_RETENTION_DAYS = 7   # → attachment.retention()（保留期 sweep 水位）
@@ -106,6 +114,7 @@ _ALIASES = {
     "GATE_STALE_DAYS": "GATE_STALE_DAYS_DEFAULT",
     "BODY_MAX": "BODY_MAX",
     "CATALOG_MAX_CHARS": "CATALOG_BUDGET_CHARS",
+    "FTS_INCREMENTAL": "FTS_INCREMENTAL_MAINTAIN",
 }
 
 

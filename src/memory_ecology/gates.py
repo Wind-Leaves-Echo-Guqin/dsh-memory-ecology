@@ -342,6 +342,58 @@ def integrate(root, archive: bool = True, dry_run: bool = False,
             known -= consumed_fps
         else:
             n = 0
+        # **FTS 索引增量更新**（v3.5.1 修复：此前核心写入路径从不更新索引，
+        # 导致 CLI search 恒降级 scan，`degraded:true` 永远为真）。
+        #
+        # 为什么挂在这里而不是 gates 的别处：本段是"新条目已落 detail、账已记、
+        # 尚未 commit"的唯一收敛点，conn 在事务内、ids 是本次新增条目的 id 集。
+        # 旧实现里 fts_index.upsert 只被 attachment.py 调用（附件 caption 面），
+        # 而 detail 条目的索引只在 evals/tools/bench/tests 里被 rebuild——
+        # 生产路径从来没有建过 FTS 表，这是审计实测的根因。
+        #
+        # 口径（与 fts_index 契约一致）：
+        #   · 配置门控（2026-12-02 评审必改，键见 config.FTS_INCREMENTAL_MAINTAIN）：
+        #     挂钩一上 search 通道分野即变（FTS 通道由缺席转在场，融合分变），
+        #     sa 契约 no-role #7 search golden 逐字节红（实测 3 轮连红，score
+        #     0.2236→0.0328）——先重抓 golden[7]（2026-12-02，hybrid 融合档
+        #     wire 形）再翻转默认，既定流程履行完毕，现在默认开（关闭=eco.toml
+        #     显式 false；授权链见 config.py 该键注记）。
+        #   · 只 upsert 本次新增的 id（增量，不做全量 rebuild）——rebuild 是
+        #     O(全库)，不能按门跑；全量重建入口留给显式 reindex
+        #   · 同事务：索引行与 detail 落盘/账行一起提交，回滚即一起回滚
+        #   · 失败不阻塞门①（索引缺席是合法降级态，与 retrieve._fts_channel
+        #     的 fail-open 同款）但**不静默**（2026-12-02 评审必改：原
+        #     except:pass 使钩子效果非确定、回归 8 轮里 1 轮绿异常不可归因；
+        #     ensure 返 False=FTS5 缺席/只读连接同样记错，不静默跳过——
+        #     第3轮评审必改②的半边残形收口）：errors 进
+        #     out["fts_incremental_errors"]（增量字段，同 damaged 形态：happy
+        #     path 输出逐字节不动，调用方按未知字段忽略）。
+        fts_errs: list[str] = []
+        _fts_on = cfg.get("FTS_INCREMENTAL_MAINTAIN", True)
+        if isinstance(_fts_on, str):   # pii._flag 同款容错（手写 "false"/"off" 形态）
+            _fts_on = _fts_on.strip().lower() in ("1", "true", "on", "yes", "y")
+        if not dry_run and ids and _fts_on:
+            try:
+                from . import fts_index
+                if fts_index.ensure(conn):
+                    by_id = {it.get("fm", {}).get("id") or it.get("name"): it
+                             for it in by_fp.values()}
+                    for mid in ids:
+                        it = by_id.get(mid)
+                        if it is None:
+                            continue
+                        fts_index.upsert(conn, {
+                            "id": mid,
+                            "kind": it.get("type") or "semantic",
+                            "scope": it.get("scope") or "global",
+                            "body": it.get("body") or "",
+                        })
+                else:
+                    fts_errs.append(
+                        "fts5-unavailable:mem_fts 建表失败（FTS5 缺席/只读连接）"
+                        "——增量索引跳过，search 维持降级档")
+            except Exception as exc:   # noqa: BLE001 — 索引面故障不阻塞写入，但必须可见
+                fts_errs.append("%s: %s" % (type(exc).__name__, str(exc)[:120]))
         if not dry_run:
             conn.commit()
         out = {"ok": True, "scanned": scanned, "new": new, "dups": dup,
@@ -353,6 +405,10 @@ def integrate(root, archive: bool = True, dry_run: bool = False,
             # **增量字段，仅损坏时出现**：happy path 输出形态逐字节不动
             # （契约 golden 钉着 gate1），调用方按"未知字段忽略"消化。
             out["damaged"] = damaged
+        if fts_errs:
+            # **增量字段，仅 FTS 增量挂钩失败时出现**（同 damaged 形态；
+            # 2026-12-02 评审必改：静默跳过的可见化出口）
+            out["fts_incremental_errors"] = fts_errs[:10]
         if pii_rejected:
             out["pii_rejected"] = pii_rejected   # 同款增量字段（V7/⑯ 写入面拒收）
         if pii_quarantine_errors:
