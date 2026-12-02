@@ -8,9 +8,11 @@
   T-Contract  九态/段表契约：九态不自造同义词（store.py 词汇）、每段预算键
               都在 config（eco.toml `[slo]` 可覆盖）、段的 from/to 都是九态、
               除 candidate 外每态都有入边（全链可达）。
-  T-Traversal 全链遍历绿：投递→门① 整合→门③→门② 提升→挤出（evicted-
-              extractive 压缩为持久事实）→取代→隔离→门④ 降级→fresh 候选
-              —— survey 零违反，receipts 各段 p50/p95 落盘。
+  T-Traversal 全链遍历绿：投递→门① 整合→同源合并→门③→门② 提升→挤出
+              （evicted-extractive 压缩为持久事实）→取代→隔离→门④ 降级
+              +归档→fresh 候选——九态全达、survey 零违反，receipts 各段
+              p50/p95 落盘（merged 态计数走显式标记面：核心合并走
+              occurrences 吸收时 fate 不动——见 slo 模块 docstring）。
   T-Inject    违反注入必红：候选驻留超预算（gate1）、promote 延迟超预算
               （gate2）、挤出持久事实缺失（gate2，幽灵账行）、dormant 驻留
               超预算（gate4）——逐段注入 → survey sla-violated → overlay
@@ -194,12 +196,27 @@ class TestTraversal(Base):
         idc = [i for i in g1b["ids"] if i not in (ida, idb)][0]
         self.assertTrue(gates.supersede(r, idb, idc, "测试取代")["ok"])
         self.assertTrue(gates.quarantine_copy(r, idc, "测试隔离")["ok"])
-        # ⑤ 门④ 降级：超期 semantic → dormant（active → dormant）
+        # ⑤ 同源合并：active→merged 段的真实触发面（吸收进旧条目 occ+1、
+        # 不产生第 2 条——test_core 同款措辞级变体）+ merged 态计账面
+        # （核心合并走 occurrences 吸收时 fate 不动，本态计数留给显式标记
+        # 与 importers/sync 合并面——见 slo 模块 docstring「merged」条；
+        # seed 与休眠面同款约定）
+        self.deposit("A 条目：工具 schema 是最大常驻支出，加工具等于每次请求都付清")
+        g1c = self.gate1()
+        self.assertEqual(g1c["merged"], 1, g1c)
+        self.seed_detail("mem-absorbed", "显式合并标记条目：fate=merged 计账面",
+                         {"fate": "merged"})
+        # ⑥ 门④ 降级 + 归档：超期 semantic → dormant（active → dormant）；
+        # 休眠再超期 → archived（dormant → archived，真实门④ 路径同轮跑出）
+        self.seed_detail("mem-done", "休眠超期条目：复核直接归档", {"status": "dormant"})
+        self.age_detail("mem-done", 200)
+        self.age_detail("mem-done", 200, fields=("dormant_at",))
         self.seed_detail("mem-old", "超期条目：早该降级了")
         self.age_detail("mem-old", 100)
         g4 = gates.review(r)
         self.assertIn("mem-old", [d["id"] for d in g4["demoted"]], g4)
-        # ⑥ fresh 候选（candidate 态在场的正常运营形态：等下一轮门①）
+        self.assertIn("mem-done", [a["id"] for a in g4["archived"]], g4)
+        # ⑦ fresh 候选（candidate 态在场的正常运营形态：等下一轮门①）
         self.deposit("E 条目：尚未整合的候选")
         # ── 实测：全链遍历绿 ──
         rep = slo.survey(r)
@@ -209,6 +226,11 @@ class TestTraversal(Base):
         self.assertGreaterEqual(rep["states"]["extruded"], 2, rep["states"])
         self.assertEqual(rep["states"]["dormant"], 1, rep["states"])
         self.assertEqual(rep["states"]["quarantined"], 1, rep["states"])
+        self.assertEqual(rep["states"]["merged"], 1, rep["states"])
+        # archived=2：门④ 真归档的 mem-done + 被取代的 B（supersede 落
+        # fate=superseded 时 status 同置 archived——gates.supersede 既有
+        # 口径；九态按 status/fate 两轴分轴计数，不是互斥分划）
+        self.assertEqual(rep["states"]["archived"], 2, rep["states"])
         # ── receipts：各段 p50/p95 落盘 ──
         wr = slo.write_receipts(r, rep)
         self.assertTrue(wr["ok"], wr)

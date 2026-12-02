@@ -670,6 +670,35 @@ class EEvolMechFace(Base):
         parsed = tomllib.loads(txt)            # 用户段完好可解析
         self.assertEqual(parsed["gates"]["merge_threshold"], 0.9)
 
+    def test_toml_apply_decorated_headers(self):
+        """_toml_apply 装饰段头（M8-G1 第4轮组修必改，2026-12-02）：段头/
+        段尾判定不剥注释尾时两形都坏——装饰本段段头 '[evolve] # machine'
+        认不出 → 去文件尾另起段 → 同名双段头 → tomllib 拒载 → config.load
+        fail-open 全默认；装饰后继段段头 '[gates] # main gate' 认不出 →
+        段尾误判到文件尾，其后用户行全被收编进重排块、重建段丢 [gates]
+        段头，静默腐蚀合法 TOML 零报错。修后（evolve_config._edit_toml
+        同款移植）：本段装饰段头原位覆写、后继装饰段头正确截界逐字节
+        保留。"""
+        import tomllib
+        self.toml.parent.mkdir(parents=True, exist_ok=True)
+        # 钉 1：装饰本段段头——原位覆写，恰一段头且可解析
+        self.toml.write_bytes(
+            b'[evolve] # machine section\nmerge_threshold = 0.6\n')
+        evolve._toml_apply(self.rp, {"merge_threshold": 0.7})
+        out = self.toml.read_bytes()
+        self.assertEqual(out.count(b"[evolve]"), 1, out)   # 不另起新段
+        parsed = tomllib.loads(out.decode("utf-8"))
+        self.assertEqual(parsed["evolve"]["merge_threshold"], 0.7)
+        # 钉 2：装饰后继段段头——段界认得出，用户段不被收编（修前
+        # gate_stale_days 被并进 [evolve] 重排块、[gates] 段头整行蒸发）
+        self.toml.write_bytes(
+            b'[evolve]\nmerge_threshold = 0.6\n'
+            b'[gates] # main gate\ngate_stale_days = 30\n')
+        evolve._toml_apply(self.rp, {"merge_threshold": 0.7})
+        out = self.toml.read_bytes()
+        parsed = tomllib.loads(out.decode("utf-8"))        # 用户段完好
+        self.assertEqual(parsed["evolve"]["merge_threshold"], 0.7)
+        self.assertEqual(parsed["gates"]["gate_stale_days"], 30)
 
     def test_edit_toml_decorated_header_no_double_section(self):
         """装饰段头（L1，M8-G1 第4轮评审必改）：'[evolve] # machine' 缺键时

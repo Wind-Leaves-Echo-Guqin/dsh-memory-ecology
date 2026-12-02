@@ -9,8 +9,10 @@
     表——路径 ``recipe.*`` / ``decay.*`` / ``threshold.*``，各族带校验器与
     缺省；候选网格 ``candidate_grid`` 冻结在本表，非随机搜索）。
   · **guard = held-out 零回归 + 多样性约束**：held-out **强制分割**——提案
-    选择只看 train 分（propose 阶段连 holdout 分都不读，候选账里没有这个
-    字段），holdout 只在 guard 阶段当守卫（零回归硬门）；多样性约束 =
+    选择只看 train 分（候选打分只读 train 分，候选账里没有 holdout 字段；
+    基线相的 holdout 在 propose 起手照读——它是 guard 的零回归基线，不进
+    选择序，排序键只有 train/canon），holdout 只在 guard 阶段当守卫
+    （零回归硬门）；多样性约束 =
     单提案 diff 至多动 ``MAX_DIFF_KNOBS`` 个旋钮（防「一次动半张参数面」的
     过拟合提案）。
   · **应用 = config 写回**：durable 面两处——机制自持状态
@@ -295,15 +297,29 @@ def _toml_apply(root, toml_updates: dict, toml_removals: tuple = ()) -> Path:
     eol = "\r\n" if "\r\n" in text else "\n"
     lines = text.splitlines(keepends=True) if text else []
     start = end = None
+    header = "[%s]" % _TOML_SECTION
     for i, ln in enumerate(lines):
-        if ln.strip() == "[%s]" % _TOML_SECTION:
-            start = i
-            end = len(lines)
-            for j in range(i + 1, len(lines)):
-                if lines[j].startswith("[") and lines[j].rstrip().endswith("]"):
-                    end = j
-                    break
-            break
+        # 段头/段尾判定剥注释尾（M8-G1 第4轮组修必改，2026-12-02，孪生写手
+        # evolve_config._edit_toml 同款已修、此处移植）：'[evolve] # machine'
+        # 这类装饰段头此前认不出 → 段头未命中、去文件尾另起一段 → 同名双段
+        # 头 → tomllib 拒载 → config.load fail-open 全默认；后继段
+        # '[gates] # main gate' 此前也认不出 → 段尾误判到文件尾，其后用户行
+        # 全被收编进重排块、重建段丢 [gates] 段头 → 静默腐蚀合法 TOML 零报
+        # 错。（剥尾须在 endswith(']') 之前——装饰段头整行 strip 后不以 ]
+        # 结尾，先判形状会把它挡在段头分支外。）
+        s = ln.strip().split("#", 1)[0].strip()
+        if not (s.startswith("[") and s.endswith("]")):
+            continue
+        if s != header:
+            continue                     # 他段段头：不在本段内，继续找段头
+        start = i
+        end = len(lines)
+        for j in range(i + 1, len(lines)):
+            s2 = lines[j].strip().split("#", 1)[0].strip()
+            if s2.startswith("[") and s2.endswith("]"):
+                end = j
+                break
+        break
     keep: dict = {}
     if start is not None:
         for ln in lines[start + 1:end]:
@@ -357,8 +373,17 @@ def _write_state(root, diff: dict | None, *, prev_applied: dict | None = None,
     （snapshot() 把 eco.toml 活值当缺省相收进快照）——写回 [evolve] 段会在
     用户自己的段后面留同键幽灵，用户改自己的段恒被遮蔽。此类键整键撤除
     （回「从未写过」形态——config.get 归一从用户段读到手配值，语义无损）。
+
+    **已知边界（双文件写非跨文件原子，评审必改 2026-12-02）**：写序=先
+    eco.toml 后 applied.json——两写之间崩溃则旋钮已生效而 _read_applied 回
+    None，measure/rollback 从此恒报 not-applied；残留 [evolve] 键只在同键
+    再 apply 时被覆盖自愈（否则手撤）。恢复面存在、量级可接受，如实登记
+    不假装修正。序向评估：换序（先 applied.json）的崩溃残态=「账面声称
+    生效而配置未生效」——消费面读值与机制账倒挂，measure 在半生效相上
+    复测、检测面更绕；现序残态=「配置已生效而账缺失」，值本身过过守卫、
+    手撤 [evolve] 段即回退，两害取轻维持现序（真原子需日志文件双阶段
+    提交，量级不值，随接线批再评估）。
     返回写面账。"""
-    rp = _root_path(root)
     user_th = _user_toml_thresholds(root)
     toml_updates = {KNOBS[p].get("toml", p.split(".", 1)[1]): diff[p]
                     for p in (diff or {}) if p.startswith("threshold.")

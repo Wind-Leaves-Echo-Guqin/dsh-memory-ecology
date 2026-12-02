@@ -3,47 +3,59 @@
 （蓝图 §4㊲ 行 820-831 / 上限表·㊲；registry ㊲ 命令 =
 ``python tools/eval.py --suite evolve``）。
 
-验收口径（挂上限表 ㊲ 判据，上一轮反馈钉定）：
+验收口径（挂上限表 ㊲ 判据，上一轮反馈钉定；重做代 =
+``evolve-five-step/2``，held-out 分割按「非天花板 + 泛化兑现」重造）：
 
     recall@5 ≥+10% ∧ held-out 零回归；坏提案必回滚；propose-only 默认断言；
     全过程账本行；外部效度残差声明。
 
 **机制 = src/memory_ecology/evolve.py（五步闭环：propose → guard → apply →
-measure → rollback）**，本套件是它的判据面。四条断言的对账方式：
+measure → rollback）**，本套件是它的判据面。断言的对账方式：
 
   1) **recall@5 ≥+10% ∧ held-out 零回归**：冻结语料（下方字面量表）+ 冻结
-     命中账（净账 fixture）上跑默认候选网格——基线（引擎缺省参数面）把
-     train 前 3 题的目标压出前 5（长正文目标 vs 短密干扰项，RRF 排名压缩
-     下 access 加权救不回来），守卫通过的提案把 train recall@5 从 0.500 提到
-     1.000（+50pp，≥+10%）；held-out 分割强制：propose 选择只读 train 分
-     （候选账无 holdout 字段——结构性证据），held-out 只在 guard 当守卫，
-     通过提案 apply 后 held-out 逐字节同分（零回归）。
+     命中账（净账 fixture）上跑默认候选网格。train 侧：基线把前 3 题目标
+     压出前 5（长正文目标 vs 短密干扰项，RRF 排名压缩下 access 加权救不
+     回来），train 选出的提案把 train recall@5 从 0.500 提到 1.000
+     （+50pp，≥+10%）。held-out 侧（**v2 重造**）：6 题 = 2 难（train 难题
+     同构克隆：锚+尾词条面与 train 全不相交，密集干扰把目标压出前 5）+
+     4 易（目标第 1）——基线 held-out = 0.667 **非天花板**（v1 的 1.0 让
+     「零回归」结构性恒真，守卫在主线上无区分力）；两 split 的目标 access
+     条件对齐（各带同量 seed 命中——分割在选择面不在账面），train 选出的
+     同一提案在 held-out 上 +33.3pp（**泛化兑现，≥+10%**——判据不再只在
+     in-sample 成立）∧ 零回归以真实分差成立。held-out 分割强制：propose
+     选择只读 train 分（候选账无 holdout 字段——结构性证据），held-out 只
+     在 guard 当守卫。
   2) **坏提案必回滚**：两幕。幕 A（守卫拒）：同一网格跑在噪声命中账
-     fixture 上（held-out 干扰项吃命中——真实世界的使用噪声），train 最优
-     提案在 held-out 上回归 → guard 硬拒、零入队零写入；幕 B（复测回滚）：
-     净账上守卫通过的提案人审 opt-in 生效后，命中账漂移（held-out 干扰项
-     落新命中），measure 用 apply 前全相快照当场重测基线（同一账面时刻
-     两相比对）→ 检出回归 → 自动回滚 → durable 面恢复、held-out 复测
-     回到基线。守卫是第一道防线，measure 是第二道——两者之间的漂移正是
-     回滚面存在的理由。
+     fixture 上（held-out 干扰位吃**重加权命中**——噪声必须压得过 access
+     对齐后的目标，守卫拒演示才真实），train 最优提案在 held-out 上回归
+     → guard 硬拒、零入队零写入；幕 B（复测回滚）：净账上守卫通过的提案
+     人审 opt-in 生效后，命中账漂移（held-out 干扰项落新命中），measure
+     用 apply 前全相快照当场重测基线（同一账面时刻两相比对）→ 检出回归
+     → 自动回滚 → durable 面恢复、held-out 复测回到基线。守卫是第一道
+     防线，measure 是第二道——两者之间的漂移正是回滚面存在的理由。
   3) **propose-only 默认断言**：默认班 propose+guard 即止——config 与
-     durable 面**零写入**（eco.toml 逐字节未动、applied.json 不在场）+ 提案
-     只入 dream_queue（㊲ 通道 pending）；apply 缺省 auto=False 直接拒绝
-     执行（propose-only 说明，零写入）；生效必须显式 auto=True。
+     durable 面**零写入**（eco.toml 逐字节未动、applied.json 不在场）+
+     提案只入 dream_queue（㊲ 通道 pending）+ 默认班前后 held-out 分不变
+     （零静默状态变化）；apply 缺省 auto=False 直接拒绝执行（propose-only
+     说明，零写入）；生效必须显式 auto=True。
   4) **全过程账本行**：同一提案 id 的 evolve_log 五行齐全且有序
      （propose → guard → apply → measure → rollback，verdict 逐行断言）；
      idle 班（无候选达标）与守卫拒也各落其行（空转可观测）。
 
 **内部口径（合成替身——如实标注，超越主张挂起）**：语料与命中账都是本
 文件字面量表（同 instinct 冻结反事实账纪律：非随机生成，dataset sha256 对
-这份字节负责）。**外部效度残差声明（蓝图㊲ 判据原文）**：held-out 由出题人
-自造，与上限表引的 SimpleMem +25.7% 自报一样无外部效度——蓝图㊲ 等级 B
-「终审成立」的残差在此如实声明；公开题集接入后升级 A，接前超越主张挂起
-（dataset_placeholder=true 如实带标）。decay/threshold 族旋钮在检索 recall
-口径下无消费者（消费面在门④/门① 读 config/durable），它们的网格候选按
-实测 train 分（恒等基线）落选——机制面照跑、套件如实记账不假装修正；
-threshold.merge 的 durable 写回面（eco.toml [evolve] 段 ↔ config.get 活值）
-另做写回/回滚对账（回滚后 config.get 复原）。
+这份字节负责）。held-out 难题与 train 难题**同构不同实例**（held-out 的
+本义：同分布、不同样本——选择信息零共享：锚字符集与尾词条面两 split 全
+不相交，候选打分只读 train 分（候选账无 holdout 字段；基线相的 holdout
+照读——它是 guard 的零回归基线，不进选择序，排序键只有 train/canon））。**外部效度残差声明（蓝图㊲ 判据
+原文）**：held-out 由出题人自造，与上限表引的 SimpleMem +25.7% 自报一样无
+外部效度——蓝图㊲ 等级 B「终审成立」的残差在此如实声明；公开题集接入后
+升级 A，接前超越主张挂起（dataset_placeholder=true 如实带标）。decay/
+threshold 族旋钮在检索 recall 口径下无消费者（消费面在门④/门① 读
+config/durable），它们的网格候选按实测 train 分（恒等基线）落选——机制面
+照跑、套件如实记账不假装修正；threshold.merge 的 durable 写回面
+（eco.toml [evolve] 段 ↔ config.get 活值）另做写回/回滚对账（回滚后
+config.get 复原）。
 
 红线（同 evals/instinct）：既有 .eco 根拒绝；commit fail-fast；receipts 契约
 单源 evals/schema.json，不过校验不落地；回执轮换 RECEIPTS_KEEP。**limit 不
@@ -83,13 +95,16 @@ _ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
 
 # ── 判据常数（改判据 = bump CRITERIA_VERSION；口径见模块 docstring）────
 
-CRITERIA_VERSION = "evolve-five-step/1"
-DATASET_VERSION = "evolve-synth/1"        # 冻结语料+命中账版本（字面量表）
+CRITERIA_VERSION = "evolve-five-step/2"
+DATASET_VERSION = "evolve-synth/2"        # 冻结语料+命中账版本（字面量表）
 TH_GAIN_PP = 10.0                         # recall@5 增量下限（百分点）
 TH_REL = 1.10                             # 相对增量下限（基线 >0 时）
 RECALL_WINDOW = 5                         # recall@5 窗口
-TRAIN_HIT_COUNT = 1                       # 净账：train 目标命中数（access 因子原料）
-NOISE_HIT_COUNT = 2                       # 噪声/漂移账：held-out 干扰项命中数
+TRAIN_HIT_COUNT = 1                       # 净账：目标命中数（train/held-out
+                                          # access 条件对齐——见 _build_root）
+NOISE_HIT_COUNT = 8                       # 噪声/漂移账：held-out 干扰项命中数
+                                          # （须压过 access 对齐后的目标，
+                                          # 守卫拒/漂移回滚演示才真实）
 
 REVIEWER = "评审席替身"                    # 人审替身（skills/instinct 同款）
 REVIEW_NOTE = "evolve 守卫过+held-out 净账（M8-G1-1 eval）"
@@ -99,7 +114,10 @@ REVIEW_NOTE = "evolve 守卫过+held-out 净账（M8-G1-1 eval）"
 # 三组互斥字符集的锚（跨题零词面串扰——score 只数查询词面，字符集不相交
 # 即互不命中），每题一个目标 + 若干干扰项。train 前三题干扰项密（基线把
 # 目标压出前 5 = 负样本），后三题疏（基线命中 = 正样本）——基线 recall@5
-# 恰 0.500；held-out 目标在两通道（fts/scan）都是第 1（对融合旋钮稳健）。
+# 恰 0.500。held-out（v2）：6 题 = 2 难 + 4 易——难题是 train 难题的**同构
+# 不同实例**（尾词用 HTAILS，词面与 TAILS 全不相交：选择信息零共享，跨
+# split 零词面串扰），基线把目标压出前 5；易题目标在两通道（fts/scan）
+# 都是第 1（对融合旋钮稳健）——基线 held-out recall@5 恰 0.667，非天花板。
 
 TRAIN_ANCHORS = ("焰蓝协议", "潮汐矩阵", "琥珀档案",
                  "霜刃调试", "雾锁缓存", "鲲鹏调度")
@@ -107,16 +125,22 @@ HOLD_ANCHORS = ("晨昏巡检", "灰雀部署", "流沙索引",
                 "岛屿配置", "星轨回放", "盐桥加密")
 TAILS = ("的退役流程", "的失效切换", "的归档口径",
          "的审批门槛", "的清理窗口", "的优先级序")
+HTAILS = ("的值守安排", "的巡检路线")     # held-out 难题尾词（与 TAILS 不相交）
 FILLER = ("本条记录存放于会话底稿区，正文用于演示长度效应，主题词仅出现一次，"
           "其余皆为中性垫句，仅供占位平衡篇幅之用。")
 TRAIN_DENSE = 10          # train 前三题的干扰项数（目标被压出前 5）
 TRAIN_SPARSE = 4          # train 后三题的干扰项数（目标留前 5）
+HOLD_HARD_N = 2           # held-out 难题数（h0/h1：train 难题同构克隆）
+HOLD_HARD_DENSE = 10      # held-out 难题的密集干扰项数（与 TRAIN_DENSE 同密度）
 HOLD_CROWD = 12           # held-out 每题伴随条数（c07-c11 为干扰位）
 HOLD_DRIFT_FROM = 7       # 干扰位起点（第 8-12 名的伴随条吃噪声/漂移命中）
 
 
 def _corpus() -> list[tuple[str, str]]:
-    """冻结语料 → [(id, body)]。id 即身份（文件名 = id.md）。"""
+    """冻结语料 → [(id, body)]。id 即身份（文件名 = id.md）。held-out 难题
+    （h0/h1）在常规伴随条之外追加与 train 难题同构的密集干扰（x 条目——
+    同模板、不同锚与尾词；守卫通过的提案把这两题目标一并提回前 5，
+    「泛化兑现」判据的语料基础）。"""
     out = []
     for i, anchor in enumerate(TRAIN_ANCHORS):
         out.append(("ev-t%d-target" % i,
@@ -133,6 +157,10 @@ def _corpus() -> list[tuple[str, str]]:
             out.append(("ev-h%d-c%02d" % (i, j),
                         "%s要点台账第%d条：事项逐条过目，留痕可查，异常即报。"
                         % (anchor, j)))
+        if i < HOLD_HARD_N:
+            for j in range(HOLD_HARD_DENSE):
+                out.append(("ev-h%d-x%02d" % (i, j),
+                            "%s%s怎么走：第%d项。" % (anchor, HTAILS[i], j)))
     return out
 
 
@@ -143,9 +171,18 @@ def _train_tasks() -> list[dict]:
 
 
 def _hold_tasks() -> list[dict]:
-    return [{"id": "qh-%d" % i, "query": "%s的要点" % a,
-             "expect": "ev-h%d-target" % i}
-            for i, a in enumerate(HOLD_ANCHORS)]
+    """held-out 题：h0/h1 难题（train 难题同构——query 同形、尾词换
+    HTAILS），h2-h5 易题（要点台账形）。"""
+    out = []
+    for i, a in enumerate(HOLD_ANCHORS):
+        if i < HOLD_HARD_N:
+            out.append({"id": "qh-%d" % i,
+                        "query": "%s%s怎么走？" % (a, HTAILS[i]),
+                        "expect": "ev-h%d-target" % i})
+        else:
+            out.append({"id": "qh-%d" % i, "query": "%s的要点" % a,
+                        "expect": "ev-h%d-target" % i})
+    return out
 
 
 def _hold_drift_ids() -> list[str]:
@@ -180,7 +217,13 @@ def _fm_of(eid: str, body: str) -> dict:
 def _build_root(path: Path, *, noisy: bool):
     """建 fixture 根：语料 + FTS 索引 + 命中账（noisy=True 额外给 held-out
     干扰位 NOISE_HIT_COUNT 次命中——守卫拒 fixture；净账根不带，漂移由
-    后补命中注入）。返回 (Root, 写连接)。"""
+    后补命中注入）。返回 (Root, 写连接)。
+
+    seed 命中给**全部目标**（train 与 held-out 各 TRAIN_HIT_COUNT 次）：
+    两 split 的 access 条件对齐——分割在选择面（propose 只读 train 分），
+    不在账面（命中账是使用遥测，不区分 split；held-out 目标零命中会让
+    「泛化兑现」判据无从谈起——v3 原型实测 rrf_k 提升对零 access 目标
+    无效）。"""
     r = rootmod.init_root(path)
     detail = r.path / "memories" / "detail"
     for eid, body in _corpus():
@@ -188,21 +231,29 @@ def _build_root(path: Path, *, noisy: bool):
                            store.dump_frontmatter(_fm_of(eid, body), body))
     items = store.load_detail(detail)
     conn = r.connect()
-    if not fts_index.ensure(conn):
-        raise RuntimeError("FTS 索引建不上（fts5 不可用？）——混合档无从谈起")
-    fts_index.rebuild(conn, [{"id": it["fm"]["id"], "body": it["body"]}
-                             for it in items])
-    for eid, _body in _corpus():
-        if eid.endswith("-target") and eid.startswith("ev-t"):
-            for _ in range(TRAIN_HIT_COUNT):
-                conn.execute("INSERT INTO hit(ts,id,kind,query) VALUES (?,?,?,?)",
-                             ("2026-11-02T00:00:00", eid, "semantic", "seed"))
-    if noisy:
-        for eid in _hold_drift_ids():
-            for _ in range(NOISE_HIT_COUNT):
-                conn.execute("INSERT INTO hit(ts,id,kind,query) VALUES (?,?,?,?)",
-                             ("2026-11-02T00:00:00", eid, "semantic", "noise"))
-    conn.commit()
+    try:
+        if not fts_index.ensure(conn):
+            raise RuntimeError("FTS 索引建不上（fts5 不可用？）——混合档无从谈起")
+        fts_index.rebuild(conn, [{"id": it["fm"]["id"], "body": it["body"]}
+                                 for it in items])
+        for eid, _body in _corpus():
+            if eid.endswith("-target"):
+                for _ in range(TRAIN_HIT_COUNT):
+                    conn.execute("INSERT INTO hit(ts,id,kind,query) VALUES (?,?,?,?)",
+                                 ("2026-11-02T00:00:00", eid, "semantic", "seed"))
+        if noisy:
+            for eid in _hold_drift_ids():
+                for _ in range(NOISE_HIT_COUNT):
+                    conn.execute("INSERT INTO hit(ts,id,kind,query) VALUES (?,?,?,?)",
+                                 ("2026-11-02T00:00:00", eid, "semantic", "noise"))
+        conn.commit()
+    except BaseException:
+        # 异常路自查收（评审必改，2026-12-02）：conns 登记发生在本函数正常
+        # 返回之后（run 的 finally 只收得到登记过的）——fts 建不上/种账中途
+        # 抛错时这条连接走异常路漏关，半建沙盒照旧删不掉。close+上抛先例
+        # 同 coord.py:228（BaseException 收 KeyboardInterrupt 面一并关）。
+        conn.close()
+        raise
     return r, conn
 
 
@@ -248,6 +299,11 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
     - ``out_dir``：receipts 落盘目录（receipts-evolve-<stamp>.json）。
     - ``limit``：**不消费**（判据=固定语料+固定命中账全量跑，无切片语义）
       ——非 None 显式 ValueError，不假装修剪。
+
+    fixture 连接生命周期（评审必改，2026-12-02）：三条写连接跨幕保活
+    （evaluate 闭包现读命中账），建立即登记 ``conns``，finally 收敛关闭
+    ——Windows 上未关连接锁住沙盒目录，tools/eval.py 的 atexit
+    rmtree(ignore_errors=True) 会静默吃掉删除失败，沙盒逐跑净增。
     """
     root, out_dir = Path(root), Path(out_dir)
     for _key in _ENV_ROOT_KEYS:              # 启动即摘宿主旗标
@@ -260,9 +316,23 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         raise ValueError("本套件判据=固定语料+固定命中账全量跑，无 limit 切片"
                          "语义；正式口径恒跑全量，实得 %r" % (limit,))
     commit = harness_judge.commit_probe()   # commit 是 schema 必填，fail-fast
+    conns: list = []                        # fixture 连接登记（finally 收敛面）
+    try:
+        return _run_suite(root, out_dir, commit, conns)
+    finally:
+        for c in conns:
+            c.close()
 
+
+def _run_suite(root: Path, out_dir: Path, commit: str, conns: list) -> dict:
+    """run() 的套件本体（判据与对账面）；返回值直接作为 run() 的回执。
+
+    每条 fixture 连接建立即 ``conns.append`` 登记（异常路也被 run 的
+    finally 关到——连接在套件中途炸掉时仍收敛，沙盒可删）。
+    """
     # ── 幕 A：守卫拒（噪声命中账 fixture）────────────────────────────
     root_a, conn_a = _build_root(root / "guard", noisy=True)
+    conns.append(conn_a)
     ev_a = _make_evaluate(root_a, conn_a)
     cyc_a = evolve.run_cycle(root_a, evaluate=ev_a)
     base_train_a = cyc_a["baseline_train"]
@@ -285,10 +355,11 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         and not evolve._applied_path(root_a).exists())
     # 提案身份与命中账无关：同语料同网格 → 同 diff 同 id（两幕是同一提案
     # 的两种守卫结局——差异来自账，不来自提案换了模样）
-    same_pid = pid_a != ""      # 幕 B 起跑后再对账（见下 same_pid_pass）
+    same_pid = pid_a != ""      # 幕 B 起跑后再对账（见下 same_pid_across_fixtures_pass）
 
     # ── 幕 B：净账 fixture，propose-only 默认班 ──────────────────────
     root_b, conn_b = _build_root(root / "main", noisy=False)
+    conns.append(conn_b)
     ev_b = _make_evaluate(root_b, conn_b)
     toml_before = b""
     if config.toml_path(root_b.path).exists():
@@ -302,7 +373,8 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
     pid = cyc_b.get("proposal_id") or ""
     same_pid = same_pid and pid != "" and pid == pid_a
 
-    # 默认班 = propose-only：config 与 durable 零写入 + 提案只入队
+    # 默认班 = propose-only：config 与 durable 零写入 + 提案只入队 +
+    # held-out 分不变（默认班前后零静默状态变化——分不减即状态未动）
     state_default = evolve.snapshot(root_b)
     hold_default = _recall_of(ev_b, "holdout", state_default)
     propose_only_pass = (
@@ -310,7 +382,8 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         and cyc_b.get("queued")
         and toml_before == toml_after
         and not evolve._applied_path(root_b).exists()
-        and state_default.get("recipe.sig_weight") == retrieve.SIG_WEIGHT)
+        and state_default.get("recipe.sig_weight") == retrieve.SIG_WEIGHT
+        and hold_default >= base_hold - evolve.EPS_REGRESSION)
     conn = root_b.connect()
     try:
         pend = evolve.pending(conn)
@@ -361,6 +434,12 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
                         and (base_train <= 0 or train_applied
                              >= base_train * TH_REL))
     holdout_zero_regression_pass = hold_applied >= base_hold - evolve.EPS_REGRESSION
+    # 泛化兑现（v2 新增判据）：+10% 不再只在 in-sample（train 选择分）成立
+    # ——train 选出的提案在 held-out 上同阈兑现（held-out 分割的意义面）。
+    hold_gain_pp = (hold_applied - base_hold) * 100.0
+    holdout_gain_pass = (hold_gain_pp >= TH_GAIN_PP
+                         and (base_hold <= 0 or hold_applied
+                              >= base_hold * TH_REL))
 
     ms_keep = evolve.measure(root_b, evaluate=ev_b)
     keep_pass = (ms_keep.get("ok") and not ms_keep.get("regression")
@@ -453,6 +532,7 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
 
     # ── 全自动班（显式 opt-in 的 run_cycle auto=True）：一次到位五行───
     root_c, conn_c = _build_root(root / "auto", noisy=False)
+    conns.append(conn_c)
     ev_c = _make_evaluate(root_c, conn_c)
     cyc_c = evolve.run_cycle(root_c, evaluate=ev_c, auto=True,
                              reviewer=REVIEWER, note="全自动 opt-in 班")
@@ -484,6 +564,11 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
                                 if base_train > 0 else None,
         "recall_gain_pass": recall_gain_pass,
         "holdout_base": base_hold, "holdout_applied": hold_applied,
+        "holdout_gain_pp": round(hold_gain_pp, 2),
+        "holdout_gain_pp_threshold": TH_GAIN_PP,
+        "holdout_gain_relative": round(hold_applied / base_hold, 4)
+                                 if base_hold > 0 else None,
+        "holdout_gain_pass": holdout_gain_pass,
         "holdout_after_rollback": hold_rolled,
         "holdout_zero_regression_pass": holdout_zero_regression_pass,
         "guard_reject_pass": guard_reject_pass,
@@ -502,18 +587,25 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         "threshold_face_pass": threshold_face_pass,
         "not_applied_pass": not_applied_pass,
         "winner_diff": cyc_b.get("proposal", {}).get("diff"),
-        "same_pid_across_fixtures": same_pid,
+        # 提案身份指纹（内容绑定不变量）入闸（M8-G1 第4轮组修必改，2026-12-02）：
+        # 键名此前不带 _pass 后缀，被 passed = all(endswith('_pass')) 排除在
+        # 闸外——指纹绑定面回退时套件仍全绿。升为判据键（v2 判据形状尚无
+        # 回执固化，随本批 /2 版生效；旧 /1 回执里的旧键名是历史档不动）。
+        "same_pid_across_fixtures_pass": same_pid,
         "external_validity_residual": (
             "held-out 由出题人自造（本文件冻结语料+冻结命中账），与上限表引的 "
             "SimpleMem +25.7% 自报一样无外部效度——蓝图㊲ 等级 B 的残差如实"
             "声明；公开题集接入后升级 A，接前超越主张挂起"),
         "internal_caliber": {
             "account": "冻结语料+冻结命中账（本文件字面量表；净账/噪声账两 "
-                       "fixture）——非生产命中真账，dataset_placeholder=true "
+                       "fixture；seed 命中对 train/held-out 全部目标 access "
+                       "条件对齐）——非生产命中真账，dataset_placeholder=true "
                        "如实带标",
             "split": "held-out 强制分割：propose 只读 train 分（候选账无 "
-                     "holdout 字段），holdout 只在 guard 当守卫；复测基线="
-                     "apply 前全相快照当场重测（同一账面时刻两相比对）",
+                     "holdout 字段），holdout 只在 guard 当守卫；难题=同构"
+                     "不同实例（HTAILS 尾词与 TAILS 全不相交，选择信息零共"
+                     "享）；复测基线=apply 前全相快照当场重测（同一账面时刻"
+                     "两相比对）",
             "inert_families": "decay/threshold 族在检索 recall 口径下无消费"
                               "者（消费面在门④/门①），网格候选按实测 train "
                               "分恒等基线落选——机制面照跑、如实记账；"
@@ -531,14 +623,16 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         "train 分的强制分割）；apply=config 写回（applied.json+eco.toml "
         "[evolve] 段，propose-only 默认，auto=True 显式 opt-in）；measure 用 "
         "apply 前全相快照当场重测基线、回归即自动回滚（坏提案必滚）。判据："
-        "train recall@5 %.3f→%.3f（+%.1fpp ≥+%.0f）∧ held-out 零回归（%.3f→"
-        "%.3f）；守卫拒 fixture（噪声账）同一提案被硬拒零写入；漂移后复测回滚"
-        "复原；全过程账本行（同一提案五行有序 + idle/拒班留账）。外部效度残差"
-        "如实声明：held-out 自造、无外部效度（蓝图㊲ 等级 B），公开题集接入后"
-        "升级。limit 不消费（无切片语义）。"
+        "train recall@5 %.3f→%.3f（+%.1fpp ≥+%.0f）∧ held-out 泛化兑现 %.3f→"
+        "%.3f（+%.1fpp ≥+%.0f）∧ held-out 零回归（基线 %.3f 非天花板，守卫在"
+        "主线有区分力）；守卫拒 fixture（噪声账，干扰位重加权命中）同一提案被"
+        "硬拒零写入；漂移后复测回滚复原；全过程账本行（同一提案五行有序 + "
+        "idle/拒班留账）。外部效度残差如实声明：held-out 自造、无外部效度"
+        "（蓝图㊲ 等级 B），公开题集接入后升级。limit 不消费（无切片语义）。"
         % (CRITERIA_VERSION, DATASET_VERSION, _dataset_sha()[:12],
            evolve.MAX_DIFF_KNOBS, base_train, train_applied, gain_pp,
-           TH_GAIN_PP, base_hold, hold_applied))
+           TH_GAIN_PP, base_hold, hold_applied, hold_gain_pp, TH_GAIN_PP,
+           base_hold))
 
     record = harness_judge.base_record(
         suite="evolve", dataset="evolve", dataset_version=DATASET_VERSION,
@@ -552,6 +646,7 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         "recall_gain_pp": criteria["recall_gain_pp"],
         "holdout_recall5_base": round(base_hold, 4),
         "holdout_recall5_applied": round(hold_applied, 4),
+        "holdout_gain_pp": criteria["holdout_gain_pp"],
         "holdout_recall5_after_rollback": round(hold_rolled, 4),
         "candidates_evaluated": len(cand_rows),
         "winner_knobs": sorted(winner.get("diff", {})),
@@ -602,9 +697,9 @@ def render_markdown(record: dict) -> str:
         "| train recall@5 | %s → %s（+%s pp）|" % (
             m["train_recall5_base"], m["train_recall5_applied"],
             m["recall_gain_pp"]),
-        "| held-out recall@5 | %s → %s（回滚后 %s）|" % (
+        "| held-out recall@5（泛化兑现） | %s → %s（+%s pp，回滚后 %s）|" % (
             m["holdout_recall5_base"], m["holdout_recall5_applied"],
-            m["holdout_recall5_after_rollback"]),
+            m["holdout_gain_pp"], m["holdout_recall5_after_rollback"]),
         "| 守卫拒 fixture | %s |" % c["guard_reject_pass"],
         "| propose-only 默认 | %s |" % c["propose_only_default_pass"],
         "| 坏提案必滚 | %s |" % c["bad_proposal_pass"],
