@@ -13,6 +13,10 @@
   · 对账基准 = git ls-files（索引）——worktree 与提交点树/fresh clone 共用
     同一判据；批次内 staged 未提交也算已入库（归属批次收口自验不误伤，
     提交点树重放与 clone 探针按同钉复验）。
+  · 跨仓注册组（M8-G3 起，run_tests.py gui-logs 以 COMPANION 为锚指向
+    companion 镜像仓）：D 索引查不到时换 companion 仓索引对账——「入库」
+    对跨仓引用指 companion 侧落库；两仓索引都不在才算缺（D-only fresh
+    clone 本就该红：门里挂着覆盖不到的组是假覆盖）。
   · 引用面提取 = run_tests.py 源文本全字面 ``test_*.py``（含 docstring 引用
     ——文档点名的判据面同样必须入库；宽配无害，只增对账项）。
   · 非空拦截：引用面 <60 个即红（提取面失效——正则/源形态变更——时
@@ -22,6 +26,7 @@
 """
 from __future__ import annotations
 
+import importlib.util
 import re
 import subprocess
 import unittest
@@ -30,6 +35,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 RUN_TESTS = REPO / "run_tests.py"
+
+# 跨仓注册组的锚（companion 真源仓根）：从 run_tests.py 本体导入 COMPANION
+# 常量——单源，钉子不复写第二份路径字面量（run_tests.py 顶层只建常量与
+# GROUPS，import 无副作用）。
+_spec = importlib.util.spec_from_file_location("_run_tests_gate", RUN_TESTS)
+_gate = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_gate)
+COMPANION = _gate.COMPANION
 
 
 class TestGroupsIntegrity(unittest.TestCase):
@@ -55,8 +68,15 @@ class TestGroupsIntegrity(unittest.TestCase):
         for name in refs:
             rel = "tests/%s" % name
             if subprocess.run(["git", "ls-files", "--error-unmatch", rel],
-                              cwd=REPO, capture_output=True).returncode != 0:
-                missing.append(name)
+                              cwd=REPO, capture_output=True).returncode == 0:
+                continue
+            # 跨仓注册组（M8-G3）：引用锚在 COMPANION，「入库」指 companion
+            # 侧索引——D 索引查不到先换仓对账，两仓都不在才算缺。
+            if subprocess.run(["git", "-C", str(COMPANION), "ls-files",
+                               "--error-unmatch", rel],
+                              cwd=REPO, capture_output=True).returncode == 0:
+                continue
+            missing.append(name)
         self.assertEqual(
             missing, [],
             "GROUPS 注册组引用的判据面未入库（?? 态）：\n  %s\n——fresh-clone"

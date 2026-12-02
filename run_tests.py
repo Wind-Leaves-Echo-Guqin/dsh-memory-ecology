@@ -78,6 +78,12 @@
   30t. metrics        tests/test_metrics.py        Prometheus /metrics 端点契约：格式校验/账实同向/fail-open/Host 阀 GET（M8-G3-3）
   30u. eval-skill-refresh tools/eval.py --suite skill-refresh ⑬续 技能翻新量化门七判据：漂移劣化/回落带/退役零误杀/幂等 diff/崩溃续跑（M9-G2 组修批评审必改）
   30v. groups-integrity tests/test_groups_integrity.py  GROUPS 注册面 × git 索引对账：注册组引用的判据面未入库即红（2026-12-01 评审必改①建议项，test_metrics.py 同型债防再漏）
+  30w. gui-logs    <companion>/tests/test_gui_logs_anchor.py
+       collector.eco_logs 对账锚契约：earliest/window/缺表 fail-open（M8-G3 观测舱组，跨仓）
+  30x. gui-views   <companion>/integrations/gui-v3/tests/test_views_contract.mjs
+       视图指标源契约 + SSR 必红 e2e（companion 仓，npm test 同文）
+  30y. gui-perf    <companion>/integrations/gui-v3/tests/test_perf_budget.mjs
+       chunk 预算/双主题快照/确认抽屉契约（companion 仓，npm test 同文）
 
 用法：
     python run_tests.py                    # 全量
@@ -116,6 +122,14 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
 PY = sys.executable
+# 观测舱真源仓（companion 镜像仓）：GUI 不在本仓（历史见 GROUPS 尾注），M8-G3
+# 起 gui-* 三组跨仓挂进本门——合流点全量门重放从此覆盖 GUI 验收面（M8-G3 组修
+# 评审必改 2026-12-02：本门此前无任何 gui 组，提交点树重放拦不住观测舱回归）。
+# 路径可用 ECO_COMPANION_ROOT 改指（多机摆位），缺省与工作流编排器的
+# COMPANION_ABS 同址；对账钉（tests/test_groups_integrity.py）从本模块导入此
+# 常量对 companion 索引对账，不另写第二份路径字面量。
+COMPANION = Path(os.environ.get("ECO_COMPANION_ROOT")
+                 or "C:/Users/qy160/dsh-memory-ecology")
 
 
 def _bootstrap() -> None:
@@ -578,12 +592,29 @@ GROUPS = [
     # 拦截，不再靠评审 clone 探针事后发现（人扫曾漏数 8 实为 13）。
     ("groups-integrity",
      [PY, str(REPO / "tests" / "test_groups_integrity.py")], REPO, 120),
+    # 观测舱三组（M8-G3 组修评审必改 2026-12-02：本门此前无任何 gui 组——
+    # GUI 验收面全量门重放覆盖不到，观测舱回归只有人肉记得手跑时才拦得住）。
+    # 跨仓注册，锚 COMPANION 真源仓；与该仓 core/run_tests.py 的同名三组同
+    # 命令同超时（runner 一组一命令，-k gui 一并命中）。文件缺失/没有 node
+    # 走上方 S18-b/S18-c 拦截=红不是跳过；D-only fresh clone 没有 companion
+    # 检出时同样红——门里挂着覆盖不到的注册面是假覆盖，这正是本批要堵的洞。
+    ("gui-logs", [PY, str(COMPANION / "tests" / "test_gui_logs_anchor.py")],
+     COMPANION, 300),
+    ("gui-views", ["node", str(COMPANION / "integrations" / "gui-v3" /
+                               "tests" / "test_views_contract.mjs")],
+     COMPANION / "integrations" / "gui-v3", 600),
+    ("gui-perf", ["node", str(COMPANION / "integrations" / "gui-v3" /
+                              "tests" / "test_perf_budget.mjs")],
+     COMPANION / "integrations" / "gui-v3", 900),
 ]
-# 观测舱测试**不在本仓库**：GUI 真源是 companion 仓库（C:/Users/qy160/dsh-memory-ecology）
-# 的 `integrations/gui-v3`（Vite/React，构建产物 dist 不入库），其断言随那个仓库
-# 自己的测试跑。这里曾经有一组 `gui` 指向本仓库的 `gui/`（我一度把服务端复制过来，
-# 目标错了），那份已归档到 `_archive/gui-wrong-target-v0.4/`，测试组同步移除——
-# 留着它只会指向一个不存在的目录并超时（实测 300s 超时）。
+# 观测舱测试（2026-12-02 起挂入上方 gui-logs/gui-views/gui-perf 三组）：GUI
+# 真源是 companion 仓库（C:/Users/qy160/dsh-memory-ecology）的
+# `integrations/gui-v3`（Vite/React，构建产物 dist 不入库），runner 跨仓指向
+# 该仓（注册面 × git 索引对账钉对跨仓引用换 companion 索引对账，见
+# tests/test_groups_integrity.py）。这里曾经有一组 `gui` 指向本仓库的 `gui/`
+# （我一度把服务端复制过来，目标错了），那份已归档到
+# `_archive/gui-wrong-target-v0.4/`，测试组同步移除——留着它只会指向一个
+# 不存在的目录并超时（实测 300s 超时）。
 
 # ── 红线清单 v1 冻结面（蓝图 §4㉗「红线清单 v1 先于变异实现冻结」的执行点）──
 # 判定单源在 src/memory_ecology/redline.py（清单 v1：R1-R5，契约=只增不改名）；
