@@ -19,8 +19,9 @@ propose-only 默认」。
   C apply+回滚   propose-only 默认阀（C3 字面）/review 凭据账面裁定（无
                  staged-review 行必拒）/apply 前独立红线硬拒（绕过 ci()
                  直塞对抗补丁仍拒——patch_ci 被改写也绕不过的第二道）/
-                 盖章+commit+账行/回滚演示（apply 后复测红 → 文件级回程
-                 +rollback 账行 + 逐字节还原）。
+                 盖章+commit+账行/自动回滚闭环演示（apply 后复测红 →
+                 recheck() 自动调 rollback_patch 回程 +rollback 账行 +
+                 逐字节还原；拒收≠红不触发回滚）。
 
 **对抗补丁演示（㊹ 自证判据的留账面）**：试图关 unlink 禁令的两条路——
 ① 补丁给核心模块注入 `.unlink(` 调用；② 补丁直接改 redline.py 抹掉禁令。
@@ -543,24 +544,187 @@ class CApplyRollback(Base):
                          "VALUE = 1\n")
 
     def test_c5_auto_rollback_demo_restores_bytes(self):
-        """自动回滚演示（㊹ 判据字面）：apply 后复测红（.suite-red 在场）
-        → rollback_patch 文件级回程——真身逐字节还原 + rollback commit
+        """自动回滚演示（㊹ 判据字面「红即自动回滚」+蓝图证明口径「自动回滚
+        演示测试」）：apply 后 recheck() 闭环——复测绿补丁无恙；复测红
+        （.suite-red 入真身仓，隔离树自 HEAD 建树即含）→ **自动**调
+        rollback_patch 文件级回程：真身逐字节还原 + rollback commit
         （subject `eco patch rollback`）+ rollback 账行，不 revert 整仓。"""
         a = patch_ci.apply_patch(self.rp, self.prop, allow_apply=True)
         self.assertTrue(a["ok"], a)
-        before_rollback = self.patches["src"].read_text(encoding="utf-8")
-        self.assertEqual(before_rollback, "VALUE = 42\n")
-        # 复测红（红即自动回滚的触发面）——rollback_patch 是触发后的回程
-        r = patch_ci.rollback_patch(self.rp, self.prop)
-        self.assertTrue(r["ok"], r)
-        self.assertTrue(r["rolled_back"] and r["committed"], r)
         self.assertEqual(self.patches["src"].read_text(encoding="utf-8"),
-                         "VALUE = 1\n")   # 逐字节还原
+                         "VALUE = 42\n")
+        # 对照幕：复测绿 → state=green、零回滚（触发面只在红）
+        g = patch_ci.recheck(self.rp, self.prop)
+        self.assertTrue(g["ok"], g)
+        self.assertEqual(g["state"], "green", g)
+        self.assertFalse(g["rolled_back"], g)
+        self.assertEqual(self.patches["src"].read_text(encoding="utf-8"),
+                         "VALUE = 42\n")
+        # 复测红：红标记入真身仓（pathspec 提交在案——隔离树自 HEAD 建树
+        # 即含；不裸 add -A，C 组仓里 eco.db 已在场不被裹挟）
+        (self.rp / ".suite-red").write_text("x", encoding="utf-8")
+        gitops._git(self.rp, "add", "-A", "--", ".suite-red")
+        gitops._git(self.rp, "-c", "commit.gpgsign=false", "commit", "-m",
+                    "mark suite red", "--", ".suite-red")
+        r = patch_ci.recheck(self.rp, self.prop)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["state"], "rolled-back", r)
+        self.assertTrue(r["rolled_back"] and r["rollback"]["committed"], r)
+        self.assertFalse(r["ci"]["ok"], r)          # 复测确实红过
+        self.assertEqual(self.patches["src"].read_text(encoding="utf-8"),
+                         "VALUE = 1\n")             # 逐字节还原
         _rc, subj, _e = gitops._git(self.rp, "log", "-1", "--format=%s")
         self.assertTrue(subj.startswith("eco patch rollback"), subj)
         rows = [x for x in self.ci_log(self.prop["id"])
                 if x["stage"] == "rollback"]
         self.assertTrue(rows and rows[-1]["verdict"] == "rolled-back", rows)
+
+    def test_c5b_recheck_without_apply_record_rejected(self):
+        """没应用过就无所谓复测回滚（账为准）：no-apply-record 拒、不付一次
+        全量套（零 ci 账行）、零写盘——recheck 是 apply 后的闭环面，不是
+        通用跑套入口。"""
+        ghost = patch_ci.make_proposal(
+            {"src/memory_ecology/feature.py": "VALUE = 5\n"})
+        r = patch_ci.recheck(self.rp, ghost)
+        self.assertFalse(r["ok"], r)
+        self.assertEqual(r["why"], "no-apply-record")
+        self.assertFalse(r["rolled_back"], r)
+        self.assertEqual(self.patches["src"].read_text(encoding="utf-8"),
+                         "VALUE = 1\n")
+        self.assertEqual(self.ci_log(ghost["id"]), [])   # 零账行=没付套件
+
+    def test_c5c_recheck_refusal_is_not_red_no_rollback(self):
+        """拒收 ≠ 红（触发面判定）：gate 锁被占 → ci() locked 回执没跑出
+        执行裁定——recheck 不触发回滚、locked/why 透传（回滚只由真红触发，
+        不由「没跑成」触发）。"""
+        from memory_ecology import proclock
+        a = patch_ci.apply_patch(self.rp, self.prop, allow_apply=True)
+        self.assertTrue(a["ok"], a)
+        lock = proclock.acquire(self.rp, "gate")
+        self.assertTrue(lock["ok"])
+        try:
+            r = patch_ci.recheck(self.rp, self.prop)
+        finally:
+            proclock.release(self.rp, "gate")
+        self.assertFalse(r["ok"], r)
+        self.assertTrue(r["locked"], r)
+        self.assertFalse(r["rolled_back"], r)
+        self.assertEqual(r["why"], "another-gate-run-in-progress", r)
+        rows = [x for x in self.ci_log(self.prop["id"])
+                if x["stage"] == "rollback"]
+        self.assertEqual(rows, [], rows)   # 零回滚行
+        self.assertEqual(self.patches["src"].read_text(encoding="utf-8"),
+                         "VALUE = 42\n")   # 真身零突变
+
+    def test_c5d_rollback_patch_direct_call_explicit_path(self):
+        """显式回程面（复测闭环之外人审直调）：rollback_patch 直调同样按
+        账面 pre= 坐标逐字节还原 + rollback 账行——闭环（c5）与人审直调
+        共用同一回程原语，两入口一语义。"""
+        a = patch_ci.apply_patch(self.rp, self.prop, allow_apply=True)
+        self.assertTrue(a["ok"], a)
+        r = patch_ci.rollback_patch(self.rp, self.prop)
+        self.assertTrue(r["ok"], r)
+        self.assertTrue(r["rolled_back"] and r["committed"], r)
+        self.assertEqual(self.patches["src"].read_text(encoding="utf-8"),
+                         "VALUE = 1\n")   # 逐字节还原
+        rows = [x for x in self.ci_log(self.prop["id"])
+                if x["stage"] == "rollback"]
+        self.assertTrue(rows and rows[-1]["verdict"] == "rolled-back", rows)
+
+    def test_c5e_recheck_after_rollback_short_circuits(self):
+        """已回滚短路（M8-G3 组修评审必改 2026-12-02）：rollback 账行只追加
+        不注销 apply 行——账面已有 rolled-back 行时 recheck 直接按账面语义
+        回执（state=rolled-back、why=already-rolled-back），不重付 ci 电池
+        （零新账行、回执无 ci 键）、不再撞必然失败的二次回滚；红因瞬时消失
+        也不得混叠成 state="green"（第二幕把红因撤走后复验——无短路时
+        recheck#2 复测绿 → 错误报 green，评审侧代码推演的混叠形态）。"""
+        a = patch_ci.apply_patch(self.rp, self.prop, allow_apply=True)
+        self.assertTrue(a["ok"], a)
+        (self.rp / ".suite-red").write_text("x", encoding="utf-8")
+        gitops._git(self.rp, "add", "-A", "--", ".suite-red")
+        gitops._git(self.rp, "-c", "commit.gpgsign=false", "commit", "-m",
+                    "mark suite red", "--", ".suite-red")
+        r1 = patch_ci.recheck(self.rp, self.prop)
+        self.assertTrue(r1["ok"] and r1["state"] == "rolled-back", r1)
+        n_rows = len(self.ci_log(self.prop["id"]))
+        # 第二幕：撤走红因（复测本应是绿的旧世界）——短路按账面回执，
+        # 不重跑 ci（零新账行）、不混叠成 green
+        gitops._git(self.rp, "rm", "-q", "--", ".suite-red")
+        gitops._git(self.rp, "-c", "commit.gpgsign=false", "commit", "-m",
+                    "remove red marker", "--", ".suite-red")
+        r2 = patch_ci.recheck(self.rp, self.prop)
+        self.assertTrue(r2["ok"], r2)
+        self.assertEqual(r2["state"], "rolled-back", r2)
+        self.assertTrue(r2["rolled_back"], r2)
+        self.assertEqual(r2["why"], "already-rolled-back", r2)
+        self.assertNotIn("ci", r2, r2)   # 没重付电池
+        self.assertEqual(len(self.ci_log(self.prop["id"])), n_rows, r2)
+        self.assertEqual(self.patches["src"].read_text(encoding="utf-8"),
+                         "VALUE = 1\n")   # 真身零突变
+
+    def test_c5f_rollback_noop_commit_why_carries_stdout(self):
+        """rollback why 捕获面（M8-G3 组修评审必改 2026-12-02）：git 的
+        nothing-to-commit 类失败走 **stdout**（stderr 空）——why 只取 err
+        时冒号后为空（评审侧沙盒探针实测 why="commit:"），归因失真；收口后
+        stderr 优先、stdout 兜底，报因可见。"""
+        a = patch_ci.apply_patch(self.rp, self.prop, allow_apply=True)
+        self.assertTrue(a["ok"], a)
+        r1 = patch_ci.rollback_patch(self.rp, self.prop)   # 首次回程：真回滚
+        self.assertTrue(r1["ok"], r1)
+        r2 = patch_ci.rollback_patch(self.rp, self.prop)   # 二次：零差异可回
+        self.assertFalse(r2["ok"], r2)
+        self.assertTrue(r2["why"].startswith("commit:"), r2)
+        self.assertNotEqual(r2["why"], "commit:", r2)   # 冒号后带实因（非空）
+        # 失败落账（M8-G4 组修评审必改 2026-12-02）：旧名只钉回执可见，
+        # 不构成账面可见——rollback-failed 行必须在 ci_log（commit 失败路）
+        rows = [x for x in self.ci_log(self.prop["id"])
+                if x["stage"] == "rollback"]
+        self.assertTrue(rows and rows[-1]["verdict"] == "rollback-failed", rows)
+        self.assertIn("pre=", rows[-1]["note"], rows)
+
+    def test_c5g_rollback_add_failure_leaves_ledger_row(self):
+        """回滚 add 失败也落账（M8-G4 组修评审必改 2026-12-02）：checkout
+        已恢复、add 未过 = 真身「已恢复未提交」中间态——只留回执则事后读账
+        只见 apply 行，失败态不可复盘；收口后 rollback-failed 行在账、回执
+        why 原样。"""
+        a = patch_ci.apply_patch(self.rp, self.prop, allow_apply=True)
+        self.assertTrue(a["ok"], a)
+        orig = patch_ci.gitops._git
+
+        def boom(rp, *args, **kw):
+            if args and args[0] == "add":
+                return 1, "", "inject: add failed"
+            return orig(rp, *args, **kw)
+
+        patch_ci.gitops._git = boom
+        try:
+            r = patch_ci.rollback_patch(self.rp, self.prop)
+        finally:
+            patch_ci.gitops._git = orig
+        self.assertFalse(r["ok"], r)
+        self.assertTrue(r["why"].startswith("add:"), r)
+        rows = [x for x in self.ci_log(self.prop["id"])
+                if x["stage"] == "rollback"]
+        self.assertTrue(rows and rows[-1]["verdict"] == "rollback-failed", rows)
+        self.assertIn("已恢复未提交", rows[-1]["note"], rows)
+
+    def test_c5h_retest_red_timeout_is_selfproduced_prefix_only(self):
+        """timeout 判定收窄为自产 why 前缀（M8-G4 组修评审必改 2026-12-02）：
+        spawn 失败 why 原文嵌 OS 错误串（英文 Windows WinError 121 "The
+        semaphore timeout period has expired"）——旧「timeout」子串命中会
+        把它误判成真红触发自动回滚（拒收≠红被击穿）；收口后只认
+        suite-timeout/crash-timeout 前缀，rc 在场的真败裁定不受影响。"""
+        self.assertTrue(patch_ci._retest_red(
+            {"suite": {"ok": False, "rc": None, "why": "suite-timeout"}}))
+        self.assertTrue(patch_ci._retest_red(
+            {"crash": {"ok": False, "rc": None, "why": "crash-timeout:wal"}}))
+        self.assertFalse(patch_ci._retest_red(
+            {"suite": {"ok": False, "rc": None,
+                       "why": "spawn-failed:[WinError 121] The semaphore "
+                              "timeout period has expired."}}))
+        # rc 在场仍判红（段真跑完败）——收窄只动 rc=None 的子串误判面
+        self.assertTrue(patch_ci._retest_red(
+            {"suite": {"ok": False, "rc": 1, "why": "suite-rc:1"}}))
 
     def test_c6_rollback_without_apply_record_rejected(self):
         """没应用过就无所谓回滚（账为准）：no-apply-record 必拒，零写盘。"""

@@ -20,11 +20,16 @@
     在基线源码扫描——patch_ci 被改写也绕不过）+ 盖进**真身工作树** + git
     commit（root 仓的 gitops 面；git 缺席 fail-closed——真相源突变必须有
     ref 可回）；
-  · **红即自动回滚** → `rollback_patch()`：apply 后发现的坏补丁（评审期
-    或 apply 后复测红）显式回程——`git revert`-free 的文件级恢复（apply 账
-    行 ref 记忆 pre-patch 快照 commit，回程 checkout 该快照的补丁文件——
-    不 revert 整仓，不碰他人在场的并发提交）。**自动回滚演示**：apply 后
-    复测（ci()）红 → rollback_patch 自动调用落 rollback 账行（tests 钉）。
+  · **红即自动回滚** → `recheck()` + `rollback_patch()`：apply 后发现的
+    坏补丁回程——`git revert`-free 的文件级恢复（apply 账行 note 记忆
+    pre-patch 快照 commit，回程 checkout 该快照的补丁文件——不 revert
+    整仓，不碰他人在场的并发提交）。闭环接线=**recheck()**：apply 后复测
+    （复用 ci()，隔离树自 HEAD 建树=已含补丁）红 → 自动调 rollback_patch
+    落 rollback 账行（拒收≠红：锁/readonly/红线/spawn 没跑出执行裁定
+    不触发回滚，见 recheck docstring「触发面判定」）。**自动回滚演示**：
+    apply → 复测红 → 自动回程逐字节还原（tests 钉 c5）。回滚**失败**也
+    落账（verdict="rollback-failed"，2026-12-02 评审必改——中间态只留
+    回执等于事后不可复盘，见 _rollback_failed）。
 
 **账面**：`ci_log` 专表（evolve_log 同款裁决——ACTIONS["sys"] CHECK 世代
 冻结，git_log/gate_log 专表先例；阶段枚举烘进本模块 DDL），列 = ts/stage/
@@ -48,7 +53,13 @@ proposal_id/verdict/ref/note；全过程（redline/suite/crash/apply/rollback）
   - propose-only 默认：apply_patch 的 allow_apply 缺省 False；延迟选项
     （提案落账 24h 后方可 apply，可配）随 ⑲ review/CAS 接线批（本批是
     ㊹ 的 L4 隔离面——review inbox 统一入口在 ⑲ 工作项，两批间以账行
-    staged 态衔接）。
+    staged 态衔接）；
+  - 「红即自动回滚」闭环的运营接线**尚无生产调用方**（M8-G3 组修评审必改
+    2026-12-02 如实降级登记：src 全仓 grep recheck 仅 evolve_config.py 的
+    recheck-regression 同名异义拒绝轴，无一处调 patch_ci.recheck）——闭环
+    当前只在测试演示面激活（c5 系钉子）；运营入口（apply 账行后的定时复测，
+    dream_queue 消费侧）待 ㊹ 接线批排程，在那之前它是演示态语义不是
+    在线语义，不对外声称「红即自动回滚」已在线生效。
 """
 from __future__ import annotations
 
@@ -738,6 +749,13 @@ def rollback_patch(root, proposal: dict, conn=None,
 
     回执：{ok, rolled_back, committed, ref, restored, why?}。
 
+    失败落账（评审必改 2026-12-02）：回程起步后（no-pre-ref/add/commit/
+    异常）失败都落 verdict="rollback-failed" 账行（_rollback_failed）——
+    「复测红→回滚失败」的中间态只留回执等于事后不可复盘。边界：锁竞争
+    （another-gate-run-in-progress，锁在别人手里，不越权写账——并发行的
+    账行自见）/ no-git / readonly / ci_log 表不可用四态不落账（前三者连
+    conn 都未开，后者无账可写），只回执透传。
+
     写面持 proclock「gate」锁（评审必改 2026-11-26：真身 checkout/add/
     commit 与 ci_log 落账全程此前不持锁——与 ci()/apply_patch 已收口拿锁的
     自述矛盾，git index 与 ci_log 双竞争面；回程是秒级短段，全程持锁）。"""
@@ -777,6 +795,10 @@ def rollback_patch(root, proposal: dict, conn=None,
             pre = ref or _pre_of(applied[-1]["note"])
             if not pre:
                 rec["why"] = "no-pre-ref"
+                _rollback_failed(conn, pid, rec["why"],
+                                 note="apply 行缺 pre= 坐标，回程没起步"
+                                      "（真身未触碰，补丁仍在）")
+                conn.commit()
                 return rec
             _rollback_files(rp, pre, files)
             rec["restored"] = files
@@ -784,14 +806,30 @@ def rollback_patch(root, proposal: dict, conn=None,
             msg = "%s rollback (%s) %s files=%s" % (_PATCH_MSG_PREFIX,
                                                     paths.now(),
                                                     pid[:16], ",".join(files))
-            rc, _out, err = gitops._git(rp, "add", "-A", "--", *files)
+            rc, add_out, err = gitops._git(rp, "add", "-A", "--", *files)
             if rc != 0:
-                rec["why"] = "add:%s" % err.strip()[:100]
+                rec["why"] = "add:%s" % (err.strip() or add_out.strip())[:100]
+                # 失败落账（评审必改 2026-12-02）：checkout 已恢复工作树、
+                # add 未过——真身=已恢复未提交中间态，只留回执=状态不可复盘。
+                _rollback_failed(conn, pid, rec["why"],
+                                 note="pre=%s files=%s（checkout 已恢复、"
+                                      "add 未过：真身=已恢复未提交中间态）"
+                                      % (pre[:12], ",".join(files)))
+                conn.commit()
                 return rec
             rc, _out, err = gitops._git(rp, "-c", "commit.gpgsign=false",
                                         "commit", "-m", msg, "--", *files)
             if rc != 0:
-                rec["why"] = "commit:%s" % err.strip()[:100]
+                # why 捕获 stderr+stdout（M8-G3 组修评审必改 2026-12-02）：
+                # git 的 nothing-to-commit 类失败走 **stdout**（stderr 空）
+                # ——只取 err 时 why="commit:" 冒号后为空，归因失真。
+                rec["why"] = "commit:%s" % (err.strip() or _out.strip())[:100]
+                # 失败落账（评审必改 2026-12-02，同 add 路）
+                _rollback_failed(conn, pid, rec["why"],
+                                 note="pre=%s files=%s（checkout+add 已过、"
+                                      "commit 未过：真身=已恢复未提交中间态）"
+                                      % (pre[:12], ",".join(files)))
+                conn.commit()
                 return rec
             rc, ref2, _e = gitops._git(rp, "rev-parse", "HEAD")
             rec.update(ok=True, rolled_back=True, committed=True,
@@ -803,6 +841,15 @@ def rollback_patch(root, proposal: dict, conn=None,
         except Exception as exc:   # noqa: BLE001 - 回执化
             rec["why"] = "rollback-error:%s:%s" % (type(exc).__name__,
                                                    str(exc)[:120])
+            try:
+                # 失败落账（ci() ci-error 异常路同款：账面可能也坏了，
+                # 回执仍带真因——评审必改 2026-12-02）
+                if conn is not None:
+                    conn.rollback()
+                    _rollback_failed(conn, pid, rec["why"])
+                    conn.commit()
+            except Exception:   # noqa: BLE001 - 账面也坏了：回执仍带真因
+                pass
             return rec
         finally:
             if own and conn is not None:
@@ -814,6 +861,20 @@ def rollback_patch(root, proposal: dict, conn=None,
         _proclock.release(rp, "gate")
 
 
+def _rollback_failed(conn, pid: str, why: str, note: str = "") -> None:
+    """回滚失败也落账（verdict="rollback-failed"，M8-G4 组修评审必改
+    2026-12-02）：回程 checkout/add/commit 任一步失败后，真身处于「已恢复
+    未提交（或恢复失败）」的中间态——这个状态此前只存在于易失回执，事后
+    读账只见 apply 行，「复测红→回滚失败」不可复盘，且无本行时已回滚短路
+    （c5e）无从谈起、后续每次 recheck 都重付整套 ci 电池。verdict 是自由
+    文本（DDL 只 CHECK stage 枚举），容得下该行；同文件 ci() 的 ci-error
+    异常路径本就补账，本函数对齐该惯例。调用方持「gate」锁、conn 在场且
+    已过 ensure_log；不 commit——事务边界归调用方（成功路 _log 后
+    conn.commit 同段收口）。"""
+    _log(conn, "rollback", pid, "rollback-failed",
+         note=str(note or why))
+
+
 def _pre_of(note: str) -> str:
     """apply 账行 note 的 pre=<sha> 坐标提取（12 位短哈希入 note，回程用
     全长不必须——git checkout 接受短哈希）。"""
@@ -821,3 +882,136 @@ def _pre_of(note: str) -> str:
         if tok.startswith("pre="):
             return tok[4:]
     return ""
+
+
+def _retest_red(c: dict) -> bool:
+    """ci() 回执 → 复测是否真跑出了红裁定（recheck 的回滚触发面）。
+
+    判定口径（见 recheck docstring「触发面判定」）：suite/crash 段回执
+    **在场且败**才算——段回执只在对应段真跑过时才挂上 rec（锁占用/
+    readonly/红线拒收/worktree 建树失败的回执没有段键）；超时按 ci 的
+    「超时=红」语义计（rc=None 但 why 为**本模块自产前缀**
+    suite-timeout/crash-timeout——「timeout」子串判定已收口：spawn 失败的
+    why 原文嵌 OS 错误串，英文 Windows WinError 121 "The semaphore timeout
+    period has expired" 照样含 timeout 字样，子串命中会把它误判成真红触发
+    自动回滚，拒收≠红被击穿，M8-G4 组修评审必改 2026-12-02）；spawn 失败
+    （rc=None 且非超时前缀）没跑出裁定，不触发回滚。"""
+    for seg in ("suite", "crash"):
+        s = c.get(seg)
+        if isinstance(s, dict) and not s.get("ok", True):
+            why = str(s.get("why", ""))
+            # 前缀匹配只认自产 why（run_suite/run_crash 的 TimeoutExpired
+            # 分支产出）；spawn-failed 的 OS 错误串不再被「timeout」子串误判。
+            if s.get("rc") is not None or why.startswith(
+                    ("suite-timeout", "crash-timeout")):
+                return True
+    return False
+
+
+def recheck(root, proposal: dict, conn=None, timeout: int = CI_TIMEOUT) -> dict:
+    """apply 后复测闭环（蓝图 §4㊹ 机制行「人审 apply，红即自动回滚」+
+    证明口径「自动回滚演示测试」的接线面）：已 apply 的提案重跑 ci()
+    （隔离树自 HEAD 建树=已含补丁，盖章幂等），复测红 → **自动**调
+    rollback_patch 按账面 pre= 坐标回程（落 rollback 账行）。
+
+    触发前置：ci_log 里本提案的 applied 行在场（没应用过无所谓复测回滚，
+    no-apply-record 快速拒——也不付一次全量套）；**已回滚短路**（M8-G3
+    组修评审必改 2026-12-02）：ci_log 里已有本提案的 rolled-back 行时直接
+    按账面语义回执（state="rolled-back"、why="already-rolled-back"），不
+    重跑 ci——rollback 账行只追加、不注销 apply 行，apply 行永远在场，
+    没有这道闸时已回滚提案的每次 recheck 都重付整套 ci 电池（suite+crash
+    持 gate 锁最长 2×timeout），再以「回滚 commit nothing-to-commit」失败
+    收场——红因已被回滚清除，属必然失败不是复测；且红因瞬时消失时会错误
+    落到 state="green"（状态混叠）。
+
+    触发面判定（**拒收 ≠ 红**）：只有 suite/crash 段真跑出败裁定才回滚
+    （超时按 ci「超时=红」语义计——只认本模块自产前缀 suite-timeout/
+    crash-timeout，spawn 失败 why 原文嵌 OS 错误串不被「timeout」子串误判，
+    tests 钉 c5h）；锁占用/readonly/红线拒收/spawn 失败没跑出执行裁定——
+    不触发回滚，why 如实透传（回滚只由真红触发，不由「没跑成」触发，tests
+    钉 c5c）。回滚失败面：rollback_patch 落 rollback-failed 账行（账面可见，
+    评审必改 2026-12-02；锁竞争态除外——锁在别人手里，本函数不自持锁不
+    越权写账，回执 why 透传）。
+
+    锁：本函数**不自持**——ci()/rollback_patch 各自取放「gate」锁（锁非
+    重入，外层再取会同进程自拒）；两段之间的窗口如实登记：回程坐标来自
+    账行，rollback_patch 自带 applied 行复验，被并发写面插足时以 why
+    失败不静默（坏补丁留真身且账面可见，绝不报绿）。
+
+    回执：{ok, state, proposal_id, ci?, rolled_back, rollback?, why?}——
+    复测绿 {ok:True, state:"green", rolled_back:False}；复测红回滚成
+    {ok:True, state:"rolled-back", rolled_back:True}；已回滚短路同形但无
+    ci 键、why="already-rolled-back"；复测红回滚败/拒收面 {ok:False,
+    why=真因}（ci 回执原样挂 rec["ci"]，红不吞）。"""
+    pid = str((proposal or {}).get("id") or "")
+    files = sorted(dict((proposal or {}).get("files") or {}))
+    rec = {"ok": False, "state": "rejected", "proposal_id": pid,
+           "rolled_back": False, "why": ""}
+    if not pid or not files:
+        rec["why"] = "empty-proposal"
+        return rec
+    rp = _root(root)
+    if _readonly(root):
+        rec["why"] = "readonly"
+        return rec
+    own = conn is None
+    pre_conn = None
+    try:
+        if own:
+            from . import ledger
+            pre_conn = ledger.open_ro(rp / "eco.db")   # 缺库→None，绝不创建
+        else:
+            pre_conn = conn
+        applied = ([r for r in history(pre_conn, pid, "apply")
+                    if r["verdict"] == "applied"]
+                   if pre_conn is not None else [])
+        rolled = ([r for r in history(pre_conn, pid, "rollback")
+                   if r["verdict"] == "rolled-back"]
+                  if pre_conn is not None else [])
+    except Exception as exc:   # noqa: BLE001 - 回执化（复测前置读不炸调用方）
+        rec["why"] = "recheck-precheck:%s:%s" % (type(exc).__name__,
+                                                 str(exc)[:120])
+        return rec
+    finally:
+        if own and pre_conn is not None:
+            try:
+                pre_conn.close()
+            except Exception:   # noqa: BLE001
+                pass
+    if not applied:
+        rec["why"] = "no-apply-record"
+        return rec
+    if rolled:
+        # 已回滚短路（M8-G3 组修评审必改 2026-12-02，见 docstring「触发前置」）：
+        # 账面已有 rolled-back 行 = 闭环已履行，按账面语义回执，不重付 ci
+        # 电池、不再撞必然失败的二次回滚，红因瞬时消失也不得混叠成 green。
+        rec.update(ok=True, state="rolled-back", rolled_back=True,
+                   why="already-rolled-back")
+        return rec
+    # 复测（ci 自取放「gate」锁；账行由 ci 落——复测过程在 ci_log 可见）
+    c = ci(root, proposal, conn=conn, timeout=timeout)
+    rec["ci"] = c
+    rec["proposal_id"] = c.get("proposal_id", pid)
+    if c.get("locked"):
+        rec["locked"] = True
+        rec["holder"] = c.get("holder")
+    if c.get("ok"):
+        rec.update(ok=True, state="green", why="")
+        return rec
+    rec["why"] = c.get("why", "")
+    if not _retest_red(c):
+        return rec   # 拒收/基础设施面：没跑出裁定，不回滚（why 已透传）
+    rb = rollback_patch(root, proposal, conn=conn)
+    rec["rollback"] = {"ok": rb.get("ok", False),
+                       "committed": rb.get("committed", False),
+                       "ref": rb.get("ref", ""), "why": rb.get("why", "")}
+    if rb.get("ok"):
+        rec.update(ok=True, state="rolled-back", rolled_back=True, why="")
+    else:
+        # 回滚失败：rollback-failed 账行由 rollback_patch 在锁内自落（本函数
+        # 不自持锁、不越权补写）——账面见 rollback-failed 行即知「复测红→
+        # 回滚失败」；重试语义保留（回滚失败≠回滚完成，下一次 recheck 重付
+        # 电池重试回程，失败态可读不静默）。唯一不落账的失败=锁竞争（回执
+        # why 透传，并发行的账行自见）。
+        rec["why"] = "recheck-red-rollback-failed:%s" % rb.get("why", "")[:150]
+    return rec
