@@ -11,11 +11,14 @@
               转义三字符 `\\ " \n` 的往返）——渲染输出必须逐行过闸。
   T-Contract  指标契约（C2）：样本值与账表 SQL 直接聚合对表（账实同向）；
               collect 前后 sqlite_master 不变（不建新账不写库）；SOURCES
-              清单 ⊆ 库内实存表；fail-open——缺表家族缺席、无库只剩
-              eco_ledger_up=0（必红通道，不冒充正常抓取）。
+              清单 ⊆ 库内实存表；fail-open——缺表家族缺席、无库与损坏账本
+              （文件在场非 SQLite 库）都只剩 eco_ledger_up=0（必红通道，
+              不冒充正常抓取）。
   T-Endpoint  挂载 e2e（进程内 HTTP）：/metrics 200+Content-Type+格式过闸；
-              Host 阀对 GET 同样生效（evil host 403）；其它路径 405；
-              默认不挂（--metrics 才有，观测数据面不白送）；真子进程
+              故障注入必红 e2e（损坏账本：抓取仍 200+up=0，门红位族缺席
+              不假告警）；契约外 bug 500 固定文案不回显异常原文；Host 阀对
+              GET 同样生效（evil host 403）；其它路径 405；默认不挂
+              （--metrics 才有，观测数据面不白送）；真子进程
               `--http --metrics` 全链路。
 
 运行：python tests/test_metrics.py
@@ -228,6 +231,21 @@ class TestContract(Base):
         self.assertEqual([f["name"] for f in only], ["eco_ledger_up"])
         self.assertEqual(only[0]["samples"][0]["value"], 0)
 
+    def test_corrupt_ledger_reads_up_zero_only(self):
+        """损坏账本（文件在场、内容非 SQLite 库）：sqlite3.connect 惰性——
+        connect 本身成功、首次 execute 才抛，connect_ro 交回「活」连接；不
+        探活则 up 谎报 1 且 gate_status 吞错默认四门全 dead=1（2026-12-02
+        实测的假告警形态）——探活归一成不可读，只回 up=0（必红通道不谎报）。"""
+        self.root.db.write_bytes(b"not a sqlite database" * 40)
+        conn = self.root.connect_ro()
+        self.assertIsNotNone(conn)      # 惰性：损坏库 connect 本身成功
+        try:
+            fams = metrics.collect(conn)
+        finally:
+            conn.close()
+        self.assertEqual([f["name"] for f in fams], ["eco_ledger_up"])
+        self.assertEqual(fams[0]["samples"][0]["value"], 0)
+
     def test_values_match_sql_aggregates(self):
         """账实对表：exposition 值 = 同一库上直接 SQL 聚合（单源：账本）。"""
         conn = self.root.connect()
@@ -364,6 +382,37 @@ class TestEndpointE2E(Base):
         self.assertEqual(headers.get("Content-Type"), metrics.CONTENT_TYPE)
         validate_exposition(body)
         self.assertIn("eco_ledger_up 1", body)
+
+    def test_metrics_unreadable_ledger_up_zero_e2e(self):
+        """故障注入必红 e2e（蓝图㉖证明口径的端点半边）：损坏账本 → 抓取仍
+        200、eco_ledger_up 0（告警规则对 up=0 自己翻红）、门红位族缺席——
+        不谎报可读，也不假告警「四门全死」（test_corrupt_ledger_reads_up_zero_
+        only 的 HTTP 层同钉，无钉则可被静默删除）。"""
+        self.root.db.write_bytes(b"not a sqlite database" * 40)
+        status, body, _ = self._get("/metrics")
+        self.assertEqual(status, 200)
+        validate_exposition(body)
+        self.assertIn("eco_ledger_up 0", body)
+        self.assertNotIn("eco_gate_dead", body)
+
+    def test_metrics_contract_bug_is_500_without_echo(self):
+        """契约外 bug（connect_ro 抛 sqlite3.Error 之外的异常）→ 500 固定
+        文案，不回显异常原文（serve.py do_GET：str(exc) 可能带库路径/SQL
+        片段——阀面只保本机可读，也不白送）。"""
+        class _Boom:
+            def connect_ro(self):
+                raise ValueError("boom /secret/path")
+
+        real = serve._Handler.root
+        serve._Handler.root = _Boom()
+        try:
+            status, body, _ = self._get("/metrics")
+        finally:
+            serve._Handler.root = real
+        self.assertEqual(status, 500)
+        self.assertIn("internal: metrics exposition failed", body)
+        self.assertNotIn("boom", body)          # 异常消息不回显
+        self.assertNotIn("/secret/path", body)  # 路径面不回显
 
     def test_metrics_host_gate_applies_to_get(self):
         """Host 精确校验对 GET 同阀：rebinding 防线跟着动词走（M8-G3-3）。

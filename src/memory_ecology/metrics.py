@@ -19,7 +19,10 @@ GUI 不感知，观测舱看板批消费同一个 exposition。
   - **fail-open 降级 = 家族缺席**：单表查询失败（老库缺列/缺表——route_cost
     随写路径惰性补建）该家族整体缺席，不冒充 0；唯一恒在的是 `eco_ledger_up`
     gauge（账本不可读=0）——看板的必红通道：抓取仍 200、up=0 让告警规则
-    自己翻红，绝不把「抓不到」伪装成「一切为零的正常抓取」。
+    自己翻红，绝不把「抓不到」伪装成「一切为零的正常抓取」。不可读的判定面
+    含**损坏账本**（文件在场但非 SQLite 库——sqlite3.connect 惰性、错误在
+    首次 execute 才炸，collect 开头探活归一；2026-12-02 实测修复，此前该
+    形态 up 谎报 1 且 gate_status 吞错默认四门全 dead=1 假告警）。
   - **门红位复用 gate_status**：`eco_gate_dead{gate}` 直接取 ledger.gate_status
     的逐门判定（dead/idle-spin/stale/starved 的完整判据都在那边，本模块只做
     判定到 0/1 的投影，不复制第二份判据）；旧形态库（needs_migrate）账行还在
@@ -84,13 +87,30 @@ def _q(conn, sql: str):
         return None
 
 
+def _readable(conn) -> bool:
+    """只读探活（最便宜的真读）：损坏账本（文件在场、内容非 SQLite 库）上
+    sqlite3.connect 是**惰性**的——connect 本身成功、首次 execute 才抛
+    DatabaseError，connect_ro 会交回一个「活」连接。不探活则 up 谎报 1、
+    gate_status 吞错默认四门全 dead=1（2026-12-02 实测）——「账本不可读=0」
+    的必红承诺漏报。只读不写，与「不建新账」契约同面。"""
+    try:
+        conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()
+        return True
+    except sqlite3.Error:
+        return False
+
+
 def collect(conn) -> list:
     """只读连接 → 指标家族清单（exposition 的数据面，与渲染分离可测）。
 
-    conn=None（账本打不开）→ 只回 eco_ledger_up=0（必红通道，见模块
-    docstring）；每个家族内部的查询失败 = 该家族缺席（fail-open 如实少报，
-    同 slo._rows 口径：实测缺证据 ≠ 造零）。样本按标签序排定，输出确定。
+    conn=None（账本打不开）或探活失败（损坏账本，_readable）→ 只回
+    eco_ledger_up=0（必红通道，见模块 docstring；归一成 None 而不 close——
+    连接归调用方收）；每个家族内部的查询失败 = 该家族缺席（fail-open 如实
+    少报，同 slo._rows 口径：实测缺证据 ≠ 造零）。样本按标签序排定，输出
+    确定。
     """
+    if conn is not None and not _readable(conn):
+        conn = None
     fams = [_fam("eco_ledger_up", "账本是否可读（0=不可读：看板必红位）", "gauge",
                  [{"labels": {}, "value": 1 if conn is not None else 0}])]
     if conn is None:
