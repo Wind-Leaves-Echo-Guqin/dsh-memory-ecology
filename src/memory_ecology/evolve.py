@@ -382,7 +382,9 @@ def _write_state(root, diff: dict | None, *, prev_applied: dict | None = None,
     生效而配置未生效」——消费面读值与机制账倒挂，measure 在半生效相上
     复测、检测面更绕；现序残态=「配置已生效而账缺失」，值本身过过守卫、
     手撤 [evolve] 段即回退，两害取轻维持现序（真原子需日志文件双阶段
-    提交，量级不值，随接线批再评估）。
+    提交，量级不值，随接线批再评估——**接线批硬义务：本项再评估与
+    routes.py 两件护栏〔deadline 形参/prune 原语〕同批兑现，缺一即按
+    S_eff=91 评审预埋的重开条件重开登记条**）。
     返回写面账。"""
     user_th = _user_toml_thresholds(root)
     toml_updates = {KNOBS[p].get("toml", p.split(".", 1)[1]): diff[p]

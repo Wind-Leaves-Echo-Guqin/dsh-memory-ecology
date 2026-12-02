@@ -55,9 +55,10 @@ prune 不随注册表批搭车：保留窗口要配 config 门控键（config.py
 files[]），且 sa 契约把 gate all 的 stdout 逐字节钉死（gates._auto_prune
 载荷加键即红，inject_event 计数出账先例同款）——两者都属 maintain 接线
 批的授权面，随接线批落（届时 prune 原语对齐 prune_inject_event 口径：
-substr(ts,1,19) 水位 + keep_days）。接线前本表只增不删（`eco prune`
-子命令名单同 _auto_prune，也不覆盖它）——账面若失速，今天唯一出口是
-手工 DELETE，如实登记不假装修正。
+substr(ts,1,19) 水位 + keep_days；**接线批硬义务——S_eff=91 评审预埋
+重开条件：接线批未同步兑现本项即重开登记条**）。接线前本表只增不删
+（`eco prune` 子命令名单同 _auto_prune，也不覆盖它）——账面若失速，
+今天唯一出口是手工 DELETE，如实登记不假装修正。
 
 **执行器挂起=管线挂起（同段登记，评审必改 2026-12-02）**：链上护栏今天
 只有 token 预算闸（run 兜底复核）——执行器抛错/空产出/形态非法/超预算
@@ -65,7 +66,10 @@ substr(ts,1,19) 水位 + keep_days）。接线前本表只增不删（`eco prune
 网络执行器后，一次挂起将占住 gate proclock（propose/apply/measure 同锁
 互斥），其他班全部 locked-out。deadline 形参（执行器契约扩
 fn(task, payload, budget=…, deadline=…) 或管线侧超时中断）随接线批落
-——本批执行器是调用方注入的纯本地函数契约，不扩面。
+——本批执行器是调用方注入的纯本地函数契约，不扩面（**接线批硬义务
+——S_eff=91 评审预埋重开条件：接线批未同步兑现本项即重开登记条**；
+接线批 obligations 清单=本段 deadline + 上段 prune + evolve._write_state
+双写原子再评估，三件缺一即重开）。
 
 **注册表现读不缓存**：读取是管线级动作、非逐条热路径，eco.toml 改动即时
 生效；config._TOML_CACHE 的短名归一装不下段表，不复用。
