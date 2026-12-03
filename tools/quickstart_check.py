@@ -12,7 +12,7 @@
      面**：本组工作未 commit 时（clone 出的是旧 HEAD），把工作树 src/
      pyproject/README 覆写进 clone 再装，否则拿旧 cli 面验收新文档；全组
      提交后覆写与 HEAD 逐字节同源，步骤不撤（fresh clone 可达性照验）。
-  ② 错误信息可行动 golden：八个失败场景的退出码 / error 码 / 关键回显字段
+  ② 错误信息可行动 golden：九个失败场景的退出码 / error 码 / 关键回显字段
      逐项钉死（判据 = QUICKSTART.md §4 错误码表的标 ★ 行）——新机用户看到
      的每条报错都必须告诉他下一步做什么，文档许诺的处置必须真的就是机器
      看到的报错。
@@ -228,7 +228,7 @@ def journey(sandbox: Path, home: Path) -> list[tuple[str, float]]:
 # ── 验收②：错误信息可行动 golden（判据 = QUICKSTART §4 标 ★ 行）─────────
 
 def error_goldens(sandbox: Path, home: Path, site: Path) -> None:
-    """八个失败场景：退出码 / error 码 / 可行动回显字段逐项钉死。
+    """九个失败场景：退出码 / error 码 / 可行动回显字段逐项钉死。
 
     每个场景独立数据根（golden 不依赖执行序）；golden 的判据与 QUICKSTART.md
     §4 错误码表同一份口径——文档许诺的「下一步」必须真的是机器看到的报错。
@@ -326,6 +326,16 @@ def error_goldens(sandbox: Path, home: Path, site: Path) -> None:
     expect("未知模态", ["--root", str(root), "attach", str(probe),
                         "--modality", "bogus"], 5,
            error="invalid", fields={"exit": 5})
+
+    # ⑨ 子动作枚举外（§4 ★ 行 unknown-skill-action 等）：exit 2 + argparse 先
+    #   拒、stderr 逐名列出子动作 choices（修正 2026-12-03：表原写这些码走
+    #   exit 4 与实测不符——skills/review/models 的 action 被 subparser
+    #   choices 在 argparse 层先拦，CLI 用户看到的是用法错档；同名 JSON 码
+    #   只在 serve 直调路径出现。升为钉住的机器对账项，操作者不再被指向
+    #   看不见的报错）
+    expect("子动作枚举外", ["--root", str(fresh_root("sub")),
+                            "skills", "frobnicate"], 2,
+           stderr_has=["invalid choice: 'frobnicate'", "choose from"])
 
 
 # ── 验收③：帮助文本分层快照 ─────────────────────────────────────────────
@@ -472,7 +482,7 @@ def main(argv=None) -> int:
             exc if isinstance(exc, _Fail)
             else "%s: %s" % (type(exc).__name__, exc)))
 
-    for no, title, fn in (("②", "错误信息可行动 golden（8 场景）",
+    for no, title, fn in (("②", "错误信息可行动 golden（9 场景）",
                            lambda: error_goldens(sandbox, home, sandbox / "site")),
                           ("③", "帮助文本分层快照",
                            lambda: help_layers(sandbox, home, sandbox / "site",

@@ -93,14 +93,14 @@ eco --root $ROOT catalog --limit 5                           # ⑤ 目录载荷�
 | ★ `invalid` | 5 | 输入不合法（校验失败档，如 `attach --modality bogus` 未知模态） → `detail` 是原话，修输入；缺必选/用法档的同码走 2 |
 | `io-error` | 4 | 磁盘/文件层错误 → `detail` 是原始 OSError（截 300 字） |
 | `internal` | 4 | 未预期异常 → 回执带 `trace` 尾段，报 issue 时附上 |
-| `unknown-skill-action` / `unknown-review-action` / `unknown-model-action` | 4 | 子动作枚举外 → `eco <cmd> --help` |
+| ★ `unknown-skill-action` / `unknown-review-action` / `unknown-model-action` | 2 | 子动作枚举外：CLI 上 argparse 先拒（stderr 逐名列出子动作 choices）→ `eco <cmd> --help` 同览；同名 JSON 码只在 serve 直调路径出现（无退出码面） |
 | ★ `bad-json` | 5 | JSON 解析失败 → `detail` 带行列定位，照着修 |
 | ★ `acl-denied` | 5 | per-root ACL 默认拒绝 → 带 `--subject <身份>`，或修 `.eco/acl.json`（deny 优先 + 默认拒绝；detail 已写明） |
 | `undeclared-circle` / `not-attachable` | 5 | 圈未在 circles.json 声明 / 声明了不可挂 → 先声明或换圈 |
 
-★ 行的 argparse 用法错两态也钉死：未知命令（exit 2，stderr **逐名列出全部
-choices**，运维/兼容命令的可发现性不丢）与缺必选参数（exit 2，stderr 指名
-缺哪个旗标）。
+★ 行的 argparse 用法错三态也钉死：未知命令（exit 2，stderr **逐名列出全部
+choices**，运维/兼容命令的可发现性不丢）、缺必选参数（exit 2，stderr 指名
+缺哪个旗标）与子动作枚举外（exit 2，stderr 逐名列出子动作 choices）。
 
 ## 5. 自验与下一步
 
@@ -112,10 +112,11 @@ python tools/quickstart_check.py --keep   # 排障：保留沙盒目录不清理
 自验三段：① fresh clone → pip install → 首查询 **整段计时**（≤300s 硬上限；
 安装可达性三验：装机成功 + entry_points 元数据 + 安装副本版本对账。本组改动
 尚未 commit 时，装机内容先把工作树 src/pyproject/README 覆写进 clone——验的
-是即将提交的面，不是旧 HEAD）；② 8 个失败场景的错误码 golden（§4 表标 ★ 的
-六行 + argparse 用法错两态）；③ 帮助分层快照（`--help` 三段披露 ↔ cli 单源
-逐字节 + COLUMNS 80/120 不回流 + 工具面 15 命令二级帮助全量可达 + §3 分层表
-命令集 ↔ cli 三张面表对账 + §2「其余 N 个」页内算术对账）。
+是即将提交的面，不是旧 HEAD）；② 9 个失败场景的错误码 golden（§4 表标 ★ 的
+七行 + argparse 用法错三态——子动作枚举外即 ★ 行 unknown-skill-action，去重
+九场景）；③ 帮助分层快照（`--help` 三段披露 ↔ cli 单源逐字节 + COLUMNS
+80/120 不回流 + 工具面 15 命令二级帮助全量可达 + §3 分层表命令集 ↔ cli 三张
+面表对账 + §2「其余 N 个」页内算术对账）。
 
 下一步：架构与四道门语义读 `docs/ARCHITECTURE.md`；零运维手册（GUI/插件/
 会话生命周期挂门）读 `docs/OPS.md`；性能口径与护栏读 `tools/bench.py` 文件头。

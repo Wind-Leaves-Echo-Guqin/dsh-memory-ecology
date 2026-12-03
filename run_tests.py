@@ -89,6 +89,7 @@
     python run_tests.py                    # 全量
     python run_tests.py --fast             # 跳过变异与并发（改一行代码时的快反馈）
     python run_tests.py --no-mutation      # 只跳过变异组
+    python run_tests.py --no-cov           # 再关掉 ③coverage 追面（对照计时）
     python run_tests.py -k core            # 只跑名字含 core 的组
 
 **假绿治理（S18，2026-11-05）**：「通过」与「没跑成」严格分开——
@@ -99,24 +100,36 @@
 
 **六轴报告（蓝图 §4㉗ 工程成熟度，M8-G4-1）**：汇总行之后追加六轴块——
   数量 ≥3,000（pytest collect 口径 + 门内 unittest 执行面 Ran 合计双注）/
-  ①红线清单 v1 冻结·变异必杀 100% / ②crash 全写路径 / ③coverage ≥90% /
-  ④历史缺陷回归 100% / ⑤方差协议（≥5 轮中位+全距）/ ⑥fresh-clone ≤30min。
+  ①红线清单 v1 冻结·变异必杀 100% / ②crash 全写路径（×1,000 property 入门内）/
+  ③coverage ≥90%（门内实测：stdlib-only 追面，见 COV_*）/ ④历史缺陷回归 100% /
+  ⑤方差协议（≥5 轮中位+全距）/ ⑥fresh-clone ≤30min。
   轴状态是**声明面**（不翻全量门退出码），唯一硬闸是**红线清单冻结对账**
   （下方 REDLINE_V1_*：redline.py 清单漂移或守卫组被摘注册 → 红）——「红线
-  清单冻结执行」的兑现面。coverage 轴门内不测（stdlib-only、无 coverage 面），
-  恒 ⏳ 挂起待独立出数；数量轴现值差距如实列出不粉饰（≥3,000 扩容批落地前
-  ❌ 是诚实值，不是故障；差距注记带「扩容列入 v3.5.1 候选」，按降档协议
-  测量值照发）；⑥ 行的墙钟代理口径按跑法分标：全量跑标「当前树全量门墙钟」，
+  清单冻结执行」的兑现面。③coverage 第 7 次重做裁决（2026-12-03）起门内
+  实测：每个 Python 子进程经 sitecustomize 注入 stdlib 追面器
+  （sys.monitoring，3.11 退 settrace），统计 src/memory_ecology 的代码对象
+  行表覆盖；**计时判据组豁免追面**（COV_EXEMPT_GROUPS——追线会改判据量的
+  墙钟），豁免面在 ③ 行如实注记；测量值≥阈值 ✅，不足如实 ❌ 不粉饰，
+  回执落 evals/receipts/receipts-gate-coverage-*.json（差距注记入 receipts
+  的落笔面）；❌ 差距=实测/pp/补齐行数三件齐，扩容去向=v3.5.1 扩容批首笔
+  账（owner 裁决 2026-12-03，与数量轴同批同指针；收分母凑百分比与为本项
+  扩测试均裁决拒）；数量轴现值差距如实列出不粉饰（≥3,000 扩容批落地前 ❌
+  是诚实值，不是故障；差距注记带「扩容列入 v3.5.1 候选」，按降档协议测量
+  值照发）；⑥ 行的墙钟代理口径按跑法分标：全量跑标「当前树全量门墙钟」，
   -k 过滤跑只许标「子集口径（-k: …，非全量）」——子集墙钟冒充全量门墙钟
   是口径失真（第 3 次重做裁决 2026-11-27，唯一必改点）。
 """
 from __future__ import annotations
 
 import argparse
+import json
+import math
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -140,7 +153,7 @@ def _bootstrap() -> None:
             pass
 
 
-def child_env() -> dict:
+def child_env(cov_dir: Path | None = None) -> dict:
     """子进程环境：UTF-8 + **摘掉宿主 MEMORY_ECOLOGY_* 指针**。
 
     测试全部自带沙盒；宿主的全局根反而可能把子进程指到真实生态根（那是最坏的一种
@@ -151,6 +164,11 @@ def child_env() -> dict:
     runner 已钉、两个闸门运行器漏钉，同一红线必须同步）。TOKENIZER/MODELS 读取
     面已存在而消费方未接线，接线当天会复刻同款失败类——随 SEARCH_BACKEND 一并
     预摘净（五 runner 同批，见 bench/eval/ablation 的 _ENV_ROOT_KEYS）。
+
+    cov_dir 非 None（③coverage 追面开启、组不在豁免集）时注入追面引导：
+    临时目录置 PYTHONPATH 首位（sitecustomize 自动导入）+ ECO_COV_DIR/ECO_COV_SRC
+    两个消费键；非追面调用完全不设这些键——引导文件自身惰性（无键零行为），
+    门外的 python 进程行为零变化。
     """
     env = os.environ.copy()
     env.pop("MEMORY_ECOLOGY_ROOT", None)
@@ -162,6 +180,10 @@ def child_env() -> dict:
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONPATH"] = str(REPO / "src")
+    if cov_dir is not None:
+        env["ECO_COV_DIR"] = str(cov_dir)
+        env["ECO_COV_SRC"] = str(COV_SRC)
+        env["PYTHONPATH"] = str(cov_dir) + os.pathsep + env["PYTHONPATH"]
     return env
 
 
@@ -619,6 +641,16 @@ GROUPS = [
     ("decay", [PY, str(REPO / "tests" / "test_decay.py")], REPO, 300),
     ("dedup", [PY, str(REPO / "tests" / "test_dedup.py")], REPO, 300),
     ("tier-accounting", [PY, str(REPO / "tests" / "test_tier_accounting.py")], REPO, 300),
+    # ⑰ crash 注入 ×1,000 property（M5-G3-4 判据单源 evals/crash.py，蓝图 §5.1）
+    # 判据套件入组（第 7 次重做裁决 2026-12-03：验收口径「crash 全写路径」的
+    # 门内执行面=×1,000 真跑，授权=该验收条目本身，eval-* 十五代先例；此前
+    # 在案凭证 crash-x1000-claimed-20261121.json 自钉「声称、未复验」——本组
+    # 注册后全量门每轮实跑复验，声称面收口为执行面）。六判据（无撕裂态/账实
+    # 一致/零丢失/恢复演练 diff 空/guard 降版必拒/真进程注入）未达 → exit 1；
+    # 回执落 evals/receipts/（gitignore 面），轮换窗口套件自管（50 keep）。
+    # 进程内 986 案 + 真进程 os._exit(67) 14 案，全量实跑 ~6-8min，超时按
+    # bench-guardrail 先例给足（1200，判红不炸在超时）。
+    ("crash-x1000", [PY, str(REPO / "evals" / "crash.py")], REPO, 1200),
 ]
 # 观测舱测试（2026-12-02 起挂入上方 gui-logs/gui-views/gui-perf 三组）：GUI
 # 真源是 companion 仓库（C:/Users/qy160/dsh-memory-ecology）的
@@ -650,13 +682,43 @@ REDLINE_V1_RULES = ("R2", "R3", "R4")
 REDLINE_V1_PRIMITIVES = ("scan", "gate", "_DELETE_CALLS", "_TOP_IMPORT")
 # 清单 v1 守卫组（必杀轴执行面）：钉子宿主 + 变异必杀 + 清单三个消费闸。
 REDLINE_GUARD_GROUPS = ("core", "mutation", "patch", "patch-ci", "review")
-# 其余判据轴的守卫组（蓝图 §4㉗ 判据 → 全量门内执行面钉子；数量/coverage 轴
-# 无组可挂——数量等扩容批，coverage 待独立出数，见六轴报告块）。
+# 其余判据轴的守卫组（蓝图 §4㉗ 判据 → 全量门内执行面钉子；数量轴无组可挂
+# ——扩容归 v3.5.1 候选批；③coverage 的执行面=门内追面实测，见 COV_* 块）。
 SIX_AXIS_GUARDS = {
-    "②crash 全写路径": ("write-pipeline", "wal"),
+    "②crash 全写路径": ("write-pipeline", "wal", "crash-x1000"),
     "④历史缺陷回归 100%": ("regress",),
     "⑤方差协议（≥5 轮中位+全距）": ("bench-guardrail",),
 }
+
+# ── ③coverage 门内真测量面（第 7 次重做裁决 2026-12-03：⏳ 冻结解除）──────
+# 机制：main() 把追面器写成临时目录里的 sitecustomize.py，经 PYTHONPATH 注入
+# 每个 Python 子进程（stdlib-only：3.12+ 走 sys.monitoring LINE，退 settrace），
+# 子进程退出时把「执行过的 (文件, 行)」落 shard，门收尾合并、对
+# src/memory_ecology/**/*.py 的代码对象行表（co_lines）算行覆盖。
+# 豁免集（COV_EXEMPT_GROUPS）：**追线会改判据量的墙钟**的组不追——豁免是
+# 口径事实不是缺陷，③ 行如实注记；node 形组不注入（无 Python 行可追——
+# 注入面在组循环处按 cmd[0]=="node" 显式豁免，评审必改 2026-12-03④：原
+# 注释与实现漂移，三 node 组〔plugin/gui-views/gui-perf〕不在本集却经
+# child_env 同样带 ECO_COV_*，现无害、node 组未来 spawn python 助手会被
+# 静默追入，收口=实现向注释意图对齐）。非豁免组的注入残余口径（评审必改
+# 2026-12-03③）：crash-x1000 的真进程档 14 案孙进程以 os._exit(67) 注入
+# 崩溃、跳 atexit 屏障（evals/crash.py 真进程档构造如此），其 shard 结构性
+# 丢失=crash 写路径行系统性漏计——方向安全（虚低=❌更严不虚高），③ 行
+# 豁免注记带此口径；进程内 ×1,000 property 面照常追（非豁免理由）。
+COV_EXEMPT_GROUPS = frozenset({
+    "bench-guardrail",   # 2× 基线护栏：锚是墙钟，追线即假红
+    "serve",             # 壳开销 <1ms（上限表㉒延迟轴）
+    "eval-persona",      # 装配 p50 ≤50ms
+    "eval-multihop",     # 双延迟判据
+    "quickstart-check",  # journey ≤300s 计时判据
+    "build-zipapp",      # 冷启动 ≤5s
+    "smoke-matrix",      # 冷启动 ≤5s / 装机面（克隆体路径不同=零记录）
+    "mutation",          # 沙盒跑套：路径不同=零记录，纯付开销
+})
+COV_THRESHOLD = 90.0          # 蓝图 §4㉗ 判据 3）
+COV_RECEIPT_KEEP = 20         # 轮换窗口（按口径分窗：全量=receipts/ 根、
+                              # 子集=receipts/subset/——评审必改 2026-12-03③）
+COV_SRC = REPO / "src" / "memory_ecology"
 
 
 def redline_freeze_problems() -> list[str]:
@@ -706,12 +768,207 @@ def collect_count() -> tuple[int | None, str]:
     return None, "pytest collect 失败（exit=%s）" % r.returncode
 
 
+# 追面引导（写进临时目录的 sitecustomize.py，经 PYTHONPATH 注入 Python 子进程）。
+# 只在 ECO_COV_DIR+ECO_COV_SRC 两键齐备时激活——门外一切 python 进程零行为。
+# 3.12+ 用 sys.monitoring（use_tool_id 自 5 向下找空闲档；LINE 回调本版收
+# (code, line) 两参、老版四参——*rest 取尾通用）；无 monitoring 退 sys.settrace
+# （call 事件过滤：非包源码返回 None，stdlib 帧零成本）。回调体只做一次
+# startswith + set.add，不触发任何可外抛路径；shard 落盘在 atexit，失败静默
+# （追面是观测面，绝不因追面失败改判定）。
+_COV_BOOTSTRAP = '''import atexit, json, os, sys
+
+_d = os.environ.get("ECO_COV_DIR")
+_p = os.environ.get("ECO_COV_SRC", "")
+if _d and _p:
+    _seen = set()
+    _mon = getattr(sys, "monitoring", None)
+    _tid = None
+    if _mon is not None:
+        for _i in (5, 4, 3, 2, 1):
+            try:
+                _mon.use_tool_id(_i, "eco-gate-coverage")
+                _tid = _i
+                break
+            except ValueError:
+                continue
+    if _tid is not None:
+        def _on_line(code, *rest):
+            fn = code.co_filename
+            if fn.startswith(_p):
+                _seen.add((fn, rest[-1]))
+        try:
+            _mon.register_callback(_tid, _mon.events.LINE, _on_line)
+            _mon.set_events(_tid, _mon.events.LINE)
+        except Exception:
+            try:
+                _mon.free_tool_id(_tid)
+            except Exception:
+                pass
+            _tid = None
+    if _tid is None:
+        def _tracer(frame, event, arg):
+            fn = frame.f_code.co_filename
+            if event == "call":
+                if fn.startswith(_p):
+                    _seen.add((fn, frame.f_lineno))
+                    return _tracer
+                return None
+            _seen.add((fn, frame.f_lineno))
+            return _tracer
+        sys.settrace(_tracer)
+        try:
+            import threading
+            threading.settrace(_tracer)
+        except Exception:
+            pass
+
+    def _dump_shard():
+        try:
+            out = os.path.join(_d, "cov-%d-%s.json"
+                               % (os.getpid(), os.urandom(4).hex()))
+            with open(out, "w", encoding="utf-8") as fh:
+                json.dump([[f, n] for f, n in _seen], fh,
+                          separators=(",", ":"))
+        except Exception:
+            pass
+
+    atexit.register(_dump_shard)
+'''
+
+
+def _executable_lines(path: Path) -> set[int]:
+    """单文件可执行行集：compile 后递归代码对象的行表（co_lines）。
+
+    行表是解释器自带的「这些行装了指令」清单——比 AST 语句枚举更贴近
+    「执行过=覆盖」的行覆盖语义（不含注释/空行/docstring 行外指令）。
+    """
+    code = compile(path.read_bytes(), str(path), "exec", dont_inherit=True)
+    lines: set[int] = set()
+    stack = [code]
+    while stack:
+        co = stack.pop()
+        for _s, _e, ln in co.co_lines():
+            if ln is not None:
+                lines.add(ln)
+        for const in co.co_consts:
+            if hasattr(const, "co_lines"):
+                stack.append(const)
+    return lines
+
+
+def coverage_from_shards(cov_dir: Path) -> tuple[float | None, int, int, int]:
+    """合并 shard、对 COV_SRC 全包算行覆盖 → (pct, covered, executable, shard数)。
+
+    pytest 缺席不挡这条（不依赖 collect）；编译失败的包文件不进分母
+    （正常树零此情况——破损树是组红面，不由覆盖面兜底）。路径两侧
+    normcase 归一（Windows 盘符大小写漂移）。"""
+    norm = lambda p: os.path.normcase(os.path.normpath(p))  # noqa: E731
+    executed: dict[str, set[int]] = {}
+    shard_n = 0
+    for shard in sorted(cov_dir.glob("cov-*.json")):
+        try:
+            data = json.loads(shard.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 - 半写 shard 丢弃不炸门
+            continue
+        shard_n += 1
+        for fn, ln in data:
+            executed.setdefault(norm(fn), set()).add(ln)
+    covered_total = 0
+    exec_total = 0
+    for py in sorted(COV_SRC.rglob("*.py")):
+        if "__pycache__" in py.parts:
+            continue
+        try:
+            ex = _executable_lines(py)
+        except Exception:  # noqa: BLE001 - 语法面破损如实算作不可执行
+            continue
+        exec_total += len(ex)
+        covered_total += len(executed.get(norm(str(py)), set()) & ex)
+    if shard_n == 0:
+        # 零 shard ≠ 测得 0%：exec_total>0 而 shard 缺席 = 追面没发生
+        # （注入失败/追面器未落盘），如实返 None 走 ⏳ 分支——此前返
+        # 0.0 会被打成「实测 0.0% ❌ 差距 -90.0pp」并写 0.0% 回执（实证
+        # 回执 receipts-gate-coverage-20261203-120153.json：coverage
+        # 0.0/executed 0/executable 22,561/shards 0/gap_pp 90.0；评审
+        # 必改 2026-12-03② 引 120332，实查该份为 6.28%·1 shard，缺陷
+        # 样本实为 120153——现象类成立、文件号勘误在此），测量缺席被记
+        # 成全量未覆盖（correctness+regression 双视角；观测面不翻门判定，
+        # 仅声明面）。exec_total==0（树无代码）才是下方原分支的形态。
+        return None, 0, 0, shard_n
+    if exec_total == 0:
+        return None, 0, 0, shard_n
+    return 100.0 * covered_total / exec_total, covered_total, exec_total, shard_n
+
+
+def write_coverage_receipt(cov_pct: float, covered: int, executable: int,
+                           shard_n: int, exempt: tuple, note: str,
+                           count_collect: int | None, count_ran: int,
+                           full_face: bool) -> None:
+    """③coverage 测量回执（+数量轴差距注记——「注记入 receipts」的落笔面，
+    此前该许诺无写入方已撤回，本函数即写入路径）。失败只降级为无回执，
+    不改门判定；轮换保留最近 COV_RECEIPT_KEEP 份。
+    轮换按口径分窗（评审必改 2026-12-03③，robustness P2）：全量门回执落
+    evals/receipts/ 根（receipts-gate-coverage-*）；子集口径（-k/fast）落
+    evals/receipts/subset/ 另窗——此前同族同窗轮换，密集调试的子集跑把
+    全量凭证静默冲出 keep-20 窗（实测 2026-12-03 12:03 窗 20 份中 14 份子集、
+    CHANGELOG 引用的全量凭证 092929 仅剩 8 位），「注记入 receipts」闭环失忆
+    ——子目录隔离后全量窗只收全量跑，子集留证照旧（debug 轨迹不丢）。"""
+    try:
+        count_axis: dict = {"threshold": 3000, "gate_ran": count_ran}
+        if count_collect is not None:
+            count_axis["collect"] = count_collect
+            if count_collect < 3000:
+                count_axis["gap_note"] = ("差距 -%s；ai-memory 7,800；"
+                                          "扩容列入 v3.5.1 候选"
+                                          % format(3000 - count_collect, ","))
+        rec = {
+            "schema": "eco-gate-coverage-receipt/1",
+            "measured_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "caliber": {
+                "threshold": COV_THRESHOLD,
+                "denominator": "src/memory_ecology/**/*.py 代码对象行表",
+                "exempt_groups": sorted(exempt),
+                "note": note,
+            },
+            "totals": {"coverage_pct": round(cov_pct, 2),
+                       "executed_lines": covered,
+                       "executable_lines": executable,
+                       "shards": shard_n},
+            "count_axis": count_axis,
+        }
+        if cov_pct < COV_THRESHOLD:
+            # 降档协议三件齐：实测/pp 差距/补齐行数——去向=v3.5.1 扩容批
+            # 首笔账（owner 裁决 2026-12-03，与数量轴 ≥3,000 同批同指针）。
+            rec["totals"]["gap_pp"] = round(COV_THRESHOLD - cov_pct, 2)
+            rec["totals"]["gap_lines_to_threshold"] = \
+                math.ceil(executable * COV_THRESHOLD / 100.0) - covered
+            rec["totals"]["gap_note"] = \
+                "扩容列入 v3.5.1 候选=扩容批首笔账（收分母/本项扩测试均 owner 裁决拒）"
+        out_dir = REPO / "evals" / "receipts"
+        if not full_face:
+            out_dir = out_dir / "subset"   # 子集口径另窗（见本函数 docstring）
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        (out_dir / ("receipts-gate-coverage-%s.json" % stamp)).write_text(
+            json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+        olds = sorted(out_dir.glob("receipts-gate-coverage-*.json"))
+        for old in olds[:-COV_RECEIPT_KEEP]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
 def main() -> int:
     _bootstrap()
     ap = argparse.ArgumentParser()
     ap.add_argument("--fast", action="store_true", help="跳过变异与并发（快反馈）")
     ap.add_argument("--no-mutation", action="store_true",
                     help="只跳过变异组（docstring 曾承诺、argparse 曾漏掉）")
+    ap.add_argument("--no-cov", action="store_true",
+                    help="关掉 ③coverage 追面（对照计时用；报告退 ⏳ 如实挂起）")
     ap.add_argument("-k", default="", help="只跑名字含该串的组")
     args = ap.parse_args()
     # 跳过集按组名点名（--fast=变异+并发、--no-mutation=变异，与上方用法承诺
@@ -733,87 +990,131 @@ def main() -> int:
     # 红线清单 v1 冻结对账（唯一硬闸，见 REDLINE_V1_* 注释）：清单漂移或守卫
     # 组被摘注册时，本轮不管组跑得多绿都判红——冻结执行在门内，不在口头。
     freeze_problems = redline_freeze_problems()
+    # ③coverage 追面（第 7 次重做裁决 2026-12-03，⏳ 冻结解除）：临时目录放
+    # sitecustomize 引导，非豁免 Python 组注入；收尾合并 shard 算行覆盖。
+    # 落盘失败/合并失败都只降级为 ⏳，不改任何组的判定（观测面不翻门）。
+    cov_dir: Path | None = None
+    if not args.no_cov:
+        try:
+            cov_dir = Path(tempfile.mkdtemp(prefix="eco-gate-cov-"))
+            (cov_dir / "sitecustomize.py").write_text(_COV_BOOTSTRAP,
+                                                      encoding="utf-8")
+        except OSError as e:
+            print("coverage 追面初始化失败（%s）——③ 行退 ⏳" % e)
+            cov_dir = None
     matched = 0
     env_missing: list[str] = []
     zero_case: list[str] = []
     ran_counts: dict[str, int] = {}
-    for name, cmd, cwd, timeout in GROUPS:
-        if args.k and args.k not in name:
-            continue
-        matched += 1
-        if name in fast_skipped:
-            print("▶ %-12s 跳过（--fast / --no-mutation）" % name)
-            continue
-        path = Path(cmd[1] if cmd[0] == PY else cmd[1])
-        if not path.is_file():
-            # S18-b：文件缺失曾打出「全部通过 ✅」——交付组文件缺失是部署
-            # 事故，必须红，不是合法跳过。
-            print("▶ %-12s ❌ 文件不存在：%s" % (name, path))
-            env_missing.append(name)
-            continue
-        if cmd[0] == "node":
-            try:
-                subprocess.run(["node", "--version"], capture_output=True, timeout=20)
-            except (OSError, subprocess.SubprocessError):
-                # S18-c：没有 node 曾打出「全部通过 ✅」——核心交付组没跑成
-                # 的运行不完整，同样必须红。
-                print("▶ %-12s ❌ 没有 node（插件组无法运行）" % name)
+    kill_stats: dict[str, tuple[int, int]] = {}
+    journey_secs: dict[str, float] = {}
+    crash_trials = 0
+    cov_pct: float | None = None
+    cov_got = cov_exec = cov_shards = 0
+    try:
+        for name, cmd, cwd, timeout in GROUPS:
+            if args.k and args.k not in name:
+                continue
+            matched += 1
+            if name in fast_skipped:
+                print("▶ %-12s 跳过（--fast / --no-mutation）" % name)
+                continue
+            path = Path(cmd[1] if cmd[0] == PY else cmd[1])
+            if not path.is_file():
+                # S18-b：文件缺失曾打出「全部通过 ✅」——交付组文件缺失是部署
+                # 事故，必须红，不是合法跳过。
+                print("▶ %-12s ❌ 文件不存在：%s" % (name, path))
                 env_missing.append(name)
                 continue
-        t0 = time.time()
-        print("▶ %-12s" % name, end="", flush=True)
-        try:
-            r = subprocess.run(cmd, cwd=str(cwd), env=child_env(), timeout=timeout,
-                               capture_output=True, text=True, encoding="utf-8",
-                               errors="replace")
-            dt = time.time() - t0
-            ok = r.returncode == 0
-            allout = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()
-            fails = [x.strip() for x in allout
-                     if x.lstrip().startswith(("FAIL:", "ERROR:"))]
-            # 组红日志保留诊断面（2026-11-30 评审必改）：组红时只裁 FAIL:/
-            # ERROR: 打头行，曾把组自设的窗口诊断与行级明细一并截掉（本轮
-            # bench-guardrail 红时门级只剩一行裸 FAIL，无行号无数值，归因
-            # 只能靠隔离重跑补证）——索引行之外再带原始输出末段（assert
-            # 明细/窗口诊断就在末段），单次门跑自身可归因。
-            if fails:
-                tail = fails[:8]
-                for line in allout[-12:]:
-                    s = line.strip()
-                    if s and s not in tail:
-                        tail.append(s)
-                tail = tail[:16]
-            else:
-                tail = allout[-4:]
-            # S18-d：unittest 整文件被 skip 时 exit 0 但 `Ran 0 tests`——假绿拦截。
-            m = re.search(r"Ran (\d+) tests?", "\n".join(allout))
-            # 数量轴执行面计数（unittest 组口径；node/eval 套件形态不计，见六轴块）
-            ran_counts[name] = int(m.group(1)) if m else 0
-            if ok and m and int(m.group(1)) == 0:
-                ok = False
-                zero_case.append(name)
-                tail = ["假绿拦截：exit=0 但 Ran 0 tests（整组被 skip / 未收集）"]
-            print("\r✅ %-12s %5.1fs" % (name, dt) if ok
-                  else "\r❌ %-12s %5.1fs (exit=%s)" % (name, dt, r.returncode))
-            if not ok:
-                # 组红完整输出落盘（评审建议 2026-12-01：tail 16 行截断可丢
-                # FAILED 汇总行——下一轮组红是唯一归因机会，完整输出必须可回
-                # 看；文件名带组名+时间戳，*.log 已 gitignore=审计物不入库；
-                # 落盘失败只降级为「仅上方诊断面」，不改变判红本身）。
+            if cmd[0] == "node":
                 try:
-                    dump = REPO / ("gate_fail_%s_%s.log"
-                                   % (name, time.strftime("%Y%m%d-%H%M%S")))
-                    dump.write_text((r.stdout or "") + (r.stderr or ""),
-                                    encoding="utf-8")
-                    print("     组红完整输出已落盘：" + dump.name)
-                except OSError as e:
-                    print("     组红完整输出落盘失败（%s）——仅剩上方诊断面" % e)
-                for line in tail:
-                    print("     " + line)
-            results.append((name, ok, "\n".join(tail)))
-        except subprocess.TimeoutExpired:
-            print("\r⌛ %-12s 超时（>%ss）" % (name, timeout))
-            results.append((name, False, "timeout"))
+                    subprocess.run(["node", "--version"], capture_output=True, timeout=20)
+                except (OSError, subprocess.SubprocessError):
+                    # S18-c：没有 node 曾打出「全部通过 ✅」——核心交付组没跑成
+                    # 的运行不完整，同样必须红。
+                    print("▶ %-12s ❌ 没有 node（插件组无法运行）" % name)
+                    env_missing.append(name)
+                    continue
+            t0 = time.time()
+            print("▶ %-12s" % name, end="", flush=True)
+            try:
+                r = subprocess.run(
+                    cmd, cwd=str(cwd),
+                    env=child_env(None if (cov_dir is None
+                                           or name in COV_EXEMPT_GROUPS
+                                           or cmd[0] == "node")
+                                  else cov_dir),
+                    timeout=timeout, capture_output=True, text=True,
+                    encoding="utf-8", errors="replace")
+                dt = time.time() - t0
+                journey_secs[name] = dt
+                ok = r.returncode == 0
+                allout = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()
+                fails = [x.strip() for x in allout
+                         if x.lstrip().startswith(("FAIL:", "ERROR:"))]
+                # 组红日志保留诊断面（2026-11-30 评审必改）：组红时只裁 FAIL:/
+                # ERROR: 打头行，曾把组自设的窗口诊断与行级明细一并截掉（本轮
+                # bench-guardrail 红时门级只剩一行裸 FAIL，无行号无数值，归因
+                # 只能靠隔离重跑补证）——索引行之外再带原始输出末段（assert
+                # 明细/窗口诊断就在末段），单次门跑自身可归因。
+                if fails:
+                    tail = fails[:8]
+                    for line in allout[-12:]:
+                        s = line.strip()
+                        if s and s not in tail:
+                            tail.append(s)
+                    tail = tail[:16]
+                else:
+                    tail = allout[-4:]
+                # S18-d：unittest 整文件被 skip 时 exit 0 但 `Ran 0 tests`——假绿拦截。
+                m = re.search(r"Ran (\d+) tests?", "\n".join(allout))
+                # 数量轴执行面计数（unittest 组口径；node/eval 套件形态不计，见六轴块）
+                ran_counts[name] = int(m.group(1)) if m else 0
+                # ①必杀率执行面读数（mutation 组的必测清单行）；⑥旅程组时长。
+                km = re.search(r"必测清单：(\d+)/(\d+)", "\n".join(allout))
+                if km:
+                    kill_stats[name] = (int(km.group(1)), int(km.group(2)))
+                cm = re.search(r"crash 注入 ×([\d,]+) property", "\n".join(allout))
+                if cm:
+                    crash_trials = int(cm.group(1).replace(",", ""))
+                if ok and m and int(m.group(1)) == 0:
+                    ok = False
+                    zero_case.append(name)
+                    tail = ["假绿拦截：exit=0 但 Ran 0 tests（整组被 skip / 未收集）"]
+                print("\r✅ %-12s %5.1fs" % (name, dt) if ok
+                      else "\r❌ %-12s %5.1fs (exit=%s)" % (name, dt, r.returncode))
+                if not ok:
+                    # 组红完整输出落盘（评审建议 2026-12-01：tail 16 行截断可丢
+                    # FAILED 汇总行——下一轮组红是唯一归因机会，完整输出必须可回
+                    # 看；文件名带组名+时间戳，*.log 已 gitignore=审计物不入库；
+                    # 落盘失败只降级为「仅上方诊断面」，不改变判红本身）。
+                    try:
+                        dump = REPO / ("gate_fail_%s_%s.log"
+                                       % (name, time.strftime("%Y%m%d-%H%M%S")))
+                        dump.write_text((r.stdout or "") + (r.stderr or ""),
+                                        encoding="utf-8")
+                        print("     组红完整输出已落盘：" + dump.name)
+                    except OSError as e:
+                        print("     组红完整输出落盘失败（%s）——仅剩上方诊断面" % e)
+                    for line in tail:
+                        print("     " + line)
+                results.append((name, ok, "\n".join(tail)))
+            except subprocess.TimeoutExpired:
+                print("\r⌛ %-12s 超时（>%ss）" % (name, timeout))
+                results.append((name, False, "timeout"))
+    finally:
+        # ③coverage 收尾（观测面，任何失败只退 ⏳，不翻组判定）：合并 shard
+        # 算行覆盖，随后清掉临时追面目录——finally 保证 matched==0 早退与
+        # KeyboardInterrupt 硬中断路径同样不残留（%TEMP% 卫生，M8-G3 的
+        # 沙盒泄漏教训）。
+        if cov_dir is not None:
+            try:
+                cov_pct, cov_got, cov_exec, cov_shards = \
+                    coverage_from_shards(cov_dir)
+            except Exception:  # noqa: BLE001 - 追面收尾失败不炸门
+                cov_pct = None
+            shutil.rmtree(cov_dir, ignore_errors=True)
+            cov_dir = None
 
     print()
     ran = [r for r in results if r[1] is not None]
@@ -862,9 +1163,9 @@ def main() -> int:
     print("六轴报告（蓝图 §4㉗ 工程成熟度 · ✅过 ⏳挂起/未跑 ❌未达——声明面，")
     print("  不翻全量门；差距如实列出，扩容/出数批落地前 ❌⏳ 是诚实值）")
     # 数量轴：collect 口径（判据行同口径）优先，缺席退执行面 Ran 合计并注明。
-    # 差距注记只打事实差距（评审必改 2026-11-27：「注记入 receipts」在此前
-    # 无任何写入方——打印文本许诺过的承诺必须有落笔路径，落笔批次落地前
-    # 撤回该半句，不把许诺当完成；差距本身照旧如实打印）。
+    # 差距注记照打（第 3 次重做裁决 2026-11-27：差距数字 + 上限参照 + 去向
+    # 三件齐）；「注记入 receipts」自本批起有落笔路径（write_coverage_receipt
+    # 的 count_axis 块）——许诺与写入方对齐。
     n_collect, collect_note = collect_count()
     n_ran = sum(ran_counts.values())
 
@@ -889,24 +1190,73 @@ def main() -> int:
     if fast_skipped:
         count_txt += "（--fast：%s 未计入）" % "/".join(sorted(fast_skipped))
     print("  数量        %s   判据 ≥3,000  %s%s" % (count_txt, mark, gap))
-    # ①红线必杀：冻结对账 + 守卫组（含 mutation——红线变异体必杀的执行面）。
+    # ①红线必杀：冻结对账 + 守卫组（含 mutation——红线变异体必杀的执行面）；
+    # 必杀率取 mutation 组输出「必测清单」行的实测数（N/N=100%），组没跑
+    # （-k）/解析不到就不带该尾注，不拿守卫绿冒充必杀率。
     if freeze_problems:
         redline_mark = "❌ 冻结对账失败（见上）"
     else:
         redline_mark = axis_mark(REDLINE_GUARD_GROUPS)
+    if "mutation" in kill_stats:
+        kc, kn = kill_stats["mutation"]
+        # 全数必杀（kn>0 且 kc==kn）：率读数出自组自身「必测清单」行，守卫组
+        # 红连坐（组内其他测试失败）不改率本身——红由守卫组 ❌ 单独显示。
+        # 原判据把「组红+kc==kn」接进 else，打出「必杀 100%（…非全数必杀）」
+        # 同屏互斥（评审必改 2026-12-03②，两轮挂账 P3）；kn==0（0/0 空表）
+        # 不进 100% 面，照旧落 else 的 0% 形。
+        if kn and kc == kn:
+            redline_mark += " ｜ 必杀 100%%（必测清单 %d/%d 实测）" % (kc, kn)
+        else:
+            redline_mark += (" ｜ 必杀 %.0f%%（必测清单 %d/%d，非全数必杀）"
+                             % (100.0 * kc / kn if kn else 0.0, kc, kn))
     print("  ①红线必杀   清单 v1 冻结✓（R1-R5·禁改 %d 尾段）  %s"
           % (len(REDLINE_V1_TOUCH_FORBIDDEN), redline_mark))
-    # ②-⑤ 按轴号定序打印（marks 先算，③coverage 无守卫组静态插行）：
+    # ②-⑤ 按轴号定序打印（marks 先算；②带 ×1,000 property 实跑读数）：
     marks = {axis: axis_mark(guards) for axis, guards in SIX_AXIS_GUARDS.items()}
-    print("  %-11s %s" % ("②crash 全写路径", marks["②crash 全写路径"]))
-    # ③coverage：stdlib-only 门内无 coverage 面，不可测即不可谎报——恒挂起
-    #   （评审必改 2026-11-27：「独立出数轴挂 receipts」撤回——同样无落笔
-    #   路径的许诺；留账口径与 registry ㉗ 判据行的 coverage 挂起注记一致
-    #   （蓝图 §4㉗ 实况留账 ④ 是 CI 面，coverage 挂起注记在 ㉗ 判据行）。
-    #   第 3 次重做裁决 2026-11-27：stdlib-only 无测量面是设计事实，不是欠账）。
-    print("  %-11s ⏳ 门内不测（stdlib-only 无测量面是设计事实，非欠账）——"
-          "判据 ≥90%%，待独立出数（⏳ 按留账照发）" % "③coverage")
-    print("  %-11s %s" % ("④历史缺陷回归 100%", marks["④历史缺陷回归 100%"]))
+    mark2 = marks["②crash 全写路径"]
+    if by_name.get("crash-x1000") and crash_trials:
+        mark2 += " ｜ ×%s property 组内实跑 PASS" % format(crash_trials, ",")
+    print("  %-11s %s" % ("②crash 全写路径", mark2))
+    # ③coverage：门内实测（第 7 次重做裁决 2026-12-03，⏳ 冻结解除）——stdlib
+    #   追面器注入非豁免 Python 组（sys.monitoring，退 settrace），子进程 shard
+    #   合并对 src 包代码对象行表算行覆盖；计时判据组免追（COV_EXEMPT_GROUPS，
+    #   追线会改判据量的墙钟），豁免面如实注记。测量值不足阈值如实 ❌（降档
+    #   协议：实测值+差距 pp+补齐行数三件齐，扩容去向=v3.5.1 扩容批首笔账，
+    #   与数量轴 ≥3,000 同批同指针；收分母凑百分比/为本项扩测试=owner 裁决
+    #   双拒），不可测（--no-cov/追面失败）如实 ⏳；回执按口径分窗落
+    #   evals/receipts/（全量）/receipts/subset/（子集），差距注记的落笔面。
+    full_face = not args.k and not fast_skipped
+    if cov_pct is None:
+        cov_why = "--no-cov 关闭" if args.no_cov else "追面不可用/无 shard"
+        print("  %-11s ⏳ 本轮未追面（%s）——判据 ≥90%%" % ("③coverage", cov_why))
+    else:
+        if cov_pct >= COV_THRESHOLD:
+            mark3 = "✅"
+        elif full_face:
+            # 补齐行数只对全量门口径有意义（子集差值不可外推成扩容账）。
+            needed = math.ceil(cov_exec * COV_THRESHOLD / 100.0) - cov_got
+            mark3 = ("❌（差距 -%.1fpp ≈ +%d 行；扩容列入 v3.5.1 候选"
+                     "=扩容批首笔账）" % (COV_THRESHOLD - cov_pct, needed))
+        else:
+            mark3 = "❌（差距 -%.1fpp；子集口径，不外推扩容账）" \
+                % (COV_THRESHOLD - cov_pct)
+        caliber = "全量门追面" if full_face else "子集口径（-k/fast，非全量）"
+        print("  %-11s 实测 %.1f%%（%s：%s/%s 行·%d shard）  判据 ≥90%%  %s"
+              % ("③coverage", cov_pct, caliber, format(cov_got, ","),
+                 format(cov_exec, ","), cov_shards, mark3))
+        print("  %-11s 豁免注记：计时判据组免追（%s）——追线改墙钟判据"
+              % ("", "/".join(sorted(COV_EXEMPT_GROUPS))))
+        # 口径披露（评审必改 2026-12-03③④）：crash-x1000 真进程档 14 案
+        # 孙进程 os._exit(67) 跳 atexit → shard 结构性丢失，crash 写路径行
+        # 系统性漏计（方向安全：虚低=❌更严）；node 形组不注入（无 Python
+        # 行可追）。
+        print("  %-11s 残余口径：crash-x1000 真进程档（os._exit 跳 atexit）"
+              "shard 结构性丢失=写路径行漏计（虚低方向）；node 形组不注入"
+              % ("",))
+    mark4 = marks["④历史缺陷回归 100%"]
+    if ran_counts.get("regress") and by_name.get("regress"):
+        mark4 += "（regress %d 测全绿）" % ran_counts["regress"]
+    print("  %-11s %s" % ("④历史缺陷回归 100%", mark4))
     print("  %-11s %s" % ("⑤方差协议（≥5 轮中位+全距）",
                           marks["⑤方差协议（≥5 轮中位+全距）"]))
     # ⑥fresh-clone：本轮墙钟是**代理口径**（评审必改 2026-11-27：registry ㉗
@@ -914,15 +1264,28 @@ def main() -> int:
     # 墙钟，不带标注时代理值冒充判据实测；双平台计时属 fresh-clone 专用
     # 跑，门内不产，如实带标）。第 3 次重做裁决 2026-11-27（唯一必改点）：
     # 代理口径按跑法分标——-k 过滤跑量的是子集墙钟，冒充「全量门墙钟」是
-    # 口径失真，只许标子集口径；全量跑才可标「当前树全量门墙钟」。
+    # 口径失真，只许标子集口径；全量跑才可标「当前树全量门墙钟」。fresh
+    # clone+安装+五步旅程的在门真证据=quickstart-check 组（安装前提的
+    # 验证面在 M8-G4-3 quickstart，评审口径括注同源），组绿时带读数。
     if args.k:
         proxy = "子集口径（-k: %s，非全量）" % args.k
     else:
         proxy = "当前树全量门墙钟"
+    if by_name.get("quickstart-check") and "quickstart-check" in journey_secs:
+        proxy += "；fresh-clone 安装+五步旅程门内实测 quickstart-check %.1fs" \
+                 % journey_secs["quickstart-check"]
     print("  %-11s 本轮 %.1fmin ≤ 30min 线（代理口径：%s，"
-          "非 fresh-clone 双平台实测）  %s"
+          "双平台计时未落）  %s"
           % ("⑥fresh-clone", elapsed / 60.0, proxy,
              "✅（代理）" if elapsed <= 1800 else "❌"))
+    # 测量回执（③coverage 实数 + 数量轴差距注记——「注记入 receipts」的
+    # 写入路径；写失败只降级为无回执，不改门判定）。
+    if cov_pct is not None:
+        write_coverage_receipt(cov_pct, cov_got, cov_exec, cov_shards,
+                               tuple(COV_EXEMPT_GROUPS),
+                               ("全量门追面" if full_face
+                                else "子集口径（-k/fast，非全量）"),
+                               n_collect, n_ran, full_face)
 
     print("全部通过 ✅" if all_green else "有失败 ❌")
     return 0 if all_green else 1
