@@ -87,11 +87,12 @@ RECEIPTS_KEEP = 50                        # 回执轮换窗口（tools/eval.py �
 
 # 宿主旗标摘除名单（evals/persona.py 同款）：dev 直跑时宿主 MEMORY_ECOLOGY_*
 # 旗标会把注入预算/检索带位拖出实测标定档。run() 启动即摘。
-_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
+_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
                   "MEMORY_ECOLOGY_SEARCH_BACKEND",
                   "MEMORY_ECOLOGY_TOKENIZER",
-                  "MEMORY_ECOLOGY_MODELS")
+                  "MEMORY_ECOLOGY_MODELS")   # 2026-12-07 评审必改：与
+                  # bench/eval/其余 evals 同摘 7 键（resolve_root 认 ECO_HOME）
 
 # ── 判据常数（改判据 = bump CRITERIA_VERSION；口径见模块 docstring）────
 
