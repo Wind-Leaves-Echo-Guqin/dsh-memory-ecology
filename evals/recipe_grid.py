@@ -50,7 +50,7 @@ for _p in (REPO / "src", REPO):
 import evals  # noqa: E402
 from memory_ecology import fts_index, ledger, paths, recipe  # noqa: E402
 
-_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
+_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                   "MEMORY_ECOLOGY_SIM_BACKEND")
 RUN_BASE: Path | None = None
 

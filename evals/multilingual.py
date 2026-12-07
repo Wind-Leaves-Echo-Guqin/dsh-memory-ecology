@@ -29,10 +29,12 @@ bump CRITERIA_VERSION）：
      tokenize.load_bridge 从沙盒 JSON 真装（fail-open 契约在真实路径上
      过一遍，不只靠桩）。
 
-**检索口径（接线前注记）**：检索词经 tokenize.terms（㊶ 可插拔位本体）产出、
-跨语档再过 expand_terms；排序复用 retrieve.score 单源（与 retrieve.search 同
-一个打分函数）正分降序。retrieve.terms 收编接线（M1 收尾项）后本套件判据不
-改——接线日 tokenize.terms 即 retrieve.terms 的实现。判定零 LLM（词面名次）。
+**检索口径（2026-12-03 起为接线后口径）**：检索词经 tokenize.terms（㊶ 可插
+拔位本体）产出、跨语档再过 expand_terms；排序复用 retrieve.score 单源（与
+retrieve.search 同一个打分函数）正分降序。retrieve.terms 收编接线已落（当日
+红队终审②收口：旧 retrieve.terms 只认 \\u4e00-\\u9fff，纯 kana 查询在生产
+检索零词面）——接线日 tokenize.terms 即 retrieve.terms 的实现，本套件判据
+不改、判据值自此可迁移到生产路径。判定零 LLM（词面名次）。
 
 红线（同 evals/persona）：宿主 MEMORY_ECOLOGY_* 旗标启动即摘（分词档由本套
 件逐腿显式指配，宿主旗标会把对照表带位拖漂）；既有 .eco 根拒绝；commit
@@ -63,7 +65,7 @@ RECEIPTS_KEEP = 50                        # 回执轮换窗口（tools/eval.py �
 
 # 宿主旗标摘除名单（evals/persona.py 同款；TOKENIZER 在列——它由本套件逐腿
 # 显式指配，宿主残留值会把 off 腿的「默认档」口径与对照表带位一起拖漂）。
-_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
+_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
                   "MEMORY_ECOLOGY_SEARCH_BACKEND",
                   "MEMORY_ECOLOGY_TOKENIZER",

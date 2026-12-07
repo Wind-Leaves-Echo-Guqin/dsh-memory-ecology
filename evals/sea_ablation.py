@@ -90,7 +90,7 @@ from evals import harness_judge  # noqa: E402
 from memory_ecology import (  # noqa: E402
     fts_index, ledger, paths, recipe, root as rootmod, sea, store)
 
-_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
+_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
                   "MEMORY_ECOLOGY_SEARCH_BACKEND",
                   "MEMORY_ECOLOGY_TOKENIZER",

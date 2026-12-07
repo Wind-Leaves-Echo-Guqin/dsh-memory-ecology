@@ -87,7 +87,7 @@ RECEIPTS_KEEP = 50                        # 回执轮换窗口（tools/eval.py �
 # 宿主旗标摘除名单（evals/instinct.py main 同款）：dev 直跑时宿主
 # MEMORY_ECOLOGY_* 旗标会把检索档位拖出实测标定档。run() 启动即摘（官方
 # 分发路在 tools/eval.py 已摘，此处幂等）。
-_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
+_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
                   "MEMORY_ECOLOGY_SEARCH_BACKEND",
                   "MEMORY_ECOLOGY_TOKENIZER",

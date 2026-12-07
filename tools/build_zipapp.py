@@ -264,15 +264,17 @@ def cold_start_bench(pyz: Path) -> dict:
 def _stripped_env(home: Path) -> dict:
     """子进程 env 卫生（红线 1/2，与 quickstart_check._child_env 同口径）。
 
-    六键同摘（v3.5.0 纪律「五 runner 同批预摘净」，评审必改 2026-11-27：本
+    七键同摘（v3.5.0 纪律「五 runner 同批预摘净」，评审必改 2026-11-27：本
     工具原四键——本工具就是冷启动计时面，TOKENIZER/MODELS 宿主 env 流入
     会复刻「改行为、账无标注」失败类，与 bench/eval/ablation 的
-    _ENV_ROOT_KEYS 同批补齐）+ DSH_HOME 指进沙盒（评审必改 2026-12-01：宿主
-    DSH_HOME 原样流入会经 paths._config_file_path/measure.session_dirs 指到
-    用户 ~/.dsh 的根指针与会话源，违反同批自立的 env 纪律红线 2「绝不触碰
-    用户 ~/.dsh」——quickstart_check 同款先例）。"""
+    _ENV_ROOT_KEYS 同批补齐；2026-12-07 评审必改再补 ECO_HOME——resolve_root
+    自 2026-12-06 认插件侧根指针且优先于配置文件）+ DSH_HOME 指进沙盒
+    （评审必改 2026-12-01：宿主 DSH_HOME 原样流入会经
+    paths._config_file_path/measure.session_dirs 指到用户 ~/.dsh 的根指针与
+    会话源，违反同批自立的 env 纪律红线 2「绝不触碰用户 ~/.dsh」——
+    quickstart_check 同款先例）。"""
     env = dict(os.environ)
-    for k in ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
+    for k in ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
               "MEMORY_ECOLOGY_SIM_BACKEND", "MEMORY_ECOLOGY_SEARCH_BACKEND",
               "MEMORY_ECOLOGY_TOKENIZER", "MEMORY_ECOLOGY_MODELS"):
         env.pop(k, None)

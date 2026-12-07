@@ -67,7 +67,7 @@ sys.path.insert(0, str(REPO))
 from memory_ecology import fts_index, paths, retrieve, store  # noqa: E402
 from memory_ecology.cli import main as cli_main  # noqa: E402
 
-_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
+_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                   "MEMORY_ECOLOGY_SIM_BACKEND", "MEMORY_ECOLOGY_SEARCH_BACKEND")
 
 SEED = 20261114               # 固定随机种子（可重复）

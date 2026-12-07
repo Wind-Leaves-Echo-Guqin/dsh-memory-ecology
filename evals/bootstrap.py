@@ -74,13 +74,16 @@ from memory_ecology import (  # noqa: E402
     bootstrap, fts_index, gates, gitops, ledger, packs, paths, recipe, store)
 from memory_ecology import root as rootmod  # noqa: E402
 
-_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
+_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
                   "MEMORY_ECOLOGY_SEARCH_BACKEND",
                   "MEMORY_ECOLOGY_TOKENIZER",
                   "MEMORY_ECOLOGY_MODELS")           # 同 bench/eval/dream-delta：
                                                      # 宿主旗标会把三档拖进同
                                                      # 一档位外的未知面——启动即摘
+                                                     # （2026-12-07 评审必改：
+                                                     # ECO_HOME 与 bench/eval 7 键
+                                                     # 同名单）
 RUN_BASE: Path | None = None
 RECEIPTS_KEEP = 50                        # 回执轮换窗口（tools/eval.py 同款口径）
 

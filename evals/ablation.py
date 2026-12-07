@@ -76,7 +76,7 @@ from evals import receipts as receipts_contract  # noqa: E402  (契约单源在 
 from evals import recipe_grid  # noqa: E402  (冻结数据面的三形条目构建单源在彼处)
 from memory_ecology import fts_index, ledger, paths, recipe, retrieve, similarity, store  # noqa: E402
 
-_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
+_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
                   "MEMORY_ECOLOGY_SEARCH_BACKEND",
                   "MEMORY_ECOLOGY_TOKENIZER",

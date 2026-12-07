@@ -47,7 +47,10 @@ MIT，一批审计）真实问题×真实 haystack×官方金证据标注；deci
 training/train_{ranker,decider}.py docstring。**顶格态判读**（2026-11-24 评
 审必改④，替换旧红旗条款「精确率=1.0 顶格态不再出现」——该条款与 v2 实跑
 conflict/merge 精确率=1.0 正面相撞）：nDCG 面带真实错误质量（heldout 实测
-RRF-only 0.654 → 重排 0.778，无满分顶格）；decide 的 conflict/merge
+RRF-only 0.6540 → 重排 0.7344（/3 冻结档终值，lift +12.31%，无满分顶格；
+修前注记 0.778/+18.95% 系 17 题金证据被切出池的考场不完整数、已随 featurize
+池修复撤销（CHANGELOG 2026-11-24），2026-12-03 本行对齐删除）；decide 的
+conflict/merge
 精确率=1.0 是**可解释的终态而非红旗**——⑤ 判例的裁决语义挂在生产元数据
 前置字段（claim_type/独立来源数），特征读得到标签语义、heldout 按判例切
 分不泄漏，keep 类 0.92 带错误质量为证（口径 notes 同声明）；若 keep 类也
@@ -80,7 +83,7 @@ from evals import harness_judge  # noqa: E402
 from training import freeze_retrieval_logs as freeze  # noqa: E402
 from training import train_decider, train_ranker  # noqa: E402
 
-_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
+_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
                   "MEMORY_ECOLOGY_SEARCH_BACKEND",
                   "MEMORY_ECOLOGY_TOKENIZER",

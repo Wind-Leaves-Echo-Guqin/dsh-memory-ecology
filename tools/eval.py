@@ -62,18 +62,22 @@ from memory_ecology import paths, store  # noqa: E402
 from memory_ecology.cli import main as cli_main  # noqa: E402
 from memory_ecology import retrieve  # noqa: E402
 
-_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
+_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
                   "MEMORY_ECOLOGY_SEARCH_BACKEND",
                   "MEMORY_ECOLOGY_TOKENIZER",
-                  "MEMORY_ECOLOGY_MODELS")           # v3.5.0 检索面旗标（同 bench.py：
-                                                     # 宿主旗标指挥评测档位——曾致回执
-                                                     # 硬钉 mode=fts 却真跑 scan；旗标
-                                                     # 启动即摘 + mode 实跑自证双侧收口。
-                                                     # TOKENIZER/MODELS 读取面已存在
-                                                     # （tokenize.backend()/similarity
-                                                     # 模型根）而消费方未接线，接线当天
-                                                     # 会复刻同款失败类，预摘净）
+                  "MEMORY_ECOLOGY_MODELS")           # 根指针 + v3.5.0 检索面旗标
+                                                     # （同 bench.py：宿主旗标
+                                                     # 指挥评测档位——曾致回执
+                                                     # 硬钉 mode=fts 却真跑 scan；
+                                                     # 旗标启动即摘 + mode 实跑自证
+                                                     # 双侧收口。2026-12-07 评审
+                                                     # 必改：ECO_HOME 同摘，名单
+                                                     # 与 quickstart_check 7 键
+                                                     # 同款。TOKENIZER/MODELS
+                                                     # 读取面已存在而消费方未接线，
+                                                     # 接线当天会复刻同款失败类，
+                                                     # 预摘净）
 
 RUN_BASE: Path | None = None
 

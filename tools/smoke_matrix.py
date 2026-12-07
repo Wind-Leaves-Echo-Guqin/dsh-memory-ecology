@@ -66,7 +66,7 @@ REPO = HERE.parent
 # 子进程一律摘宿主根指针（红线 1，同 compliance_audit._STRIPPED_ENV：防账本串门）。
 # 六键同摘（v3.5.0 纪律「五 runner 同批预摘净」，评审必改 2026-11-27：本工具
 # 原四键——TOKENIZER/MODELS 是冷启动计时面的宿主 env 敞口，与 bench 同批补齐）
-_STRIPPED_ENV = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
+_STRIPPED_ENV = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                  "MEMORY_ECOLOGY_SIM_BACKEND", "MEMORY_ECOLOGY_SEARCH_BACKEND",
                  "MEMORY_ECOLOGY_TOKENIZER", "MEMORY_ECOLOGY_MODELS")
 

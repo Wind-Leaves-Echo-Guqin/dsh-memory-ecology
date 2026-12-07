@@ -73,7 +73,7 @@ from memory_ecology import (config, decay, dream, handoff, inject,  # noqa: E402
                             ledger, paths, poignancy, retrieve, root as rootmod,
                             store)
 
-_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
+_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                   "MEMORY_ECOLOGY_SEARCH_BACKEND",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
                   "MEMORY_ECOLOGY_TOKENIZER",

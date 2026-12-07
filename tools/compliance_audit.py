@@ -71,7 +71,7 @@ TEST_TIMEOUT_S = 300        # 与 run_tests.py 各组超时同档
 RECEIPTS_TIMEOUT_S = 900    # eval 套件是重命令，默认不实跑，实跑给足余量
 
 # 红线 1（同 tools/eval.py）：测试/回执子进程一律摘宿主根指针，防账本串门。
-_STRIPPED_ENV = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
+_STRIPPED_ENV = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                  "MEMORY_ECOLOGY_SIM_BACKEND", "MEMORY_ECOLOGY_SEARCH_BACKEND")
 
 _OUTPUT_TAIL_CHARS = 400    # 报告只带测试输出的尾段作证据，整份 stdout 太重

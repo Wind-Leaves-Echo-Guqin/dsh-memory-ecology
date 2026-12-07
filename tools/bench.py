@@ -155,14 +155,21 @@ ITERS_FAST = 5           # 毫秒级 target 的计时迭代数
 ITERS_TIER = 3           # hit 大档（50k/200k）的计时迭代数（单查询 ~0.5s）
 ITERS_MICRO = 3          # 微基准批次数（批内再循环 N 次折算单次）
 
-_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
+_ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
                   "MEMORY_ECOLOGY_SEARCH_BACKEND",
                   "MEMORY_ECOLOGY_TOKENIZER",
-                  "MEMORY_ECOLOGY_MODELS")   # v3.5.0 检索面旗标（TOKENIZER/MODELS
-                                             # 读取面已存在而消费方未接线——接线
-                                             # 当天会复刻「宿主 env 改行为、账无
-                                             # 标注」失败类，预摘净；同 eval/ablation）
+                  "MEMORY_ECOLOGY_MODELS")   # 根指针（2026-12-07 评审必改：
+                                             # paths.resolve_root 自 2026-12-06
+                                             # 也认插件侧 ECO_HOME 且优先于
+                                             # 配置文件——名单漏摘 = 宿主 env
+                                             # 仍可改判据根；7 键与
+                                             # quickstart_check 同款）+ v3.5.0
+                                             # 检索面旗标（TOKENIZER/MODELS
+                                             # 读取面已存在而消费方未接线——
+                                             # 接线当天会复刻「宿主 env 改行为、
+                                             # 账无标注」失败类，预摘净；同
+                                             # eval/ablation）
 
 RUN_BASE: Path | None = None
 _READ_SB: "Sandbox | None" = None
