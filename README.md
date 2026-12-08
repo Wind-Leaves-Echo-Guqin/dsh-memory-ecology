@@ -65,13 +65,13 @@ run_tests.py               # 一条命令跑完全部测试
 ## 装（一条命令）
 
 ```powershell
-dsh plugin --profile <profile> add link:D:/work/dsh-memory-ecology/plugin
+dsh plugin --profile <profile> add link:<本仓>/plugin
 
 # 可选：配数据根（不配就用 %LOCALAPPDATA%\dsh\memory-eco，首次自动建）
 # ~/.dsh/profiles/<profile>/cordis.patch.yml:
 #   - id: eco-memory
 #     config:
-#       rootPath: D:/work/_eco_proto_root
+#       rootPath: <你的数据根目录>
 #       catalogLimit: 20
 #       catalogMaxChars: 600
 ```
@@ -83,15 +83,19 @@ dsh plugin --profile <profile> add link:D:/work/dsh-memory-ecology/plugin
 ## 看（观测舱）
 
 ```powershell
-# GUI 真源在 companion 仓库（C:/Users/qy160/dsh-memory-ecology）的 integrations/gui-v3；
-# 由同目录 integrations/gui/eco_gui.py 起服务（8788，默认入口即 gui-v3）：
-#   cd C:/Users/qy160/dsh-memory-ecology
-#   python integrations/gui/eco_gui.py --eco-root <根>
+# 观测舱 = integrations/（服务层 gui + 前端 gui-v3，随本仓发布）。
+# 前端先构建一次（Node 18+）：
+#   cd integrations/gui-v3
+#   npm install
+#   npm run build
+# 然后起服务（8788，默认入口即 gui-v3）：
+#   cd ../gui
+#   python eco_gui.py --eco-root <你的数据根>
 #   # → http://127.0.0.1:8788/
 ```
 
 核心视图：**四门实况**（哪个门死了、死了多久）/ 圈的视角 / 注入观测 / 成本面板 /
-记忆包 / 圈管理 / 急救箱 / 动作日志（gui-v3 共 18 个视图，全清单见 companion 仓
+记忆包 / 圈管理 / 急救箱 / 动作日志（观测舱 v5 共 23 个注册视图，全清单见
 `integrations/gui-v3/README.md`）。
 
 - 只绑 `127.0.0.1`、端口占用自动上扫、Host 头**精确**校验（防 DNS rebinding）；
