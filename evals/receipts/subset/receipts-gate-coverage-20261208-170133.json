@@ -1,0 +1,34 @@
+{
+ "schema": "eco-gate-coverage-receipt/1",
+ "measured_at": "2026-12-08T17:01:33",
+ "caliber": {
+  "threshold": 90.0,
+  "denominator": "src/memory_ecology/**/*.py 代码对象行表",
+  "exempt_groups": [
+   "bench-guardrail",
+   "build-zipapp",
+   "eval-multihop",
+   "eval-persona",
+   "mutation",
+   "quickstart-check",
+   "serve",
+   "smoke-matrix"
+  ],
+  "note": "子集口径（-k/fast，非全量）"
+ },
+ "totals": {
+  "coverage_pct": 9.33,
+  "executed_lines": 1912,
+  "executable_lines": 20486,
+  "shards": 2,
+  "gap_pp": 80.67,
+  "gap_lines_to_threshold": 16526,
+  "gap_note": "扩容列入 v3.5.1 候选=扩容批首笔账（收分母/本项扩测试均 owner 裁决拒）"
+ },
+ "count_axis": {
+  "threshold": 3000,
+  "gate_ran": 16,
+  "collect": 1636,
+  "gap_note": "差距 -1,364；ai-memory 7,800；扩容列入 v3.5.1 候选"
+ }
+}

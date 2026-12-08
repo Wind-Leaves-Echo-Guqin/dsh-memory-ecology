@@ -39,7 +39,7 @@
        放行；实施落地后已翻 False，现在是纯 enforcement——该开关只在
        下一轮契约基线重抓时才允许再动。）
 
-双仓同步（防漂移）：本文件与镜像仓（C:/Users/qy160/dsh-memory-ecology 的
+双仓同步（防漂移）：本文件与镜像仓（C:/Users/user/dsh-memory-ecology 的
 core/tests/test_sa_contract.py）是同一契约的两份副本，**golden 单源在本仓**。
 剥掉 SA-CONTRACT-DIVERGENCE 标记段后两份必须逐字节一致；对拍/同步跑
 本仓 `python tools/sync_sa_contract.py --check`（不一致即退出码 1）。
@@ -76,7 +76,7 @@ TEXT_GLOBAL = "全局圈候选：契约基线第二条"
 
 # 基线临时目录与根（出现在 golden 里的那些；归一化在双侧各自替换成 <tempRoot>）。
 # 基线布局：<tmp>/root（生态根）与 <tmp>/proj（路由用项目目录，root 的兄弟目录）。
-BASELINE_TMP = r"C:\Users\qy160\AppData\Local\Temp\eco-contract-5jFYBMem"
+BASELINE_TMP = r"C:\Users\user\AppData\Local\Temp\eco-contract-5jFYBMem"
 BASELINE_ROOT = BASELINE_TMP + r"\root"
 
 # ── golden 基线（2026-11-12 抓取，含逐字节 captures；wire 原文）────────
@@ -84,13 +84,13 @@ BASELINE_ROOT = BASELINE_TMP + r"\root"
 # golden[0]（init）必须抓在全新根上的第一次 init（fresh:true）。
 GOLDEN = [
     (["init"], 0,
-     '{"ok":true,"root":"C:\\\\Users\\\\qy160\\\\AppData\\\\Local\\\\Temp\\\\'
+     '{"ok":true,"root":"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\Temp\\\\'
      'eco-contract-5jFYBMem\\\\root","root_id":"a32bc762b72b56e9","schema_version":1,'
      '"fresh":true,"readonly":false,"version":"3.4.1","python":"3.13.13"}',
      True),
     (["route", "--cwd", "<tempRoot>/proj/sub/dir"],
      0,
-     '{"ok":true,"cwd":"C:/Users/qy160/AppData/Local/Temp/eco-contract-5jFYBMem/'
+     '{"ok":true,"cwd":"C:/Users/user/AppData/Local/Temp/eco-contract-5jFYBMem/'
      'proj/sub/dir","scope":"projdemo"}',
      True),
     (["catalog"], 0,
@@ -105,15 +105,15 @@ GOLDEN = [
     (["l1"], 0,
      '{"ok":true,"budget_chars":1500,"inject_text":"","truncated":false,'
      '"omitted_sections":0,'
-     '"memory":{"exists":false,"file":"C:\\\\Users\\\\qy160\\\\AppData\\\\Local\\\\'
+     '"memory":{"exists":false,"file":"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\'
      'Temp\\\\eco-contract-5jFYBMem\\\\root\\\\memories\\\\MEMORY.md","entries":0,'
      '"chars":0,"lines":[],"sections":[]},'
-     '"user":{"exists":false,"file":"C:\\\\Users\\\\qy160\\\\AppData\\\\Local\\\\'
+     '"user":{"exists":false,"file":"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\'
      'Temp\\\\eco-contract-5jFYBMem\\\\root\\\\memories\\\\USER.md","entries":0,'
      '"chars":0,"summary":"","sections":[]},"total_chars":0}',
      True),
     (["health"], 0,
-     '{"ok":true,"root":"C:\\\\Users\\\\qy160\\\\AppData\\\\Local\\\\Temp\\\\'
+     '{"ok":true,"root":"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\Temp\\\\'
      'eco-contract-5jFYBMem\\\\root","version":"3.4.1","readonly":false,'
      '"status":"warn","notes":['
      '"门② 配额巩固 空转：账本里一行都没有——这一门从未运行过",'

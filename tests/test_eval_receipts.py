@@ -443,8 +443,8 @@ class TestCommittedSamples(unittest.TestCase):
         self.assertIsNone(
             hit("来源 https://huggingface.co/datasets/x 的 LFS oid；见 "
                 "http://example.com/a?page=2&q=C"))
-        self.assertEqual(hit("file:///C:/Users/qy160/x.json"), "C:/")
-        self.assertEqual(hit(r"C:\Users\qy160\AppData\Local\Temp"), "C:\\")
+        self.assertEqual(hit("file:///C:/Users/user/x.json"), "C:/")
+        self.assertEqual(hit(r"C:\Users\user\AppData\Local\Temp"), "C:\\")
         self.assertIsNotNone(hit(r"\\server\share\eco"))   # UNC 必拦
 
 

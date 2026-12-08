@@ -2,7 +2,7 @@
 """双仓 sa 契约测试防漂移（评审三轮残余必改 #2）。
 
 tests/test_sa_contract.py 有两份副本：本仓（D 仓，**golden 单源**）与镜像仓
-（缺省 C:/Users/qy160/dsh-memory-ecology 的 core/tests/test_sa_contract.py）。
+（缺省 <home>/dsh-memory-ecology 的 core/tests/test_sa_contract.py，可用 --mirror 改指）。
 两份曾只靠注释里的人工待办维系，已实际漂移过一次（镜像侧漏 golden[6]、
 文件头停留在「此刻预期红」与 ROLE_PENDING=False 自相矛盾）。本工具把同步
 变成可执行对账，不再依赖人眼：
@@ -32,7 +32,7 @@ import sys
 from pathlib import Path
 
 D_SIDE = Path(__file__).resolve().parent.parent / "tests" / "test_sa_contract.py"
-MIRROR_DEFAULT = Path("C:/Users/qy160/dsh-memory-ecology/core/tests/test_sa_contract.py")
+MIRROR_DEFAULT = Path.home() / "dsh-memory-ecology" / "core" / "tests" / "test_sa_contract.py"
 
 BEGIN = ">>> SA-CONTRACT-DIVERGENCE"
 END = "<<< SA-CONTRACT-DIVERGENCE"

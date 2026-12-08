@@ -62,7 +62,7 @@ H4 是假修**（§五）。这与项目自己在 CHANGELOG 里留过的「声�
 
 **当前风险状态：未引爆。** 生产 profile（`desktop`）**没有挂载本插件**，唯一挂载点是隔离 profile `eco-proto`，生产数据根 `eco.db` 的 `gate_log` / `hit` / `candidate` 三张表都是 0 行。**但一旦按 README 的方式挂到真实 profile 并指向真实旧库，S1 与 S2 会立即触发。**
 
-> **第二轮补充**：`desktop` profile 挂的是**另一个插件** `eco-note`（指向 `C:/Users/qy160/AppData/Local/hermes`），与本仓库不是同一套。本仓库仍无生产挂载点。
+> **第二轮补充**：`desktop` profile 挂的是**另一个插件** `eco-note`（指向 `<home>\AppData\Local\hermes`），与本仓库不是同一套。本仓库仍无生产挂载点。
 >
 > **但 S13/S14/S23 与挂载无关**：它们是工具和 GUI 的缺陷，只要有人跑 `tools/measure.py`
 > 或打开观测舱就会触发。**S14 尤其危险——它不需要挂载插件，也不需要写权限。**
@@ -708,7 +708,7 @@ candidate 表行数  = 30     ← INSERT OR IGNORE 挡住了
 - `OPS.md:135` 说 `MEMORY_ECOLOGY_ROOT` 定根。实测**插件根本读不到它**：
 
   ```
-  插件 resolveRoot({ MEMORY_ECOLOGY_ROOT:'D:/plugin-test-MER' })  -> C:\Users\qy160\AppData\Local\dsh\memory-eco
+  插件 resolveRoot({ MEMORY_ECOLOGY_ROOT:'D:/plugin-test-MER' })  -> `<home>\AppData\Local\dsh\memory-eco`
   插件 resolveRoot({ ECO_HOME:'D:/plugin-test-HOME' })            -> D:/plugin-test-HOME
   核心 paths.resolve_root()  只认 MEMORY_ECOLOGY_ROOT（ECO_HOME 无效）
   ```
@@ -1354,7 +1354,7 @@ GUI 服务端**已审**（含 3 个副作用文件）；GUI 前端 300KB **已�
 |---|---|---|
 | `README.md` | 审查期间**被外部改动**：HEAD 的 `v3.2.0` 标题改成 `v3.2.2`，并新增 4 行版本轴说明 | 报告里所有 `README.md:NN` 已按**新行号**校正（原 `:102`→`:106`、`:46`→`:50`、`:131-139`→`:135-142`） |
 | `CHANGELOG.md` | 会话开始前即为 `M`（未提交） | 与本次审查无关 |
-| **第二棵同名树** `C:\Users\qy160\dsh-memory-ecology\core\` | 存在，且 `gates.py` 等文件**哈希与本树不同** | 已逐文件核对：`gates.py`/`root.py`/`store.py`/`paths.py`/`cli.py`/`retrieve.py`/`config.py` **内容完全相同**，差异仅为**行尾（CRLF vs LF）**。故本报告对 `src/` 的全部结论对两棵树同时成立 |
+| **第二棵同名树** `<home>\dsh-memory-ecology\core\` | 存在，且 `gates.py` 等文件**哈希与本树不同** | 已逐文件核对：`gates.py`/`root.py`/`store.py`/`paths.py`/`cli.py`/`retrieve.py`/`config.py` **内容完全相同**，差异仅为**行尾（CRLF vs LF）**。故本报告对 `src/` 的全部结论对两棵树同时成立 |
 
 **这对复核的影响**：如果你在本报告落盘后再改这些文件，行号可能再次偏移。
 **复核时请以「符号名 + 代码内容」为准，不要只信行号**——本报告的每条结论都附了可搜索的

@@ -109,7 +109,7 @@ dsh plugin --profile <profile> add link:<本仓>/plugin
 ## 自检
 
 ```powershell
-cd D:/work/dsh-memory-ecology
+cd <本仓根>
 python run_tests.py               # 全量（core/plugin/compat/regress/equiv/concurrency/stability/mutation）
 python run_tests.py --fast        # 跳过变异与并发（改代码时的快反馈）
 

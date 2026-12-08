@@ -9,15 +9,16 @@
 
 ```powershell
 # ① 装（一条命令，装完就能用）
-dsh plugin --profile <你的profile> add link:D:/work/dsh-memory-ecology/plugin
+dsh plugin --profile <你的profile> add link:<本仓根>/plugin
 
 # ② 看（人类观测舱，只绑本机回环）
-# GUI 真源：companion 仓库（C:/Users/qy160/dsh-memory-ecology）的 integrations/gui-v3，
-# 服务由同目录 integrations/gui/eco_gui.py 提供（8788，默认入口即 gui-v3）
-cd C:/Users/qy160/dsh-memory-ecology; python integrations/gui/eco_gui.py --eco-root <根>
+# 观测舱 = integrations/（随本仓发布，v3.5.0-pre 起 GUI 转正为发布物）
+# 前端先构建：cd integrations/gui-v3 && npm install && npm run build
+# 服务：integrations/gui/eco_gui.py（8788，默认入口即 gui-v3）
+cd <本仓根>/integrations/gui; python eco_gui.py --eco-root <根>
 
 # ③ 自检（改完代码/怀疑不对时）
-cd D:/work/dsh-memory-ecology; python run_tests.py
+cd <本仓根>; python run_tests.py
 ```
 
 **不需要**：装 cron / 设环境变量 / 建数据根 / 装 Python 依赖（核心只用标准库）。

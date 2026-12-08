@@ -40,10 +40,10 @@ const FIRST_BATCH = `{
       "display_name": "dsh 记忆生态开发",
       "match": {
         "cwd_prefix": [
-          "D:/work/dsh-memory-ecology",
-          "C:/Users/qy160/dsh-memory-ecology",
-          "C:/Users/qy160/qq-gateway",
-          "C:/Users/qy160/eco-ops-live"
+          "<repo>",
+          "<home>/dsh-memory-ecology",
+          "<home>/qq-gateway",
+          "<home>/eco-ops-live"
         ]
       },
       "budget_chars": 800,
@@ -53,7 +53,7 @@ const FIRST_BATCH = `{
       "id": "quant-lab",
       "display_name": "量化实验室",
       "match": {
-        "cwd_prefix": ["D:/work/quant-lab"]
+        "cwd_prefix": ["<dev>/quant-lab"]
       },
       "budget_chars": 600,
       "catalog_limit": 16

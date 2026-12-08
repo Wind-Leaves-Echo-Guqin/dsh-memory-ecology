@@ -141,7 +141,7 @@ PY = sys.executable
 # COMPANION_ABS 同址；对账钉（tests/test_groups_integrity.py）从本模块导入此
 # 常量对 companion 索引对账，不另写第二份路径字面量。
 COMPANION = Path(os.environ.get("ECO_COMPANION_ROOT")
-                 or "C:/Users/qy160/dsh-memory-ecology")
+                 or Path.home() / "dsh-memory-ecology")
 
 
 def _bootstrap() -> None:
@@ -623,14 +623,14 @@ GROUPS = [
     # bench-guardrail 先例给足（1200，判红不炸在超时）。
     ("crash-x1000", [PY, str(REPO / "evals" / "crash.py")], REPO, 1200),
 ]
-# 观测舱测试（2026-12-02 起挂入上方 gui-logs/gui-views/gui-perf 三组）：GUI
-# 真源是 companion 仓库（C:/Users/qy160/dsh-memory-ecology）的
-# `integrations/gui-v3`（Vite/React，构建产物 dist 不入库），runner 跨仓指向
-# 该仓（注册面 × git 索引对账钉对跨仓引用换 companion 索引对账，见
-# tests/test_groups_integrity.py）。这里曾经有一组 `gui` 指向本仓库的 `gui/`
-# （我一度把服务端复制过来，目标错了），那份已归档到
-# `_archive/gui-wrong-target-v0.4/`，测试组同步移除——留着它只会指向一个
-# 不存在的目录并超时（实测 300s 超时）。
+# 观测舱测试（2026-12-02 起挂入上方 gui-logs/gui-views/gui-perf 三组）：
+# v3.5.0-pre 起 GUI 转正为发布物，判据面树内化——`integrations/gui-v3`
+#（Vite/React，构建产物 dist 不入库）与 `integrations/gui` 服务层随本仓
+# 发布，三组锚本仓（原跨仓锚 companion 仓退役；注册面 × git 索引对账钉的
+# companion 兜底机制保留，见 tests/test_groups_integrity.py）。这里曾经
+# 有一组 `gui` 指向本仓库的 `gui/`（我一度把服务端复制过来，目标错了），
+# 那份已归档到 `_archive/gui-wrong-target-v0.4/`，测试组同步移除——留着
+# 它只会指向一个不存在的目录并超时（实测 300s 超时）。
 
 # ── 红线清单 v1 冻结面（蓝图 §4㉗「红线清单 v1 先于变异实现冻结」的执行点）──
 # 判定单源在 src/memory_ecology/redline.py（清单 v1：R1-R5，契约=只增不改名）；
