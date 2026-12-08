@@ -178,7 +178,7 @@ class Root:
             # 单文件读走 store 透明挂点（2026-11-20 评审必改 2）：vault 根上
             # detail 单文件经 recover fallback 收编成密文后，直连 read_text
             # 会把 fm+gAAAA token 当正文读出（cmd_load/门④ merge/contradiction
-            # /dedup/distill_md 全部经本方法取单条）。strict + OSError → None：
+            # /distill_md 全部经本方法取单条）。strict + OSError → None：
             # 与下方 damage_reason 同一口径——损坏条目不假装可读。
             try:
                 text = store.md_read(self.path, p, strict=True)

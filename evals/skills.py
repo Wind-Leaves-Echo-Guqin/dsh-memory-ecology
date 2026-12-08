@@ -52,7 +52,7 @@ replay_tasks，查询共享任务干、措辞为新任务），
 版本化（v2 草案 supersedes T1 + 扩形包含）；pending 不进召回面 + 负查询零
 召回 + 负样本不成簇；空源蒸馏 ok 零提案。
 
-红线（同 evals/dedup / tools/eval.py）：既有 .eco 根拒绝；commit fail-fast；
+红线（同 tools/eval.py）：既有 .eco 根拒绝；commit fail-fast；
 receipts 契约单源 evals/schema.json，不过校验不落地；回执轮换 RECEIPTS_KEEP。
 **limit 不消费**：语料=冻结切片小集，无切片语义——limit 非 None 显式
 ValueError（不假装修剪），正式口径恒跑全量。
@@ -217,7 +217,7 @@ def _skill_baseline(corpus: Path, sk: dict) -> dict:
 # ── 主跑（判据账在 criteria；P/R 与重放表在 rate_table 侧位）───────────
 
 def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
-    """⑬ 蒸馏 P/R + 任务重放 eval 的编程入口（分发契约同 evals.dedup.run）。
+    """⑬ 蒸馏 P/R + 任务重放 eval 的编程入口（分发契约同外部套件 run）。
 
     - ``root``：沙盒根。既有 .eco 根拒绝（本套件 init/distill/review 是就地
       写，误传生产根=写坏面，同 tools/eval.py 护栏）。
@@ -469,7 +469,7 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
 
 def render_markdown(record: dict) -> str:
     """replay 表 → markdown（人工可读档；None 记 '-'，不编 0——
-    evals.dream_delta.render_markdown 同款纪律）。"""
+    render_markdown 同款纪律）。"""
     fmt = lambda v: "-" if v is None else ("%.4f" % v if isinstance(v, float)
                                            else str(v))
     lines = ["| task | template | 召回 | baseline 字符 | guided 字符 |"
@@ -486,7 +486,7 @@ def render_markdown(record: dict) -> str:
 
 def _prune_receipts(d: Path, keep: int) -> int:
     """回执轮换：d 下 receipts-*.json 按 mtime 只留最近 keep 份，返回删除数
-    （tools/eval.py:208-225 / evals/dedup.py 同款口径——tools 非 package、
+    （tools/eval.py:208-225 同款口径——tools 非 package、
     跨目录单源 import 不成立，执行体以口径注释对账，改动必须同步；排序按
     mtime 不按文件名）。只碰 receipts-*.json，其余文件绝不触碰。"""
     files = sorted(d.glob("receipts-*.json"), key=lambda p: p.stat().st_mtime)

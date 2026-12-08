@@ -426,7 +426,7 @@ def md_read(root, f: Path, strict: bool = False) -> str:
     不在乎一次 parents 探测）。
 
     调用方：root.item 单文件读——cmd_load/门④ merge（gates.py:380-383）/
-    contradiction/dedup/distill_md 全部经 root.item 取单条。此前 root.item
+    contradiction/distill_md 全部经 root.item 取单条。此前 root.item
     直连 paths.read_text（vault.py「未挂」清单登记面）：recover fallback 把
     detail/ 明文收编成密文后，这些消费点会把 fm+gAAAA token 当正文读出
     （cmd_load 直吐 token、merge 拿 token 当 old/new 全文）——评审实测同族

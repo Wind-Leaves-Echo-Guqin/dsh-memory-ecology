@@ -20,10 +20,9 @@
     ``<root>/configs/eco.toml`` 的 ``[evolve]`` 段（threshold.merge →
     MERGE_THRESHOLD，**唯一今天就有活消费者**的键，config.get 直读）。
   · **propose-only 默认**：``run_cycle``/``apply`` 的 ``auto`` 缺省 False——
-    提案只入 dream_queue（㊲ 通道，job=JOB，claim-once 消费同 instinct 日落
-    提案先例），config 与 durable 面**零写入**；生效（apply）必须显式
-    ``auto=True``（人审后的 opt-in 形态），缺省时 apply 拒绝执行并如实返回
-    propose-only 说明。
+    提案只落 ``evolve_log`` 过程账（人审对读面），config 与 durable 面**零
+    写入**；生效（apply）必须显式 ``auto=True``（人审后的 opt-in 形态——
+    显式携 diff），缺省时 apply 拒绝执行并如实返回 propose-only 说明。
 
 **为什么过程账不进 ledger_events**（R4 纪律，instinct_signal 同款先例）：
 治理账只有 ledger_events 一张，其 action 枚举由 CHECK 约束烘进建表世代——
@@ -65,11 +64,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import config as _config
-from . import decay, dream, paths, proclock, recipe, retrieve, store
+from . import decay, paths, proclock, recipe, retrieve, store
 
 SCHEMA = "evolve/1"               # 机制面版本（applied.json schema 键同源）
-JOB = "evolve-config"             # dream_queue 命名空间（㊲ propose-only 通道）
-QUEUE_KIND = "config-diff"        # dream_queue 提案 kind（三族共用，族入 evidence）
 STEPS = ("propose", "guard", "apply", "measure", "rollback")
 FAMILIES = ("recipe", "decay", "threshold")
 
@@ -81,7 +78,6 @@ EPS_REGRESSION = 1e-9
 # 多样性约束：单提案 diff 至多动的旋钮数（候选网格是单旋钮 delta，此闸
 # 只对显式传入的 candidates 生效）。
 MAX_DIFF_KNOBS = 2
-_QUEUE_CAPS = (80, 200, 400)      # dream_queue 三列截断口径（instinct 同形）
 
 _EVOLVE_DIR = ".eco/evolve"
 _APPLIED_FN = "applied.json"
@@ -117,7 +113,7 @@ def _v_num_min(minimum):
         if not math.isfinite(f):
             # NaN/±inf fail-fast：NaN 的比较恒 False 会穿透下界闸（nan<min
             # 不成立→放行），进快照/零回归判据后比较全失效（守卫判据中毒）。
-            # 暴露面：显式 candidates 入参 + dream_queue 的 canon diff
+            # 暴露面：显式 candidates 入参的 canon diff
             # （json.loads 默认接受 NaN 字面量）。
             raise EvolveError("%s：必须是有限数，实得 %r" % (where, v))
         if f < minimum:
@@ -505,7 +501,7 @@ _LOG_SCHEMA = (
 
 
 def ensure(conn) -> bool:
-    """evolve_log 建表（幂等；dream.ensure 同款纪律——失败 False，调用方
+    """evolve_log 建表（幂等；失败 False，调用方
     如实报 unavailable，绝不带病写）。"""
     if conn is None:
         return False
@@ -537,7 +533,7 @@ def _log(conn, step: str, proposal_id: str, *, diff: dict | None,
 def history(conn, proposal_id: str | None = None,
             step: str | None = None) -> list[dict]:
     """过程账读口（rowid 序 = 时间序）：全账或按提案/按步过滤。表缺席 → []
-    （观测面 fail-open，同 dream.stats 纪律）。"""
+    （观测面 fail-open，同遥测纪律）。"""
     if conn is None:
         return []
     q = ("SELECT rowid, ts, step, proposal_id, diff, train, holdout, "
@@ -570,34 +566,6 @@ def history(conn, proposal_id: str | None = None,
     return out
 
 
-# ── dream_queue 通道（propose-only 提案队列；instinct 日落提案同款）────
-
-def _enqueue(conn, proposal_id: str, diff: dict, evidence: str) -> int:
-    """提案入 dream_queue（INSERT OR IGNORE 幂等）。返回实插行数。"""
-    cur = conn.execute(
-        "INSERT OR IGNORE INTO dream_queue(key, job, kind, subject_id, target, "
-        "evidence, status, created_at) VALUES (?,?,?,?,?,?,'pending',?)",
-        (proposal_id, JOB, QUEUE_KIND, _canon(diff)[:_QUEUE_CAPS[0]],
-         ",".join(sorted(KNOBS[p]["family"] for p in diff))[:_QUEUE_CAPS[1]],
-         evidence[:_QUEUE_CAPS[2]], paths.now()))
-    return int(cur.rowcount or 0)
-
-
-def pending(conn) -> list[dict]:
-    """待人审提案（job=JOB、status=pending）——人审 apply 面的读口。"""
-    if conn is None:
-        return []
-    try:
-        rows = conn.execute(
-            "SELECT key, kind, subject_id, target, evidence, created_at "
-            "FROM dream_queue WHERE job=? AND status='pending' ORDER BY rowid",
-            (JOB,)).fetchall()
-    except sqlite3.Error:
-        return []
-    return [dict(zip(("proposal_id", "kind", "diff_canon", "families",
-                      "evidence", "created_at"), r)) for r in rows]
-
-
 # ── 五步闭环 ─────────────────────────────────────────────────────────
 
 def _score(evaluate, state: dict, where: str, key: str) -> float:
@@ -622,7 +590,8 @@ def propose(root, *, evaluate, candidates=None, eps: float = EPS_REGRESSION) -> 
          过拟合），选 train 严格最优（并列按 diff 规范串定序，确定性）；
       2. **guard**：held-out 零回归（候选相 holdout ≥ 基线相 holdout − eps）
          + 多样性约束（diff 宽度 ≤ MAX_DIFF_KNOBS，显式候选在入口已挡）。
-         过守卫 → 提案入 dream_queue（人审 apply）；不过 → 只落账不入队。
+         过守卫 → 提案落账（人审对读 evolve_log 后显式携 diff apply）；
+         不过 → 只落 reject 账行。
 
     ``evaluate(state) -> {"train": float, "holdout": float}`` 由调用方注入
     （分数口径是判据面的事，机制不解释；非有限值 fail-closed——见
@@ -686,7 +655,6 @@ def propose(root, *, evaluate, candidates=None, eps: float = EPS_REGRESSION) -> 
             proclock.release(rp, "gate")
         account["verdict"] = "no-candidate"
         account["proposal_id"] = ""
-        account["queued"] = False
         return account
 
     pid = paths.fingerprint("evolve", SCHEMA, best["canon"])
@@ -708,7 +676,7 @@ def propose(root, *, evaluate, candidates=None, eps: float = EPS_REGRESSION) -> 
         # connect 在 try 内（评审必改，2026-11-24）：抛错时 finally 在场，
         # gate 锁不滞留（同上 idle 分支——measure/apply/rollback 同构先例）。
         conn = root.connect()
-        if not ensure(conn) or not dream.ensure(conn):
+        if not ensure(conn):
             return {**account, "ok": False, "error": "evolve-tables-unavailable"}
         verdict = "pass" if zero_reg else "reject"
         _log(conn, "propose", pid, diff=best["diff"], train=best["train"],
@@ -717,19 +685,6 @@ def propose(root, *, evaluate, candidates=None, eps: float = EPS_REGRESSION) -> 
         _log(conn, "guard", pid, diff=best["diff"], holdout=cand_hold,
              baseline_holdout=base_hold, verdict=verdict,
              note="zero-regression gate (held-out)")
-        if zero_reg:
-            evidence = ("evolve 五步闭环 propose 面提案（train=%.4f→%.4f, "
-                        "holdout=%.4f 守卫过）；diff=%s——人审 apply（默认 "
-                        "propose-only，显式 auto=True 生效）"
-                        % (base_train, best["train"], cand_hold, best["canon"]))
-            _enqueue(conn, pid, best["diff"], evidence)
-            # queued 的账 = 队列里确有本提案的 pending 行（重放幂等时
-            # INSERT OR IGNORE 实插 0 行，但队列在场上——不能记「未入队」）
-            account["queued"] = bool(conn.execute(
-                "SELECT COUNT(*) FROM dream_queue WHERE key=? AND "
-                "status='pending'", (pid,)).fetchone()[0])
-        else:
-            account["queued"] = False
         conn.commit()
     finally:
         if conn is not None:
@@ -742,16 +697,16 @@ def propose(root, *, evaluate, candidates=None, eps: float = EPS_REGRESSION) -> 
     return account
 
 
-def apply(root, *, diff=None, proposal_id=None, auto: bool = False,
+def apply(root, *, diff, auto: bool = False,
           reviewer: str = "", note: str = "") -> dict:
     """生效面（五步闭环第三步）。**默认 auto=False = 拒绝执行**（propose-only
     默认断言的机制面）：零写入，返回 propose-only 说明——生效必须显式
     ``auto=True``（人审后的 opt-in 形态）。
 
-    auto=True 时：diff 来自显式入参或 dream_queue 待审提案（proposal_id）；
-    校验 → 快照 prev_state（apply 前全相——measure 回滚的基准）→ durable
-    写回（applied.json + eco.toml threshold 键）→ 消费队列行（pending→done，
-    claim-once：非 pending 一律拒绝）→ 落 apply 账行。持「gate」锁。
+    auto=True 时：diff 为显式入参（人审对读 evolve_log 提案行后携 diff
+    opt-in）；校验 → 快照 prev_state（apply 前全相——measure 回滚的基准）→
+    durable 写回（applied.json + eco.toml threshold 键）→ 落 apply 账行。
+    持「gate」锁。
     """
     rp = _root_path(root)
     if _readonly(root):
@@ -761,9 +716,9 @@ def apply(root, *, diff=None, proposal_id=None, auto: bool = False,
                 "detail": "默认 propose-only（人审 apply）：本面零写入；确认"
                           "生效请显式 auto=True（蓝图㊲：全自动需显式 opt-in）",
                 "exit": 2}
-    if (diff is None) == (proposal_id is None):
-        return {"ok": False, "error": "diff-xor-proposal-id",
-                "detail": "diff 与 proposal_id 二选一", "exit": 2}
+    if diff is None:
+        return {"ok": False, "error": "diff-required",
+                "detail": "生效必须显式携 diff（propose 账行的候选）", "exit": 2}
     lock = proclock.acquire(rp, "gate")
     if not lock.get("ok"):
         return {"ok": False, "locked": True, "holder": lock.get("holder"),
@@ -771,54 +726,19 @@ def apply(root, *, diff=None, proposal_id=None, auto: bool = False,
     conn = None
     try:
         conn = root.connect()
-        if not ensure(conn) or not dream.ensure(conn):
+        if not ensure(conn):
             return {"ok": False, "error": "evolve-tables-unavailable"}
-        queued_row = None
-        if proposal_id is not None:
-            row = conn.execute(
-                "SELECT status, subject_id FROM dream_queue WHERE key=? AND job=?",
-                (proposal_id, JOB)).fetchone()
-            if row is None:
-                return {"ok": False, "error": "proposal-not-found",
-                        "proposal_id": proposal_id, "exit": 2}
-            if row[0] != "pending":
-                return {"ok": False, "error": "proposal-not-pending",
-                        "proposal_id": proposal_id, "status": row[0], "exit": 2}
-            try:
-                diff = json.loads(row[1])
-            except ValueError:
-                return {"ok": False, "error": "proposal-evidence-corrupt",
-                        "proposal_id": proposal_id, "exit": 2}
-            queued_row = proposal_id
         try:
             diff = _validate_diff(diff, "apply")
         except EvolveError as exc:
             return {"ok": False, "error": "diff-invalid", "detail": str(exc),
                     "exit": 2}
-        if proposal_id is not None:
-            # 提案身份与内容绑定对账（评审必改，2026-11-24）：key 是
-            # fingerprint("evolve", SCHEMA, _canon(diff))（propose 队列路同式
-            # 构造）——队列行的 subject_id 只被当 diff 消费而不校验时，同 id
-            # 换内容的入队行会整段跳过 held-out 守卫直接写盘（探针实证：
-            # key=原 diff 指纹 + subject_id 换载荷 → ok=True 且 eco.toml 被
-            # 写入从未过守卫的值；evolve_config.apply 的 diff-tampered 判据
-            # 同款防御纵深，evolve_config.py:419）。账行 diff 也只作展示面，
-            # 不作凭据——身份对账就是内容凭据（_canon 排序键跨进程稳定）。
-            expect = paths.fingerprint("evolve", SCHEMA, _canon(diff))
-            if proposal_id != expect:
-                return {"ok": False, "error": "proposal-id-tampered",
-                        "proposal_id": proposal_id,
-                        "detail": "队列行 subject_id 与提案身份指纹不一致"
-                                  "（同 id 换内容的入队行不许消费）", "exit": 2}
         prev_applied = _read_applied(root)
         prev_state = snapshot(root)
-        pid = proposal_id or paths.fingerprint("evolve", SCHEMA, _canon(diff))
+        pid = paths.fingerprint("evolve", SCHEMA, _canon(diff))
         files = _write_state(root, diff, prev_applied=prev_applied,
                              proposal_id=pid, applied_by=reviewer,
                              prev_state=prev_state)
-        if queued_row:
-            conn.execute("UPDATE dream_queue SET status='done' "
-                         "WHERE key=? AND status='pending'", (queued_row,))
         _log(conn, "apply", pid, diff=diff, verdict="applied",
              note="by=%s %s" % (store.one_line(reviewer) or "reviewer",
                                 store.one_line(note)))
@@ -959,8 +879,8 @@ def run_cycle(root, *, evaluate, candidates=None, auto: bool = False,
         return out
     if not auto:
         return out
-    pid = out["proposal_id"]
-    ap = apply(root, proposal_id=pid, auto=True, reviewer=reviewer, note=note)
+    ap = apply(root, diff=out["proposal"]["diff"], auto=True,
+               reviewer=reviewer, note=note)
     out["apply"] = ap
     if not ap.get("ok"):
         out["ok"] = False

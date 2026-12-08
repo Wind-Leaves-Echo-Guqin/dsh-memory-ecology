@@ -16,7 +16,7 @@ M8-G2-4）。
     即拒（version-mismatch，零写入）：两个编辑窗口并发时，后到的提案拿着
     旧相来翻状态会把先到窗口的编辑整个踩掉（check-then-act 的版本错位在
     写点显式炸响，而不是静默覆盖）。CAS 与写者锁（proclock「gate」，与
-    四门/dream/skills.review 同一位写者排队）各管一段：锁串行化**写入**，
+    四门/skills.review 同一位写者排队）各管一段：锁串行化**写入**，
     CAS 拒绝**逻辑错位**——锁内竞态窗已收口，锁外（提案落单到裁决之间
     的人审时间窗）的漂移只有 CAS 拦得住。
   · **terminal states（记 reason）**：approved/rejected 是终态——终态提案
@@ -48,7 +48,7 @@ M8-G2-4）。
 edit-approve）。处置：编辑生效走 gate1 ``UPDATE`` 行（内容变更的既有动作，
 rel 触发器/门③ 增量按既有口径消费——编辑在账面上与门① UPDATE 归属变更
 同形可审计）；提案自身的生命周期账（propose/裁决/拒收）落**本模块私有账**
-``.eco/review/inbox_log.jsonl``（append-only JSONL，dream_queue 的「提案
+``.eco/review/inbox_log.jsonl``（append-only JSONL，「提案
 工作台不是账」同款口径——私有遥测不进 ledger_events），单写入方（gate 锁）
 下追加，读面全量重放。
 """

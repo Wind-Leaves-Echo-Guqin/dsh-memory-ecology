@@ -81,7 +81,7 @@ POOL = 24                # rerank 池深（基线 top-POOL ∪ 全部相关文�
 RIDGE_LAMBDA = 1e-4      # L2 正则（pairwise GD 收尾项）
 GD_EPOCHS = 400          # pairwise 全批 GD 轮数（零随机，逐字节可复现）
 GD_LR = 1.0              # GD 步长（梯度已按对数归一）
-EMBED_DIM = 256          # vec_cos 探针的特征哈希维度（evals/dedup hash_embed 同款）
+EMBED_DIM = 256          # vec_cos 探针的特征哈希维度（特征哈希同款）
 NDCG_K = 5               # 蓝图 ㉛ 判据窗口
 _CODE_RE = re.compile(r"[A-Z][A-Z0-9]{5,}")   # 实体锚码（cooccur 探针锚）
 

@@ -480,7 +480,7 @@ def _run_arm(root: Path, tasks: list[dict], base: list[dict], arm: str) -> dict:
             "sandbox_root": str(root)}
 
 
-# ── run（分发契约同 evals.contradictions.run / evals.dream_delta.run）──
+# ── run（分发契约同 evals.contradictions.run）────────────────────────
 
 def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
     """⑱ 内部任务集 v1 eval 的编程入口（外部套件分发契约）。

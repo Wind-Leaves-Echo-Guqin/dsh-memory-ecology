@@ -35,7 +35,7 @@ corpus sha 与 commit/dirty 双锚入回执，不做跨时点恒等主张）；F
 **冻结合成替身**（dataset_sha256 只覆盖冻结面：F 档字面量+三张任务表），
 dataset_placeholder=true 指冻结面，caliber_notes 分账两档口径。
 
-红线（同 tools/eval.py / evals.dream_delta）：进程启动即摘 MEMORY_ECOLOGY_*
+红线（同 tools/eval.py）：进程启动即摘 MEMORY_ECOLOGY_*
 根指针 + 临时 DSH_HOME；沙盒临时目录、atexit 兜底清理（成功路径与失败早退
 都走到，--keep 反向摘除保留）；既有 .eco 根拒绝（本套件 init/ingest/integrate
 是就地写）；receipts 字段契约单源 evals/schema.json，不过契约的回执不落地；
@@ -78,7 +78,7 @@ _ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
                   "MEMORY_ECOLOGY_SEARCH_BACKEND",
                   "MEMORY_ECOLOGY_TOKENIZER",
-                  "MEMORY_ECOLOGY_MODELS")           # 同 bench/eval/dream-delta：
+                  "MEMORY_ECOLOGY_MODELS")           # 同 bench/eval：
                                                      # 宿主旗标会把三档拖进同
                                                      # 一档位外的未知面——启动即摘
                                                      # （2026-12-07 评审必改：
@@ -221,7 +221,7 @@ def _build_fixture_repo(base: Path) -> Path:
 
 
 def _load_universe(root: Path) -> list[dict]:
-    """detail → 检索宇宙行形（evals.dream_delta 同款：FTS rebuild/_row 吃
+    """detail → 检索宇宙行形（FTS rebuild/_row 吃
     顶层 id/kind；检索宇宙过滤在 retrieve 核内）。"""
     items = store.load_detail(root / "memories" / "detail")
     for it in items:
@@ -301,7 +301,7 @@ def _ingest_tier(root: Path, collected: dict, tasks: list[dict],
 # ── 入口（tools/eval.py 外部套件分发的编程面 + 直跑 CLI）────────────────
 
 def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
-    """㊵ 团队冷启动 eval 的编程入口（分发契约同 evals.dream_delta.run）。
+    """㊵ 团队冷启动 eval 的编程入口（分发契约同外部套件 run）。
 
     - ``root``：沙盒根。既有 .eco 根拒绝（本套件 init/ingest/integrate/git
       init 是就地写，误传生产根=写坏面，同 tools/eval.py 护栏）；R 档/F 档/
@@ -525,7 +525,7 @@ def render_markdown(record: dict) -> str:
 
 def _prune_receipts(d: Path, keep: int) -> int:
     """回执轮换：d 下 receipts-bootstrap-*.json 按 mtime 只留最近 keep 份，返回
-    删除数（tools/eval.py:208-225 / evals/dream_delta.py 同款口径——tools 非
+    删除数（tools/eval.py:208-225 同款口径——tools 非
     package、跨目录单源 import 不成立，执行体以口径注释对账；glob 收窄到本套件
     前缀，排序按 mtime 不按文件名）。只碰回执，其余文件绝不触碰。"""
     files = sorted(d.glob("receipts-bootstrap-*.json"), key=lambda p: p.stat().st_mtime)
@@ -574,7 +574,7 @@ def main() -> int:
         print("❌ %s" % exc, file=sys.stderr)
         if a.keep:
             # 早退分支先于 --keep 处理 return——失败沙盒同样尊重 --keep
-            #（evals/dream_delta main 同款：atexit unregister 幂等）。
+            #（main 同款：atexit unregister 幂等）。
             atexit.unregister(_cleanup_run_base)
             print("沙盒保留在：%s" % RUN_BASE, file=sys.stderr)
         return 1

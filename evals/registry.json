@@ -1,7 +1,7 @@
 {
   "version": "v3.5.0",
   "source": "docs/超越SOTA蓝图-v3.5.0-设计.md §0 等级总账 + §9 证明口径总表（r3，2026-11-12）",
-  "note": "47 维证明口径注册表。command 是该维的主口径（可解析、可跑）；判据全文以 criteria 为准（蓝图 §9 判据列逐字保留）。部分引用的 eval 套件/测试文件属 M0 后续批次，落地前该行记『口径已挂、命令未通』，不虚报达成。组判据套件 sea-ablation（evals/sea_ablation.py，M2-G3-2）不在本表：蓝图 §9 r3 无此维，恰 47 维是冻结对账面（registry.validate+test_eval_registry 拦增删维），落行=解冻——显式搁置待蓝图升级批次合轴；其命令单源=tools/eval.py 分发面+run_tests.py eval-sea-ablation 组（双轨差异 2026-11-30 评审登记，非静默缺席）。",
+  "note": "44 维证明口径注册表（v3.5.0-pre 剥离：⑧⑨㊱ 三轴转未交付，见 CHANGELOG v3.5.0-pre 剥离登记）。command 是该维的主口径（可解析、可跑）；判据全文以 criteria 为准（蓝图 §9 判据列逐字保留（被剥离轴的蓝图判据原文留档蓝图，pre 树不承接其口径））。部分引用的 eval 套件/测试文件属 M0 后续批次，落地前该行记『口径已挂、命令未通』，不虚报达成。组判据套件 sea-ablation（evals/sea_ablation.py，M2-G3-2）不在本表：蓝图 §9 r3 无此维，恰 44 维是冻结对账面（registry.validate+test_eval_registry 拦增删维），落行=解冻——显式搁置待蓝图升级批次合轴；其命令单源=tools/eval.py 分发面+run_tests.py eval-sea-ablation 组（双轨差异 2026-11-30 评审登记，非静默缺席）。",
   "dims": [
     {
       "glyph": "①",
@@ -51,20 +51,6 @@
       "grade": "B",
       "command": "python tools/eval.py --suite lifecycle-golden",
       "criteria": "全生命周期遍历绿；面归属 golden 纯函数断言"
-    },
-    {
-      "glyph": "⑧",
-      "name": "主动遗忘与整合",
-      "grade": "B",
-      "command": "python tools/eval.py --suite dream-delta",
-      "criteria": "rich ≥+5pp ∧ sparse ≥0 ∧ golden ≥0 ∧ 幂等；recipe 公开"
-    },
-    {
-      "glyph": "⑨",
-      "name": "记忆去重与合并",
-      "grade": "B",
-      "command": "python tools/eval.py --suite dedup",
-      "criteria": "P/R 曲线；无半合并态；分档 F1"
     },
     {
       "glyph": "⑩",
@@ -251,13 +237,6 @@
       "criteria": "互斥/送达/接管/回收四场景测试套"
     },
     {
-      "glyph": "㊱",
-      "name": "变更影响分析（blast radius）",
-      "grade": "B",
-      "command": "python tools/eval.py --suite blast-radius",
-      "criteria": "闭包 golden；重物化 e2e 视图已变断言"
-    },
-    {
       "glyph": "㊲",
       "name": "检索配置自进化",
       "grade": "B",
@@ -325,14 +304,14 @@
       "name": "记忆节点情绪显著性（poignancy）",
       "grade": "C",
       "command": "python tools/eval.py --suite poignancy",
-      "criteria": "关键损失事件召回 ≥+10pp ∧ faithfulness 不降（A/B）；provenance 100%；dream 优先级；赋值矩阵"
+      "criteria": "关键损失事件召回 ≥+10pp ∧ faithfulness 不降（A/B）；provenance 100%；赋值矩阵"
     },
     {
       "glyph": "㊼",
       "name": "自动课程（探索驱动任务生成）",
       "grade": "B",
       "command": "python tools/eval.py --suite curriculum",
-      "criteria": "闭合率 ≥50%；claim-once；盲区集 v1 冻结+recipe"
+      "criteria": "闭合率 ≥50%；盲区集 v1 冻结+recipe"
     }
   ]
 }

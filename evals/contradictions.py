@@ -18,8 +18,7 @@ frozen 族；recipe.md §8 的挂后继批注记由此落地）——本套件�
 **在场即对账、pending 如实记试跑口径**（协议 §0：冻结前出数不得据此宣称
 达成）、漂移拒跑。
 
-**机制替身条款（合成替身口径，同 evals.dedup 裁决替身 / dream-delta
-engine_wired 适配条款）**：蓝图 ⑤ 的真 lint 门（睡眠引擎作业）与真裁决接线
+**机制替身条款（合成替身口径）**：蓝图 ⑤ 的真 lint 门（睡眠引擎作业）与真裁决接线
 属后继批——本套件以**零 LLM 脚本探针**驱动三档出数：
   · 候选带：同台账锚分组（正文槽位形 ``《台账·锚》k=v；…``，recipe §3）；
   · lint 门：共享槽异值探针（真 lint 门接线后以**同一 golden** 断言，
@@ -42,7 +41,7 @@ engine_wired 适配条款）**：蓝图 ⑤ 的真 lint 门（睡眠引擎作业
 **可逆**：自动档取代必须可回滚——gates.restore_superseded 逐条复活入判据
 （蓝图 ⑤「自动档需 ≥2 独立来源印证前置+可逆+receipt」）。
 
-红线（同 tools/eval.py / evals.dedup）：进程启动即摘 MEMORY_ECOLOGY_* 根
+红线（同 tools/eval.py）：进程启动即摘 MEMORY_ECOLOGY_* 根
 指针 + 临时 DSH_HOME；沙盒临时目录、atexit 兜底清理；既有 .eco 根拒绝；
 receipts 字段契约单源 evals/schema.json，不过契约的回执不落地；commit 必填，
 git 不可得在跑题之前 fail-fast。
@@ -74,7 +73,7 @@ _ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
                   "MEMORY_ECOLOGY_SEARCH_BACKEND",
                   "MEMORY_ECOLOGY_TOKENIZER",
-                  "MEMORY_ECOLOGY_MODELS")      # 同 bench/eval/dedup：宿主旗标
+                  "MEMORY_ECOLOGY_MODELS")      # 同 bench/eval：宿主旗标
                                                 # 会把套件拖进档位外的未知面——
                                                 # 启动即摘
 RUN_BASE: Path | None = None
@@ -126,7 +125,7 @@ def parse_body(body: str) -> tuple[str, dict]:
 
 
 def _load_corpus() -> dict:
-    """冻结语料 → 校验后的装配（fail-closed，同 dream_delta._load_corpus 口径）。
+    """冻结语料 → 校验后的装配（fail-closed）。
 
     结构断言：≥100 场景（R5）、id/锚全库唯一、a 恒早于 b、标签枚举合法、
     期望 old/new 指向本场景条目、**空档守卫**（每类标签/每档裁决 ≥1——
@@ -191,9 +190,8 @@ def _load_corpus() -> dict:
 
 
 def corpus_sha256() -> tuple[str, str]:
-    """冻结语料的族级 sha256 + recipe 版本（evals.freeze 单源现算，同
-    dream_delta.corpus_sha256 口径；manifest 对账、receipts dataset_sha256
-    共用这一份）。"""
+    """冻结语料的族级 sha256 + recipe 版本（evals.freeze 单源现算；
+    manifest 对账、receipts dataset_sha256 共用这一份）。"""
     fam = freeze.freeze_family(DATASET, CORPORA_DIR)
     return fam["corpus_sha256"], fam["recipe_version"]
 
@@ -254,7 +252,7 @@ def _conflict(slots_a: dict, slots_b: dict) -> bool:
 
 
 def _seed(root: Path, entry: dict, ctype: str, now: float) -> None:
-    """语料条目 → detail 文件（生产形态 frontmatter，dream_delta/dedup 同款；
+    """语料条目 → detail 文件（生产形态 frontmatter；
     created 按 days_ago 回填过门③ 判 strong；类型/印证**双键并种**（2026-11-17
     评审跨批契约对齐）：
       · 生产形键 claim_type / session_count——机制层 contradiction.claim_type
@@ -288,7 +286,7 @@ def _snapshot_detail(root: Path) -> dict:
 
 
 def _load_items(root: Path) -> list[dict]:
-    """detail → 条目行形（dedup._load_items 同款 id/kind 补形）。"""
+    """detail → 条目行形（id/kind 补形）。"""
     items = store.load_detail(root / "memories" / "detail")
     for it in items:
         it.setdefault("id", (it.get("fm") or {}).get("id") or it.get("name") or "")
@@ -514,7 +512,7 @@ def _run_mode(root: Path, mode: str, scenarios: list[dict],
             "sandbox_root": str(root)}
 
 
-# ── run（分发契约同 evals.dedup.run / evals.dream_delta.run）────────────
+# ── run（分发契约）──────────────────────────────────────────────────
 
 def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
     """⑤ 场景库 v1 eval 的编程入口（外部套件分发契约）。
@@ -666,7 +664,7 @@ def render_markdown(record: dict) -> str:
 
 def _prune_receipts(d: Path, keep: int) -> int:
     """回执轮换：d 下 receipts-*.json 按 mtime 只留最近 keep 份，返回删除数
-    （tools/eval.py:202-214 / evals/dedup.py 同款口径——tools 非 package、
+    （tools/eval.py:202-214 同款口径——tools 非 package、
     跨目录单源 import 不成立，执行体以口径注释对账，改动必须同步；排序按
     mtime 不按文件名）。只碰 receipts-*.json，其余文件绝不触碰。"""
     files = sorted(d.glob("receipts-*.json"), key=lambda p: p.stat().st_mtime)
@@ -708,7 +706,7 @@ def main() -> int:
     except (RuntimeError, ValueError) as exc:   # 语料失账/账不平/契约违约：转 ❌
         print("❌ %s" % exc, file=sys.stderr)
         if a.keep:
-            # 早退分支同样尊重 --keep（evals/dedup main 同款）
+            # 早退分支同样尊重 --keep（main 同款）
             atexit.unregister(_cleanup_run_base)
             print("沙盒保留在：%s" % RUN_BASE, file=sys.stderr)
         return 1

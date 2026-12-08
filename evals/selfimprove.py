@@ -340,10 +340,11 @@ def _run_five_step_task(root: rootmod.Root, items: list[dict], conn,
     if cyc.get("verdict") != "pass" or not pid:
         return {"task": t["id"], "accepted": False, "stage": "propose",
                 "why": "verdict=%r" % cyc.get("verdict")}
-    refuse = evolve.apply(root, proposal_id=pid)         # propose-only 默认拒
+    refuse = evolve.apply(root, diff=cyc.get("proposal", {}).get("diff"))
     propose_only_ok = (not refuse.get("ok")
                        and refuse.get("error") == "propose-only-default")
-    ap = evolve.apply(root, proposal_id=pid, auto=True,
+    ap = evolve.apply(root, diff=cyc.get("proposal", {}).get("diff"),
+                      auto=True,
                       reviewer=REVIEWER, note=pl.get("note") or REVIEW_NOTE)
     if not ap.get("ok"):
         return {"task": t["id"], "accepted": False, "stage": "apply",

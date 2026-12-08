@@ -13,7 +13,7 @@ propose-only 默认」。
                  （`..` 逃逸/反斜杠/盘符）与 gate（apply 面入口）。
   B 隔离跑套     patch_ci.ci()：红线先于建树（对抗补丁零套件执行）/
                  worktree 隔离（HEAD 快照 + 盖章）/全量套绿才入 review
-                 （绿路 dream_queue ㊹ 通道 staged-review）/套件红 rejected
+                 （staged-review 账行凭据）/套件红 rejected
                  /崩溃注入组复跑（-k 单串语义逐组）/账面三行（redline/
                  suite/crash）。
   C apply+回滚   propose-only 默认阀（C3 字面）/review 凭据账面裁定（无
@@ -126,19 +126,6 @@ class Base(unittest.TestCase):
             return patch_ci.history(conn, pid)
         finally:
             conn.close()
-
-    def queue_rows(self) -> list[dict]:
-        conn = ledger.open_ro(self.rp / "eco.db")
-        try:
-            return [dict(zip(("key", "job", "kind", "status"), r))
-                    for r in conn.execute(
-                        "SELECT key, job, kind, status FROM dream_queue "
-                        "WHERE job=?", (patch_ci.JOB,)).fetchall()]
-        except sqlite3.OperationalError:
-            return []   # 表未建（红路零入队——建表只在绿路入队前发生）
-        finally:
-            conn.close()
-
 
 # ── A 红线检查器（独立模块判定面）────────────────────────────────────────
 
@@ -398,8 +385,8 @@ class ARedline(Base):
 
 class BIsolatedCI(Base):
     def test_b1_green_patch_enters_review_with_ledger(self):
-        """全绿才可入 review：绿路 → state=review + dream_queue ㊹ 通道
-        pending 行 + 三段账（redline/suite+crash→apply staged-review）+
+        """全绿才可入 review：绿路 → state=review + staged-review 账行
+        + 三段账（redline/suite+crash→apply staged-review）+
         worktree 用后即清（worktree list 回单树）。"""
         rec = self.ci()
         self.assertTrue(rec["ok"], rec)
@@ -410,13 +397,11 @@ class BIsolatedCI(Base):
         stages = [r["stage"] for r in rows]
         self.assertEqual(stages, ["redline", "suite", "crash", "apply"], rows)
         self.assertEqual(rows[-1]["verdict"], "staged-review")
-        q = self.queue_rows()
-        self.assertTrue(q and q[0]["status"] == "pending", q)
         _rc, out, _err = gitops._git(self.rp, "worktree", "list")
         self.assertEqual(len(out.strip().splitlines()), 1, out)  # 只剩真身
 
-    def test_b2_red_suite_rejected_zero_queue(self):
-        """套件红 → rejected + suite 账行带 why + dream_queue 零入队
+    def test_b2_red_suite_rejected_no_staged_review(self):
+        """套件红 → rejected + suite 账行带 why + 零 staged-review 行
         （「全绿才可入 review」的反面钉住）。"""
         (self.rp / ".suite-red").write_text("x", encoding="utf-8")
         gitops._git(self.rp, "add", "-A")
@@ -428,8 +413,7 @@ class BIsolatedCI(Base):
         self.assertTrue(rec["why"].startswith("suite-rc:"), rec)
         rows = self.ci_log(self.prop["id"])
         self.assertEqual([r["stage"] for r in rows], ["redline", "suite"],
-                         rows)
-        self.assertEqual(self.queue_rows(), [])
+                         rows)   # 无 apply 段 = 零 staged-review 行
 
     def test_b3_isolation_worktree_gets_stamp_not_real_tree(self):
         """隔离语义：盖章落在 worktree（HEAD 快照），真身树零突变——绿路

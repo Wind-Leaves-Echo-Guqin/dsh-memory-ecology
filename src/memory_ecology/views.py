@@ -240,8 +240,8 @@ def materialize(root, view: str, scope: str | None = None) -> dict:
     这里请求哪个视图才物化哪个——任务不需要的组织面不付物化成本（㊺ 机制
     来源的字面义）。物化文件是派生面（整目录可删可重建，非第二真相源）；
     readonly 根照常回载荷、跳过落盘（written=False 如实带标，读面零写）。
-    index.json = 已物化视图清单（并集合并，视图名单排序定死——impact 视图
-    层「索引反向查」同形态，后继重物化接线消费它）。unknown view 原样透传
+    index.json = 已物化视图清单（并集合并，视图名单排序定死——重物化接线的
+    「索引反向查」同形态，后继接线消费它）。unknown view 原样透传
     payload 的 fail-closed 回执。
     """
     pl = payload(root, view, scope)
@@ -260,7 +260,7 @@ def materialize(root, view: str, scope: str | None = None) -> dict:
         paths.write_atomic(p, json.dumps(out, ensure_ascii=False))
         file = str(p)
         # index.json 并集合并（按需物化是增量动作，index 是累计清单——
-        # 重写丢视图 = impact 反向查漏报）
+        # 重写丢视图 = 反向查漏报）
         known: set = set()
         idx = d / "index.json"
         if idx.is_file():

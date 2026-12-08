@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""evals.registry —— 47 维证明口径注册表（v3.5.0 · M0 评测地基）。
+"""evals.registry —— 44 维证明口径注册表（v3.5.0-pre 剥离后 · M0 评测地基）。
 
 单源数据是同目录 ``registry.json``：与蓝图 ``docs/超越SOTA蓝图-v3.5.0-设计.md``
 的 §0 等级总账 / §9 证明口径总表逐行对齐（r3，2026-11-12），每维挂
 **命令 + 判据 + 等级** 三件。本模块只做三件事：
 
-  1. 加载 + 自校验（恰 47 维、字段齐全、等级合法、命令可 shlex 解析）；
+  1. 加载 + 自校验（恰 44 维、字段齐全、等级合法、命令可 shlex 解析）；
   2. 只读查询：``dims()`` / ``by_glyph()`` / ``grade_base()`` / ``grade_ledger()``；
   3. ``python evals/registry.py`` 打印人工核对表（等级账汇总 + 逐维命令）。
 
@@ -27,13 +27,14 @@ REGISTRY_PATH = Path(__file__).resolve().with_name("registry.json")
 # 蓝图 §9 出现过的全部等级写法（原样入账，不归一）。
 GRADES = ("A", "A*", "B", "B→A", "C")
 # 蓝图 §0 的维数账：A=6 / B=26 / C=15（B→A 记 B、A* 记 A，见 grade_base）。
-LEDGER_COUNTS = {"A": 6, "B": 26, "C": 15}
+# v3.5.0-pre 剥离后：B=26−3（⑧⑨㊱ 转未交付）=23；A=6 / C=15 不变。
+LEDGER_COUNTS = {"A": 6, "B": 23, "C": 15}
 # 注册表里允许的命令头（评测命令一律以解释器显式起手，不允许裸相对路径）。
 COMMAND_PROGRAMS = ("python",)
 # argparse 无值的开关（store_true）——校验「每个旗标都带值」时豁免。
 VALUELESS_FLAGS = {"--json", "--fast", "--no-mutation", "--keep"}
 
-EXPECTED_DIMS = 47
+EXPECTED_DIMS = 44
 
 
 class RegistryError(ValueError):
@@ -115,7 +116,7 @@ def main() -> int:
         except Exception:  # noqa: BLE001
             pass
     dims = load()
-    print(f"47 维证明口径注册表 · 单源 {REGISTRY_PATH.name}")
+    print(f"44 维证明口径注册表 · 单源 {REGISTRY_PATH.name}")
     for base, glyphs in grade_ledger().items():
         print(f"  {base}（{len(glyphs)}）: {''.join(glyphs)}")
     print()

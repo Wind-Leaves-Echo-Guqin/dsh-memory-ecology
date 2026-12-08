@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """evals/registry 一致性测试（v3.5.0 · M0 评测地基）。
 
-守三件事（对应工作项验收口径）：
-  1. **恰 47 行**：registry.json 恰 47 维、维标 ①…㊼ 不多不少不重不乱序；
+守三件事（对应工作项验收口径；v3.5.0-pre 剥离：⑧⑨㊱ 三轴转未交付，
+注册表收缩为 44 维——GLYPHS/GRADES/LEDGER 钉同步收缩，蓝图侧 §9 全表
+47 行保持原文不动，收缩只发生在 pre 注册表面）：
+  1. **恰 44 行**：registry.json 恰 44 维、维标 ①…㊼（除被剥离的 ⑧⑨㊱）
+     不多不少不重不乱序；
   2. **每行命令可解析**：shlex 拆得开、解释器起手、旗标要么无值要么带值；
   3. **等级账与蓝图 §0/§9 逐维一致**：蓝图是自然语言，机器读不了——所以这里
-     硬编码蓝图 r3（2026-11-12）的 §9 逐维等级与 §0 等级总账（A=6/B=26/C=15），
-     注册表任何一处漂移（改等级、改行序、增删维）都会被本文件拦下。
+     硬编码蓝图 r3（2026-11-12）的 §9 逐维等级与 §0 等级总账（A=6/B=23/C=15，
+     pre 收缩后口径），注册表任何一处漂移（改等级、改行序、增删维）都会被
+     本文件拦下。
 
 运行：python tests/test_eval_registry.py
 """
@@ -27,40 +31,41 @@ sys.path.insert(0, str(REPO))
 
 from evals import registry as reg  # noqa: E402
 
-# 蓝图 §9 的行序（①…㊼，47 个）。
+# 蓝图 §9 的行序（①…㊼；pre 收缩：⑧⑨㊱ 三轴转未交付不入表，44 个）。
 GLYPHS = (
-    "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
-    "㉑㉒㉓㉔㉕㉖㉗㉘㉙㉚㉛㉜㉝㉞㉟㊱㊲㊳㊴㊵㊶㊷㊸㊹㊺㊻㊼"
+    "①②③④⑤⑥⑦⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
+    "㉑㉒㉓㉔㉕㉖㉗㉘㉙㉚㉛㉜㉝㉞㉟㊲㊳㊴㊵㊶㊷㊸㊹㊺㊻㊼"
 )
 
 # 蓝图 §9 「等级」列逐维原值（含 A* 与 B→A 两种带修饰写法）。
 GRADES_S9 = {
     "①": "A", "②": "A", "③": "B", "④": "B", "⑤": "B", "⑥": "C",
-    "⑦": "B", "⑧": "B", "⑨": "B", "⑩": "B", "⑪": "B", "⑫": "C",
+    "⑦": "B", "⑩": "B", "⑪": "B", "⑫": "C",
     "⑬": "B", "⑭": "C", "⑮": "C", "⑯": "C", "⑰": "B", "⑱": "B→A",
     "⑲": "B", "⑳": "B", "㉑": "A", "㉒": "A*", "㉓": "A", "㉔": "A",
     "㉕": "C", "㉖": "B", "㉗": "C", "㉘": "B", "㉙": "B", "㉚": "B",
-    "㉛": "C", "㉜": "B", "㉝": "C", "㉞": "B", "㉟": "B", "㊱": "B",
+    "㉛": "C", "㉜": "B", "㉝": "C", "㉞": "B", "㉟": "B",
     "㊲": "B", "㊳": "C", "㊴": "B", "㊵": "B", "㊶": "C", "㊷": "C",
     "㊸": "B", "㊹": "C", "㊺": "C", "㊻": "C", "㊼": "B",
 }
 
-# 蓝图 §0 等级总账（r3）：A=6 / B=26 / C=15（A* 记 A、B→A 记 B）。
+# 蓝图 §0 等级总账（r3）：A=6 / B=26 / C=15（A* 记 A、B→A 记 B）；
+# pre 收缩后 B=23（⑧⑨㊱ 转未交付）。
 LEDGER_S0 = {
     "A": "①②㉑㉒㉓㉔",
-    "B": "③④⑤⑦⑧⑨⑩⑪⑬⑰⑱⑲⑳㉖㉘㉙㉚㉜㉞㉟㊱㊲㊴㊵㊸㊼",
+    "B": "③④⑤⑦⑩⑪⑬⑰⑱⑲⑳㉖㉘㉙㉚㉜㉞㉟㊲㊴㊵㊸㊼",
     "C": "⑥⑫⑭⑮⑯㉗㉝㊶㊷㊹㊻㉕㊳㉛㊺",
 }
 
 
 class TestRegistryShape(unittest.TestCase):
-    """口径一：registry 恰 47 行、行序与蓝图 §9 相同。"""
+    """口径一：registry 恰 44 行（pre 收缩口径）、行序与蓝图 §9 同构。"""
 
     def setUp(self):
         self.dims = reg.load()
 
-    def test_exactly_47_dims(self):
-        self.assertEqual(len(self.dims), 47)
+    def test_exactly_44_dims(self):
+        self.assertEqual(len(self.dims), 44)
 
     def test_glyph_order_matches_blueprint(self):
         self.assertEqual([d["glyph"] for d in self.dims], list(GLYPHS))
@@ -68,7 +73,7 @@ class TestRegistryShape(unittest.TestCase):
     def test_names_unique_nonempty(self):
         names = [d["name"] for d in self.dims]
         self.assertTrue(all(names))
-        self.assertEqual(len(set(names)), 47)
+        self.assertEqual(len(set(names)), 44)
 
 
 class TestCommandsParseable(unittest.TestCase):
@@ -131,7 +136,7 @@ class TestGradeLedger(unittest.TestCase):
     def test_ledger_counts(self):
         ledger = reg.grade_ledger()
         self.assertEqual({k: len(v) for k, v in ledger.items()},
-                         {"A": 6, "B": 26, "C": 15})
+                         {"A": 6, "B": 23, "C": 15})   # pre 收缩：B=26−3
 
     def test_grade_base_mapping(self):
         self.assertEqual(reg.grade_base("A*"), "A")

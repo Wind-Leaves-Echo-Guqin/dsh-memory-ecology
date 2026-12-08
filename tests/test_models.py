@@ -314,7 +314,7 @@ class TestWriteFace(Base):
     """pull 写面契约（2026-11-24 评审必改）：写者锁/安装段清理/取件字节上限。"""
 
     def test_pull_refuses_when_gate_held(self):
-        # 写者锁：gate 被持（四门/dream/backup 同一把）→ pull 零写入退出，
+        # 写者锁：gate 被持（四门/backup 同一把）→ pull 零写入退出，
         # 回执 locked:true（单写入方不变量 2，skills.distill 同款契约）。
         from memory_ecology import proclock
         gate = proclock.acquire(self.root.path, "gate")

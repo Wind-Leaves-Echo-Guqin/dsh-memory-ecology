@@ -1,7 +1,7 @@
-"""freeze —— 冻结语料 manifest 生成器（蓝图 ⑤⑧⑨⑯⑬㊼ 的「语料 v1 先冻结」前置 · M0-G2-3）。
+"""freeze —— 冻结语料 manifest 生成器（蓝图 ⑤⑯⑬㊼ 的「语料 v1 先冻结」前置 · M0-G2-3）。
 
 B 级维度的同轴超越主张，参照系=冻结自建语料（蓝图 §0 等级总账）——「冻结」的
-机器判据是 manifest：六族语料（协议见同目录 ``freeze_protocol.md``，构造要求见
+机器判据是 manifest：四族语料（协议见同目录 ``freeze_protocol.md``，构造要求见
 ``recipe_spec.md``）逐文件 sha256 + 族级 corpus_sha256 + recipe 版本，全部登记在
 ``evals/corpora/manifest.json``。
 
@@ -26,16 +26,16 @@ from pathlib import Path
 
 # ── 族注册表（单源；套件名同串见 tests/test_freeze_manifest.py 互证）──────
 
-# 六族语料。deliver 取蓝图 §5 里程碑表的冻结交付行（M3：⑤场景库/⑨语料 + ⑧双档门；
-# M5：⑯ PII 红队集 v1（2026-11-18 M5-G1 评审必改补登记——登记前出数按试跑口径
-# 的协议 §0 前置自此满足）；M7：⑬㊼语料 v1 冻结交付）。族名=语料目录名=
-# evals/registry.json 对应维 --suite 值；唯一例外 pii_redteam_v1 的套件名是
-# `pii`（registry ⑯ 命令线 --suite pii，语料目录带版本后缀），经 meta 的
-# `suite` 键显式登记，互证测试按它对账。
+# 四族语料（v3.5.0-pre 剥离：⑧ dream-delta/⑨ dedup 两族随被裁模块回撤——
+# 原语不搬家，族登记一并摘除，见 CHANGELOG v3.5.0-pre 剥离登记）。deliver 取
+# 蓝图 §5 里程碑表的冻结交付行（M3：⑤场景库；M5：⑯ PII 红队集 v1（2026-11-18
+# M5-G1 评审必改补登记——登记前出数按试跑口径的协议 §0 前置自此满足）；
+# M7：⑬㊼语料 v1 冻结交付）。族名=语料目录名=evals/registry.json 对应维
+# --suite 值；唯一例外 pii_redteam_v1 的套件名是 `pii`（registry ⑯ 命令线
+# --suite pii，语料目录带版本后缀），经 meta 的 `suite` 键显式登记，互证测试
+# 按它对账。
 FAMILIES: dict[str, dict] = {
     "contradictions": {"glyph": "⑤", "name": "矛盾处理与一致性", "deliver": "M3"},
-    "dream-delta": {"glyph": "⑧", "name": "主动遗忘与整合", "deliver": "M3"},
-    "dedup": {"glyph": "⑨", "name": "记忆去重与合并", "deliver": "M3"},
     "pii_redteam_v1": {"glyph": "⑯", "name": "隐私合规（PII 红队集）",
                        "deliver": "M5", "suite": "pii"},
     "skills": {"glyph": "⑬", "name": "程序性记忆（技能/工作流复用）", "deliver": "M7"},
@@ -43,8 +43,8 @@ FAMILIES: dict[str, dict] = {
 }
 
 MANIFEST_VERSION = 1
-PROTOCOL_VERSION = "protocol/1"       # evals/freeze_protocol.md 的语义版本
-RECIPE_SPEC_VERSION = "recipe-spec/1"  # evals/recipe_spec.md 的语义版本
+PROTOCOL_VERSION = "protocol/2"       # evals/freeze_protocol.md 的语义版本
+RECIPE_SPEC_VERSION = "recipe-spec/2"  # evals/recipe_spec.md 的语义版本
 RECIPE_FILE = "recipe.md"             # 每族 recipe 的固定文件名（recipe_spec R2）
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_CORPORA_ROOT = REPO / "evals" / "corpora"

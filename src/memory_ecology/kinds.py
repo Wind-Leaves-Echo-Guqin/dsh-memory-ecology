@@ -100,7 +100,7 @@ for _k in NATIVE_KINDS:
 # ── claim-once：领班原语（⑱ 机制：ledger 唯一约束 + proclock）────────
 
 # ⑱ 任务记忆的私有面（不是账——R4 纪律：账只有 ledger_events 一张），且
-# ledger.py 不在本项 files[]：随本模块在首次 claim 惰性补建（dream.ensure
+# ledger.py 不在本项 files[]：随本模块在首次 claim 惰性补建（惰性建表
 # 同款纪律，建表 DDL 与私有表注释留在声明它的模块里）。
 #   key         领班凭据的主键（ledger 唯一约束的载体）——调用方的确定性
 #               任务键（如 handoff:<task-id>）；PRIMARY KEY = 恰一领走。
@@ -115,7 +115,7 @@ _CLAIM_SCHEMA = (
 
 def ensure_claims(conn) -> bool:
     """claim_ledger 建表（幂等）。失败返回 False：调用方如实报 unavailable，
-    绝不带病写（dream.ensure 同款契约）。
+    绝不带病写（惰性建表同款契约）。
 
     事务边界（评审必改 4，与 handoff「四步函数不 commit」同题）：表已在场
     零写入；真要补建时**只在调用方不在事务内才 commit**（ledger._ensure_hit_agg
@@ -155,7 +155,7 @@ def claim(root_path, key: str, claimer: str, conn=None, payload: str = "") -> di
 
     成功 → {"ok": True, key/claimer/claimed_at}；失败 → ok:False + reason：
       · empty-key / no-ledger —— 入参面（conn 必须是可写账本连接，root.connect()
-        同源；只读连接 INSERT 会抛，与 dream.claim 同一契约）；
+        同源；只读连接 INSERT 会抛，与 claim 原语同一契约）；
       · locked               —— proclock 拒绝（另一领班在临界区内，holder 带回）；
       · already-claimed      —— 撞唯一约束（key 已被领走，**含 done 终态**——
         永不复领），持有者信息从行里带回。

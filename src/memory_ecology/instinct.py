@@ -8,9 +8,8 @@
      （合成日志验自家规则是循环——这里用**时间窗分割**收口：窗口前账出
      Beta 后验、窗口后账出实测频率，两段独立）；低于线的 instinct 自动降级
      propose-only（calibrate apply 面）。
-  3. **自净轴**：滑动窗口效用 <0 的 instinct 自动生成日落提案（人审 apply，
-     ㊲ 通道 = dream_queue propose-only 提案队列，claim-once 消费同 curriculum
-     ⑱ 通道先例）。
+  3. **自净轴**：滑动窗口效用 <0 的 instinct 自动出日落候选清单（人审
+     apply——sunset() 报候选、instinct.review 落裁决，提案不落队）。
 
 机制全账本化（蓝图机制行原文落点）：
 
@@ -46,8 +45,8 @@ frontmatter 状态位翻转，**零物理删除**（retired 留档，同 skills 
   · 迟到事件：窗口收口记了 miss 之后才出现的匹配事件会与 miss 并存（遥测
     append-only，不回删）——同 (ref, instinct) 的 miss+adopt 双行由消费方
     （update/calibrate）按 kind 各自聚合，不合并口径，如实登记；
-  · 阈值常量未开配置面（同 dream/curriculum：开 eco.toml 键须 config 登记、
-    与读取点同批——config.py 不在本项 files[]）。
+  · 阈值常量未开配置面：开 eco.toml 键须 config 登记、
+    与读取点同批（config.py 不在本项 files[]）。
 """
 from __future__ import annotations
 
@@ -56,7 +55,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from . import dream, paths, similarity, store
+from . import paths, similarity, store
 
 # ── 常量（配置面未开——见模块 docstring 已知边界）────────────────────
 
@@ -99,11 +98,8 @@ ECE_LINE = 0.1
 # 自净轴：滑动窗口效用 = Σ SUNSET_RULES[kind]（窗口信号加权账），<0 出日落
 # 提案（人审 apply；零物理删除——retired 留档）。miss 权 0：没人理是校准轴/
 # 置信度的事，不直接定生死； Sunset 看的是「还在帮倒忙吗」（adopt vs 违例）。
-JOB = "instinct-sunset"        # dream_queue 提案命名空间（㊲ propose-only 通道）
-SUNSET_KIND = "instinct-sunset"
 SUNSET_WINDOW_DAYS = 7
 SUNSET_RULES = {"adopt": 1.0, "reject": -1.0, "override": -1.0, "miss": 0.0}
-_QUEUE_CAPS = (80, 200, 400)   # dream_queue 三列截断口径（curriculum 同形）
 
 _INSTINCT_FN_PREFIX = "instinct-"
 # id 形状闸（skills._SKILL_ID_RE 同款防御纵深）：id 直接拼文件路径，伪造
@@ -722,26 +718,20 @@ def session_start(root, *, session: str = "", query: str = "",
     return base
 
 
-# ── 自净轴：日落提案（㊲ propose-only 通道）+ 人审裁决 ────────────────
+# ── 自净轴：日落候选探测 + 人审裁决 ──────────────────────────────────
 
 def sunset(root, *, window_days: int = SUNSET_WINDOW_DAYS,
            since: str | None = None, until: str | None = None) -> dict:
-    """滑动窗口效用 <0 的 instinct → 日落提案入 dream_queue（job=
-    instinct.JOB，claim-once 消费；**人审 apply**——本函数只提案不裁决，
-    propose-only 红线同 dream/curriculum）。
+    """滑动窗口效用 <0 的 instinct → 日落候选清单（**人审 apply**——本函数
+    只探测不裁决，裁决唯一生效点是 instinct.review）。
 
     - 窗口：[since, until]（since 缺省 = until − window_days 天；until 缺省
-      = paths.now()）——「滑动窗口」的窗口账显式进提案 evidence，可复算；
+      = paths.now()）——「滑动窗口」的窗口账显式进候选行，可复算；
     - 效用 = Σ SUNSET_RULES[kind]（注入臂信号；权重字典显式——UPDATE_RULES
       同款可审计纪律）；
-    - **写者锁**：提案落库与四门/dream/curriculum.generate 同一位写者排队
-      （proclock「gate」，单写入方不变量 2）；被挡零写入退出；
-    - 幂等：key 全内容派生（id+窗口+计数账）+ INSERT OR IGNORE——同窗重放
-      零新行，emitted 只计实插。
+    - 只读：本函数零写入（propose-only 红线）；信号账缺席按空窗如实计数。
     """
     rp = _root_path(root)
-    if _readonly(root):
-        return _readonly_payload(root)
     until_s = str(until) if until is not None else paths.now()
     if since is None:
         from datetime import datetime, timedelta
@@ -752,78 +742,39 @@ def sunset(root, *, window_days: int = SUNSET_WINDOW_DAYS,
                    ).isoformat(timespec="seconds")
     else:
         since_s = str(since)
-    empty = {"ok": True, "window": [since_s, until_s], "emitted": 0,
-             "pending": 0, "rows": []}
+    empty = {"ok": True, "window": [since_s, until_s], "candidates": []}
     conn = root.connect()
     try:
-        if not dream.ensure(conn):
-            return {**empty, "ok": False, "reason": "dream-unavailable"}
         if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
                         "AND name='instinct_signal'").fetchone() is None:
-            return empty          # 无信号账：无窗口效用可言，零提案不猜
+            return empty          # 无信号账：无窗口效用可言，零候选不猜
         rows = signals(conn, source="inject", since=since_s, until=until_s)
-        win: dict[str, dict] = {}
-        for r in rows:
-            acc = win.setdefault(r["instinct_id"],
-                                 {"adopt": 0, "reject": 0, "override": 0,
-                                  "miss": 0})
-            if r["kind"] in acc:
-                acc[r["kind"]] += 1
-        proposals = []
-        for e in _load_all(rp)[0]:
-            fm = e["fm"]
-            if fm.get("status") == "retired":
-                continue
-            c = win.get(fm.get("id"))
-            if not c:
-                continue
-            utility = sum(SUNSET_RULES[k] * n for k, n in c.items())
-            if utility >= 0:
-                continue
-            proposals.append((fm, c, utility))
-        if not proposals:
-            return empty
-        from . import proclock
-        lock = proclock.acquire(rp, "gate")
-        if not lock.get("ok"):
-            return {**empty, "ok": False, "locked": True,
-                    "holder": lock.get("holder"),
-                    "reason": "another-gate-run-in-progress"}
-        try:
-            emitted = 0
-            out_rows = []
-            for fm, c, utility in proposals:
-                key = paths.fingerprint(JOB, fm["id"], since_s, until_s,
-                                        *(c[k] for k in
-                                          ("adopt", "reject", "override", "miss")))
-                evidence = ("滑动窗口[%s..%s] adopt=%d reject=%d override=%d "
-                            "miss=%d → utility=%s <0（SUNSET_RULES 权重账；"
-                            "日落=人审 apply，零物理删除）"
-                            % (since_s, until_s, c["adopt"], c["reject"],
-                               c["override"], c["miss"], utility))
-                cur = conn.execute(
-                    "INSERT OR IGNORE INTO dream_queue(key, job, kind, "
-                    "subject_id, target, evidence, status, created_at) "
-                    "VALUES (?,?,?,?,?,?,'pending',?)",
-                    (key, JOB, SUNSET_KIND, str(fm["id"])[:_QUEUE_CAPS[0]],
-                     str(fm.get("statement") or "")[:_QUEUE_CAPS[1]],
-                     evidence[:_QUEUE_CAPS[2]], paths.now()))
-                emitted += int(cur.rowcount or 0)
-                out_rows.append({"key": key, "id": fm["id"], "utility": utility,
-                                 "window": [since_s, until_s], **c})
-            pending = int(conn.execute(
-                "SELECT COUNT(*) FROM dream_queue WHERE job=? "
-                "AND status='pending'", (JOB,)).fetchone()[0] or 0)
-            conn.commit()
-        finally:
-            proclock.release(rp, "gate")
     finally:
         try:
             conn.close()
         except sqlite3.Error:
             pass
-    return {"ok": True, "window": [since_s, until_s], "emitted": emitted,
-            "pending": pending, "rows": out_rows}
+    win: dict[str, dict] = {}
+    for r in rows:
+        acc = win.setdefault(r["instinct_id"],
+                             {"adopt": 0, "reject": 0, "override": 0,
+                              "miss": 0})
+        if r["kind"] in acc:
+            acc[r["kind"]] += 1
+    out_rows = []
+    for e in _load_all(rp)[0]:
+        fm = e["fm"]
+        if fm.get("status") == "retired":
+            continue
+        c = win.get(fm.get("id"))
+        if not c:
+            continue
+        utility = sum(SUNSET_RULES[k] * n for k, n in c.items())
+        if utility >= 0:
+            continue
+        out_rows.append({"id": fm["id"], "utility": utility,
+                         "window": [since_s, until_s], **c})
+    return {"ok": True, "window": [since_s, until_s], "candidates": out_rows}
 
 
 def review(root, instinct_id: str, decision: str, reviewer: str = "",

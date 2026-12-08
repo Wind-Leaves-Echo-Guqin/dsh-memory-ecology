@@ -835,7 +835,7 @@ def materialize(root, limit: int = CATALOG_DEFAULT, budget_chars: int = 0,
     每个圈用自己的预算（`circles.json` 的 budget_chars / catalog_limit）。
     `scopes=None` → 全部 detail 里出现过的圈 + global + 配置里声明的圈（哪怕
     暂时没有条目——GUI 要显示"空圈"而不是"圈不存在"）；显式传 `scopes` 是
-    调用方的精确请求（impact.rematerialize 只重物化受影响视图），**不**被
+    调用方的精确请求（重物化接线只刷受影响视图），**不**被
     声明圈放大（2026-11-16 评审：无条件追加会把未受影响的声明圈一并重写，
     报告"已重物化视图"虚增）。
     """

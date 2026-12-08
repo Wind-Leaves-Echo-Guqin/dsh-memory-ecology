@@ -1,5 +1,5 @@
 """persona —— 工作区画像（⑭ 机制层：门③ schema 填槽 + profile.json 派生缓存 +
-脏 peer 增量重装 + schema 自扩展人审面；M7-G2-1）。
+脏 peer 增量重装；M7-G2-1）。
 
 蓝图 §4⑭（行 449-467）/ 上限表·⑭；registry ⑭ 命令 = ``python tools/eval.py
 --suite persona``（evals/persona.py，M7-G2-1 授权自注册）。
@@ -19,17 +19,15 @@
      trait 落 unattributed 清单如实留账），不是事后过滤；100% 由构造成立。
   3. **schema 自扩展轴**（超 mem0 静态 schema）：核心 schema（CORE_SLOTS，
      规则填槽、llm 可选规则兜底）+ 扩展字段（.eco/persona/schema.json，
-     人审生效）。缺口闭环：门③ 填槽配不进任何槽的 trait 在 rebuild 的
-     unmatched 清单现身 → 睡眠引擎 profile 作业（dream._job_profile，已在
-     库）对门③ 增量逐主语出 profile-slot 提案 → persona.review 人审
-     approve → schema.json 登记扩展字段（词面 match 取 retrieve.terms
-     单源）→ 下一轮 rebuild 按扩展 schema 填槽——schema 驱动且自我延伸；
-     reject → 拒绝名单（同提案键不复活）。
+     人审生效）。缺口对账：门③ 填槽配不进任何槽的 trait 在 rebuild 的
+     unmatched 清单现身，供人审对读；扩展字段的登记面（schema.json，
+     词面 match 取 retrieve.terms 单源）由人审直接维护，下一轮 rebuild
+     按扩展 schema 填槽——schema 驱动且自我延伸。
   4. **键空间轴**（超 honcho per-peer 单键）：per-peer × per-project 二维
      键 key_of(peer, project)="peer|project"——peer 取 detail fm 的 `peer`
      键（norm_peer，缺省 default），project 取 store.norm_scope(scope)
      单源。**peer 键的写入面未接线**（门① deposit 管线不传 peer，接线
-     留账，同 dream/curriculum 的「先原语后接线」节奏）：归属以 detail fm
+     留账，「先原语后接线」节奏）：归属以 detail fm
      `peer` 键承载，归属变更走 gate1 UPDATE 账行（evals/persona.py 即此
      路径——归属变更可审计）。
   ⑥ ACL 联动：assemble 是读面——subject 经 root.acl_allows(…, "read")
@@ -49,10 +47,7 @@
 锁与写面边界（如实登记）：rebuild 零 eco.db 写（只读账本 + 自有派生文件
 原子写），不取 proclock——并发 rebuild 是 write_atomic 整文件原子
 （last-wins，无半写态；增量水位对 gate1 UPDATE 归属变更通道的覆盖见
-rebuild docstring）；review 的 schema.json 是**读-改-写增量面**（整文件
-原子写不救并发后写者覆盖），持 proclock「gate」锁串行化（instinct.review
-同款，评审必改 2026-11-23），claim/complete 既有原语在同一锁内调用。
-cli/serve 接线不在本项 files[]。
+rebuild docstring）。cli/serve 接线不在本项 files[]。
 """
 from __future__ import annotations
 
@@ -61,7 +56,7 @@ import re
 import time
 from pathlib import Path
 
-from . import contradiction, dream, gates, paths, retrieve, store
+from . import contradiction, gates, paths, retrieve, store
 
 SCHEMA_VERSION = 1          # 核心+扩展 schema 的形态版本（schema.json schema_version）
 PROFILE_SCHEMA = 1          # profile.json 缓存形态版本
@@ -341,8 +336,7 @@ def _chains(rootp: Path, conn) -> tuple[list[dict], list[dict]]:
 
 def _fields_of(chains: list[dict], key: str, schema: dict) -> tuple[dict, list]:
     """一个键的链 → 槽位字段。配不进任何槽的链落 unmatched（缺口清单，
-    供人审对读——提案通道在睡眠引擎 profile 作业，本模块不写 dream_queue）。
-    矛盾旗标复用 contradiction.detect 单源信号（伪条目 scope=键|槽——只有
+    供人审对读）。矛盾旗标复用 contradiction.detect 单源信号（伪条目 scope=键|槽——只有
     同键同槽的值对才枚举，跨槽不判矛盾），truth+观察值同列（候选带不是
     裁决，但旗标本就是「提请人审注意」不是改写）。"""
     per_slot: dict[str, list[dict]] = {}
@@ -466,7 +460,7 @@ def rebuild(root, full: bool = False, llm=None) -> dict:
     try:
         schema = load_schema(root)
         cache = _read_json(profile_path(root))
-        # schema 指纹：人审生效（review 写 schema.json）改变填槽结果，但 gate3
+        # schema 指纹：扩展字段登记（schema.json 变更）改变填槽结果，但 gate3
         # 账本增量不感知它——缓存记 schema 指纹，变了即全键重装（schema 驱动
         # 的填槽是全键语义，不是单键语义；指纹一致才走脏键增量）。
         schema_fp = paths.fingerprint(
@@ -601,135 +595,3 @@ def assemble(root, peer, project, *, subject: str | None = None) -> dict:
             "timeline": (prof.get("timeline") or [])[-10:],
             "rebuilt_at": prof.get("rebuilt_at"),
             "watermark": prof.get("watermark")}
-
-
-# ── review（schema 自扩展的人审生效面；睡眠引擎提案的消费者）─────────
-
-def review(root, decision: str, reviewer: str = "", note: str = "") -> dict:
-    """人审一条画像提案（dream_queue job="profile"，claim-once 单条领班）。
-
-    approve → 提案主语（候选名或 memory id）的 trait 落 schema.json 扩展
-    字段（字段名=trait 检索词 slug，match=词面检索词 retrieve.terms 单源）
-    ——人审生效即 schema 自扩展；reject → 拒绝名单（同提案键不复活：
-    dream INSERT OR IGNORE 同键幂等，本名单是人审语义的存证面）。
-    trait 源已丢失的提案如实报 applied=False（不虚构字段）。
-
-    写者锁（评审必改 2026-11-23，instinct.review 同款）：schema.json 是
-    **读-改-写增量面**（整文件原子写不救并发——两个并发 review 的后写者整
-    文件覆盖前写者，已批准扩展字段静默丢失且提案已被 complete 标完成、
-    丢失无账），持 proclock「gate」锁串行化；被挡零消费退出（提案留队）。
-    """
-    if decision not in ("approve", "reject"):
-        return {"ok": False, "error": "bad-decision",
-                "detail": "决策只认 approve|reject"}
-    if not str(reviewer or "").strip():
-        return {"ok": False, "error": "no-reviewer",
-                "detail": "人审必须带 reviewer（skills.review 同款语义）"}
-    if _readonly(root):
-        return _readonly_payload(root)
-    rootp = _root_path(root)
-    from . import proclock
-    lock = proclock.acquire(rootp, "gate")
-    if not lock.get("ok"):
-        return {"ok": False, "error": "locked", "locked": True,
-                "holder": lock.get("holder"),
-                "reason": "another-gate-run-in-progress", "exit": 5}
-    try:
-        return _review_locked(rootp, decision, reviewer, note)
-    finally:
-        proclock.release(rootp, "gate")
-
-
-def _review_locked(rootp, decision: str, reviewer: str, note: str) -> dict:
-    """人审写面（持「gate」锁内执行：claim→schema 读-改-写→complete 同锁）。"""
-    from . import ledger
-    conn = ledger.open_rw(rootp / "eco.db")
-    try:
-        if not dream.ensure(conn):
-            return {"ok": False, "error": "dream-unavailable"}
-        c = dream.claim(conn, job="profile", limit=1)
-        if not c.get("ok") or not c.get("count"):
-            return {"ok": True, "processed": 0, "claim": c.get("claim", "")}
-        item = c["items"][0]
-        schema_doc = _read_json(schema_path(rootp)) or {}
-        fields = dict(schema_doc.get("fields") or {})
-        rejected = dict(schema_doc.get("rejected") or {})
-        applied, field_name = False, ""
-        if decision == "approve":
-            trait = _trait_of_proposal(rootp, item)
-            if trait:
-                # 幂等人审：同一 trait 的扩展槽已存在（同一事实会从候选名与
-                # memory id 两个主语各来一条提案——dream 逐主语出提案的口径）
-                # 不再造重复槽，回执带既有槽名与 applied=False。判同按 **全
-                # 文精确相等**（schema.json 里存 trait 全文）——旧判据
-                # title==trait[:40] 是前缀截断面：两个前 40 字符相同的不同
-                # trait 会被误判成同槽（第二个永不登记，评审必改 2026-11-23
-                # 低危边界）；存量无 trait 全文的条目只在 trait ≤40（截断无
-                # 歧义）时才以 title 兜底判同。
-                existing = next((n for n, m in fields.items()
-                                 if str(m.get("trait") or "") == trait
-                                 or (len(trait) <= 40
-                                     and str(m.get("title") or "") == trait)), "")
-                if existing:
-                    field_name, applied = existing, False
-                else:
-                    field_name = _slot_name_for(trait, set(fields) | set(CORE_SLOTS))
-                    if field_name:
-                        kws = []
-                        for t in retrieve.terms(trait):
-                            t = str(t).lower()
-                            if t and t not in kws:
-                                kws.append(t)
-                        fields[field_name] = {
-                            "title": trait[:40], "trait": trait, "match": kws[:5],
-                            "approved_by": str(reviewer), "decided_at": paths.now(),
-                            "note": str(note or "")[:200],
-                            "proposal": item["key"], "kind": item["kind"]}
-                        applied = True
-        else:
-            rejected[item["key"]] = {"reviewer": str(reviewer),
-                                     "note": str(note or "")[:200],
-                                     "decided_at": paths.now()}
-            applied = True
-        doc = {"schema_version": SCHEMA_VERSION, "fields": fields,
-               "rejected": rejected}
-        p = schema_path(rootp)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        paths.write_atomic(p, json.dumps(doc, ensure_ascii=False, indent=2))
-        paths.sync_writes()
-        dream.complete(conn, c["claim"])
-        return {"ok": True, "processed": 1, "decision": decision,
-                "applied": applied, "field": field_name,
-                "proposal": item, "reviewer": str(reviewer)}
-    finally:
-        conn.close()
-
-
-def _trait_of_proposal(rootp: Path, item: dict) -> str:
-    """提案主语 → trait 文本：主语是候选名（含改名前形态）读候选正文；
-    是 memory id 读条目正文。都取不到返回 ""（上游如实报 applied=False）。"""
-    subject = str(item.get("subject_id") or "")
-    stem = subject[:-3] if subject.endswith(".md") else subject
-    for c in _cands_index(rootp):
-        if c["stem"] == stem or c["stem"].startswith(stem + "."):
-            return c["trait"]
-    from . import root as rootmod
-    it = rootmod.Root(rootp).item(subject)
-    if it is not None:
-        return paths.norm_text(it["body"])
-    return ""
-
-
-def _slot_name_for(trait: str, taken: set[str]) -> str:
-    """trait → 扩展字段名：检索词 slug（retrieve.terms 单源），冲突追加
-    序号。全空（trait 无可留词）→ ""（上游如实报不虚构）。"""
-    base = "-".join(str(t) for t in retrieve.terms(str(trait or ""))[:3])
-    base = re.sub(r"[^a-z0-9_-]+", "-", base.lower()).strip("-_")[:32]
-    if not base:
-        return ""
-    name = base
-    n = 2
-    while name in taken:
-        name = "%s-%d" % (base, n)
-        n += 1
-    return name

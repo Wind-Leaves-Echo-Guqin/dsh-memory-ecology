@@ -30,7 +30,7 @@ evals/task_continuation.py，M4-G3-1 先行交付）是 ⑱ 的任务集与判�
   · ``CRITERIA_TABLE``       上限表判据注册表：⑱ task-continuation / ㊺ xafs /
                              ㊻ poignancy——阈值与蓝图出处随表入 receipts
   · ``run``                  编程入口（run(*, root, out_dir, limit=None)，契约同
-                             evals.dream_delta；直跑 python evals/ab_agent.py；
+                             分发套件同款；直跑 python evals/ab_agent.py；
                              本模块不持有 --suite 名——⑱ 套件名归冻结判定基准
                              持有方，M4-G3-2 并行注册经仲裁撤下）
 
@@ -368,7 +368,7 @@ def _run_arm(tasks: list[dict], items: list[dict], *,
 # ── ⑱ task-continuation A/B（冻结任务集 → 两臂 → 判据 → receipts）──────
 
 def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
-    """⑱ 冷/带记忆 A/B 的编程入口（分发契约同 evals.dream_delta.run）。
+    """⑱ 冷/带记忆 A/B 的编程入口（分发契约同外部套件 run）。
 
     - ``root``：沙盒根。既有 .eco 根拒绝（本套件 seed 是就地写）。
     - ``out_dir``：receipts 落盘目录（receipts-ab-agent-<stamp>.json；前缀

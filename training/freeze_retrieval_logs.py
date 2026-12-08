@@ -13,11 +13,13 @@
     haystack 会话 × 官方金证据标注。蒸馏器以**生产 retrieve.search 实跑**
     产检索日志（query→基线名次，hybrid FTS+scan RRF），相关级=金证据
     session（官方标注，非本方生成）——「检索日志蒸馏」的实体形态。
-  · decider 真源 = **冻结审计语料两族**（evals/freeze_protocol.md 冻结纪
+  · decider 真源 = **冻结审计语料**（evals/freeze_protocol.md 冻结纪
     律，字面量直书、冻结标签、零生成器自由度）：⑤ contradictions
     scenarios.json（108 判例带冻结裁决标签 auto-supersede/audit/human +
-    24 负样本，M3-G3-2）+ ⑧ dream-delta rich.json（canonical/复述组=重复
-    面、filler=无关共现面，M3-G1-2）——「账本标注蒸馏」的实体形态。
+    24 负样本，M3-G3-2）——「账本标注蒸馏」的实体形态。（v3.5.0-pre 剥离：
+    ⑧ dream-delta 源随被裁模块回撤，decider 真源收缩为 ⑤ 单源；存量冻结
+    训练数据含 ⑧ 派生行，再冻结前以本脚本 ⑤ 单源口径重出，留账见
+    CHANGELOG 剥离登记。）
 
 **蒸馏形态（体量纪律，如实声明）**：ranker 冻结**特征行**——每查询一行
 ``{"kind":"query", baseline/pool/rel/feats}``（特征实现单源 =
@@ -71,7 +73,6 @@ DECIDER_GROUP_OFFSET = 3
 DATA_FILES = ("ranker_train.jsonl", "ranker_heldout.jsonl",
               "decider_train.jsonl", "decider_heldout.jsonl")
 _CONTRA_SRC = REPO / "evals" / "corpora" / "contradictions" / "scenarios.json"
-_DREAM_SRC = REPO / "evals" / "corpora" / "dream-delta" / "rich.json"
 _CORPORA_MANIFEST = REPO / "evals" / "corpora" / "manifest.json"
 
 
@@ -95,21 +96,18 @@ def _check_frozen_family(manifest: dict, family: str, path: Path) -> None:
 
 
 def _require_sources() -> dict:
-    """真源在盘且锚定 → {"longmemeval": Path, "contradictions": dict,
-    "dream_delta": dict}。LongMemEval 走 ① 套件同一 pinned 校验面（sha 不符
-    → 下载指引，绝不拿未校验语料出数）；两族语料对 corpora manifest 复核。"""
+    """真源在盘且锚定 → {"longmemeval": Path, "contradictions": dict}。
+    LongMemEval 走 ① 套件同一 pinned 校验面（sha 不符
+    → 下载指引，绝不拿未校验语料出数）；语料对 corpora manifest 复核。"""
     from evals import longmemeval
     data = longmemeval.require_data()          # pinned：size+sha256 fail-closed
     corpus_manifest = json.loads(_CORPORA_MANIFEST.read_text(encoding="utf-8"))
     _check_frozen_family(corpus_manifest, "contradictions", _CONTRA_SRC)
-    _check_frozen_family(corpus_manifest, "dream-delta", _DREAM_SRC)
     return {"longmemeval": longmemeval.load_questions(),
             "longmemeval_sha": _sha_of(data["corpus"]),
             "contradictions": json.loads(
                 _CONTRA_SRC.read_text(encoding="utf-8")),
-            "dream_delta": json.loads(_DREAM_SRC.read_text(encoding="utf-8")),
-            "contradictions_sha": _sha_of(_CONTRA_SRC),
-            "dream_sha": _sha_of(_DREAM_SRC)}
+            "contradictions_sha": _sha_of(_CONTRA_SRC)}
 
 
 # ── ranker 蒸馏（检索日志实跑 → 特征行）──────────────────────────────
@@ -239,29 +237,6 @@ def distill_decider(sources: dict) -> tuple[list[dict], list[dict]]:
         add(n["id"], label, n["a"], n["b"],
             _fm_entry(n["a"]), _fm_entry(n["b"]))
 
-    dream = sources["dream_delta"]
-    by_group: dict[str, list] = {}
-    for e in dream["entries"]:
-        if e.get("dup_group"):
-            by_group.setdefault(e["dup_group"], []).append(e)
-    groups = sorted(by_group)
-    held_groups = {g for i, g in enumerate(groups)
-                   if i % DECIDER_GROUP_OFFSET == 0}
-    for g in groups:
-        canon = [e for e in by_group[g] if e.get("role") == "canonical"]
-        members = [e for e in by_group[g] if e.get("role") == "member"]
-        if not canon or not members:
-            raise RuntimeError("⑧ 重复组 %s 缺 canonical/member（真源失账）" % g)
-        for m in members:   # ⑧ 语料无日期/类型字段——fm 留空，不虚构
-            add("dd-%s-%s" % (g, m["id"]), "merge", canon[0], m, {}, {})
-    fillers = sorted((e for e in dream["entries"]
-                      if not e.get("dup_group")
-                      and e["id"].startswith("ddr-fil")),
-                     key=lambda e: e["id"])
-    for k in range(0, len(fillers) - 1, 2):
-        add("dd-fill-%02d" % (k // 2), "keep", fillers[k], fillers[k + 1],
-            {}, {})
-
     def in_heldout(p: dict) -> bool:
         pid = p["pid"]
         if pid.startswith("dd-"):
@@ -319,7 +294,6 @@ def build_manifest() -> tuple[dict, dict[str, str]]:
                                        sources["contradictions"]["scenarios"]),
                                    "negatives": len(
                                        sources["contradictions"]["negatives"])},
-                "dream_delta": {"sha256": sources["dream_sha"]},
             },
         },
         "splits": {"ranker": {"non_abs_questions": n_q,
@@ -457,9 +431,8 @@ def main() -> int:
     print("  ranker 真源：%s %s（sha %s…，基线 backend=%s）"
           % (src["ranker"]["dataset"], src["ranker"]["version"],
              src["ranker"]["sha256"][:12], src["ranker"]["baseline_backend"]))
-    print("  decider 真源：contradictions %s… + dream-delta %s…（冻结审计语料）"
-          % (src["decider"]["contradictions"]["sha256"][:12],
-             src["decider"]["dream_delta"]["sha256"][:12]))
+    print("  decider 真源：contradictions %s…（冻结审计语料）"
+          % (src["decider"]["contradictions"]["sha256"][:12],))
     for name, pin in sorted(man["files"].items()):
         print("  %-24s lines=%-5d sha256=%s…" % (name, pin["lines"],
                                                  pin["sha256"][:12]))

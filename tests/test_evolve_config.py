@@ -20,10 +20,9 @@ guard 注入必滚 = B2，其余为两条款项的机制钉子）：
   D rollback     apply 后坏提案的显式回程：逐字节还原（D2）/propose-only
                  阀（D3）/账为准（D4 无 apply 行拒/D5 漂移拒盲恢复）/
                  五阶段全过程账本行（D2 顺带钉）
-  E evolve.py    机制面三条（M8-G1 第2轮评审必改，2026-11-24）：propose/
+  E evolve.py    机制面两条（M8-G1 第2轮评审必改，2026-11-24；v3.5.0-pre
+                 剥离后队列对账条目随 propose-only 通道回撤）：propose/
                  measure 对 NaN 分 fail-closed / connect 抛错不滞留 gate 锁
-                 / apply 的 proposal_id 与队列行内容指纹对账（同 id 换内容
-                 必拒，绿路不误伤）
 
 **本批边界（如实钉住）**：度量面归 evals/evolve（指标由测试自造传入）；
 recipe 参数面、CLI 面随接线批（run_tests.py 组登记已落：run_tests.py:475
@@ -579,65 +578,6 @@ class EEvolMechFace(Base):
                 lock = proclock.acquire(self.rp, "gate")
                 self.assertTrue(lock.get("ok"), lock)
                 proclock.release(self.rp, "gate")
-
-    def test_apply_proposal_id_tampered_rejected(self):
-        """提案身份与内容绑定对账（评审必改①）：dream_queue 行 subject_id
-        与 key 指纹不一致（同 id 换内容）必拒——修前只 SELECT subject_id
-        当 diff 消费，held-out 守卫整段被跳过、eco.toml 被写入从未过守卫的
-        值。断言：拒收 + 零写盘 + 队列行未消费。"""
-        self.seed_toml()
-        before = self.toml.read_bytes()
-        conn = self.root.connect()
-        try:
-            from memory_ecology import dream
-            self.assertTrue(dream.ensure(conn))
-            # key = 真 diff 的指纹、subject_id = 换过的载荷（评审探针同构）
-            real_diff = {"threshold.merge": 0.95}
-            key = paths.fingerprint("evolve", evolve.SCHEMA,
-                                    evolve._canon(real_diff))
-            conn.execute(
-                "INSERT OR IGNORE INTO dream_queue(key, job, kind, subject_id,"
-                " target, evidence, status, created_at) VALUES (?,?,?,?,?,?,?,?)",
-                (key, evolve.JOB, evolve.QUEUE_KIND,
-                 '{"threshold.merge": 0.5, "recipe.backend": "scan"}',
-                 "threshold", "手植探针", "pending", "2026-11-24T00:00:00"))
-            conn.commit()
-        finally:
-            conn.close()
-        ap = evolve.apply(self.root, proposal_id=key, auto=True,
-                          reviewer="评审席", note="身份对账探针")
-        self.assertFalse(ap["ok"], ap)
-        self.assertEqual(ap["error"], "proposal-id-tampered")
-        self.assertEqual(self.toml.read_bytes(), before)   # 写盘零发生
-        conn = self.root.connect()
-        try:
-            st = conn.execute("SELECT status FROM dream_queue WHERE key=?",
-                              (key,)).fetchone()[0]
-        finally:
-            conn.close()
-        self.assertEqual(st, "pending")   # 队列行未被消费（claim-once 未越过）
-
-    def test_apply_ok_when_id_matches_content(self):
-        """身份对账不误伤：key=subject_id 载荷的正确指纹时照常生效
-        （守卫判据不因对账面收紧而漂）。"""
-        from memory_ecology import dream, paths as _paths
-        diff = {"threshold.merge": 0.95}
-        key = _paths.fingerprint("evolve", evolve.SCHEMA, evolve._canon(diff))
-        conn = self.root.connect()
-        try:
-            self.assertTrue(dream.ensure(conn))
-            conn.execute(
-                "INSERT OR IGNORE INTO dream_queue(key, job, kind, subject_id,"
-                " target, evidence, status, created_at) VALUES (?,?,?,?,?,?,?,?)",
-                (key, evolve.JOB, evolve.QUEUE_KIND, evolve._canon(diff),
-                 "threshold", "对账绿路", "pending", "2026-11-24T00:00:00"))
-            conn.commit()
-        finally:
-            conn.close()
-        ap = evolve.apply(self.root, proposal_id=key, auto=True,
-                          reviewer="评审席", note="绿路")
-        self.assertTrue(ap["ok"], ap)
-        self.assertEqual(ap["diff"], diff)
 
     def test_toml_apply_byte_fidelity_crlf(self):
         """_toml_apply 字节保真（M8-G1 第3轮评审必改，2026-11-25）：修前

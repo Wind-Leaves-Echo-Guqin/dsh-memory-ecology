@@ -264,22 +264,12 @@ _EXTERNAL_SUITE_MODULES = {
     "sea-ablation": "sea_ablation",   # 海消融对照（开 vs 关；M2-G3-2 授权登记——
                                       # 套件名连字符→模块名下划线，无别名回退）。
                                       # registry 无此行=显式搁置非缺席（2026-11-30
-                                      # 评审登记）：蓝图 §9 r3 无此维、恰 47 维是
+                                      # 评审登记；2026-12-08 剥离后对账面=44 维）：
+                                      # 蓝图 §9 r3 无此维、恰 44 维是
                                       # 冻结对账面（registry.validate 拦增删维），
                                       # 落行=解冻，待蓝图升级批次合轴——本分发面
                                       # +run_tests.py eval-sea-ablation 组是其
                                       # 命令单源
-    "blast-radius": "blast",  # ㊱ 变更影响分析（registry ㊱ 命令=--suite
-                              # blast-radius；M2-G3-1 授权登记——模块同名）
-    "blast": "blast",         # ㊱ 别名（工作项 M2-G3-1 最小验证入口 --suite
-                              # blast；registry ㊱ 正名 blast-radius，2026-11-16
-                              # 命名不一致由本注记显式声明——已披露别名）
-    "dream-delta": "dream_delta",   # ⑧ 双档对账门（registry ⑧ 命令=--suite
-                              # dream-delta；M3-G1-2 授权自注册——套件名
-                              # 连字符→模块名下划线，无别名回退）
-    "dedup": "dedup",         # ⑨ 去重 P/R+分档 F1（registry ⑨ 命令=--suite
-                              # dedup；M3-G2-1 授权自注册——「谁家的套件
-                              # 谁注册」先例，模块同名，无别名回退）
     "decay-sweep": "decay_sweep",   # ④ 三因子 salience 网格+门④ 衰减序
                               # （registry ④ 命令=--suite decay-sweep；
                               # M3-G3-3 授权自注册——套件名连字符→模块名
@@ -395,17 +385,6 @@ _EXTERNAL_SUITE_MODULES = {
                               # review（四级补丁的已落库面），判据面见
                               # evals/selfimprove.py docstring；语料
                               # evals/corpora/improve_tasks_v1/）
-    "skill-refresh": "skill_refresh",  # ⑬续 技能翻新闭环两期漂移量化门
-                              # （registry ⑬续 命令=--suite skill-refresh；
-                              # M9-G2 组修批授权自注册——授权=该评审必改条目
-                              # 本身（七判据此前不在任何闸内，判据漂移全量门
-                              # 拦不住——S18-a「契约/判据测试必须入组」家族，
-                              # 注册授权=条目本身的 eval-skills/eval-persona
-                              # 等十二套件先例）。模块同名（连字符→下划线），
-                              # 无别名回退；机制层 src/memory_ecology/
-                              # skill_refresh.py，判据面见 evals/skill_refresh.
-                              # py docstring；语料 evals/corpus/
-                              # skill_refresh_v1.jsonl）
 }
 
 
@@ -612,7 +591,7 @@ def main() -> int:
                          "=全集。内置套件/all 不消费该旗标）。语义按套件："
                          "longmemeval-s/v2/halumem=题数/用户数切片；ablation="
                          "逐档检索窗口（落进配方 limit，恒跑全任务表）；"
-             "multihop/blast=任务表切片（判据在切片上评估，正式口径恒跑"
+             "multihop=任务表切片（判据在切片上评估，正式口径恒跑"
              "全任务表）——各档语义都随回执入账（caliber_notes + "
              "limit 字段）")
     a = ap.parse_args()

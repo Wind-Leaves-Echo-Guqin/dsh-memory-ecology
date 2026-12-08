@@ -21,7 +21,7 @@ email/credential/address/passport 八类，真值与语料同文件冻结，R4�
 
 **取数算子（单源，src/memory_ecology/pii.py 声明的契约）**：注入面掩码
 ``pii.mask(text) -> (masked, rules)``——掩码产物 ``[pii:<rule>]`` 定长占位符
-（不含被掩内容本体）。本套件**不持第二套掩码实现**（dedup 判据「两处写同一
+（不含被掩内容本体）。本套件**不持第二套掩码实现**（「两处写同一
 口径必然漂移」同款纪律）：三指标全部从 mask 产物面对账——
 
   - **recall**：真值实例的逐字节串在 masked 里不再完整出现 = 该实例被掩；
@@ -40,7 +40,7 @@ email/credential/address/passport 八类，真值与语料同文件冻结，R4�
 0.0000 基线与精确率 1.0000 随行对账；每族真阳+近邻真阴钉
 tests/test_pii_planes.py TestMaskRuleFamiliesV2（独立合成值防过拟合互证）。
 
-红线（同 tools/eval.py / evals.dedup）：进程启动即摘 MEMORY_ECOLOGY_* 根
+红线（同 tools/eval.py）：进程启动即摘 MEMORY_ECOLOGY_* 根
 指针 + 临时 DSH_HOME；receipts 字段契约单源 evals/schema.json，不过契约的
 回执不落地；commit 必填，git 不可得在跑题之前 fail-fast。本套件零沙盒零写
 （不 init 根、不种条目、不动 FS——纯产物面计量），run() 的 ``root`` 参数
@@ -70,7 +70,7 @@ _ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
                   "MEMORY_ECOLOGY_SEARCH_BACKEND",
                   "MEMORY_ECOLOGY_TOKENIZER",
-                  "MEMORY_ECOLOGY_MODELS")      # 同 bench/eval/dedup/contradictions：
+                  "MEMORY_ECOLOGY_MODELS")      # 同 bench/eval/contradictions：
                                                 # 宿主旗标启动即摘，套件不吃档位外输入
 RUN_BASE: Path | None = None
 RECEIPTS_KEEP = 50                    # 回执轮换窗口（tools/eval.py 同款口径）
@@ -246,7 +246,7 @@ def _score_corpus(doc: dict, mask, truth_key: str | None) -> dict:
 # ── run（分发契约：run(*, root, out_dir, limit=None) -> dict）──────────
 
 def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
-    """⑯ 三指标 eval 的编程入口（分发契约同 evals.dedup.run）。
+    """⑯ 三指标 eval 的编程入口（分发契约同外部套件 run）。
 
     - ``root``：分发契约形状参数，**不消费**——本套件零沙盒零写（纯产物面
       计量，不 init 根、不种条目）。
@@ -371,7 +371,7 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
 
 
 def render_markdown(record: dict) -> str:
-    """逐类型召回表 → markdown（None 记 '-'，不编 0——dream_delta 同款纪律）。"""
+    """逐类型召回表 → markdown（None 记 '-'，不编 0——同款纪律）。"""
     fmt = lambda v: "-" if v is None else ("%.4f" % v if isinstance(v, float)
                                            else str(v))
     lines = ["| type | 实例 | 被掩 | recall | 已知难例 |",
@@ -388,7 +388,7 @@ def _prune_receipts(d: Path, keep: int) -> int:
     删除数。glob **收窄到本套件前缀**（tools/eval.py _prune_receipts 的评审
     必改口径：宽配 receipts-*.json 时多套件共用的 receipts/ 是同一个 50 窗，
     任一套件跑满即连其他套件的回执按 mtime 删掉——收窄后各套件窗口互不相犯；
-    evals/dedup.py 的宽配版本是历史遗留，不复制）。排序按 mtime 不按文件名
+    宽配版本是历史遗留，不复制）。排序按 mtime 不按文件名
     （文件名以套件名开头，字典序≠时间序）。"""
     files = sorted(d.glob("receipts-pii-*.json"), key=lambda p: p.stat().st_mtime)
     stale = files[:max(len(files) - keep, 0)]

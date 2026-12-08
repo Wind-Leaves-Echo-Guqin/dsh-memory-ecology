@@ -12,10 +12,7 @@
      available 同口径。
   3. evidence 截断真生效（第2次评审必改③）：evidence 组装曾把 [:400] 绑在
      元组上（no-op，568 字符原样出账）——超长 summary 现截到 ≤400。
-  4. generate：每盲区一行候选任务（dream_queue job=curriculum）、幂等二遍
-     零新行（key 全内容派生 OR IGNORE）、propose-only（detail 零改写）、
-     被挡 {ok:false, locked:true} 零写入（写者锁 gate）。
-  5. 连接账（评审实证 %TEMP% 残留 645 目录的回归钉）：detect 自开连接
+  4. 连接账（评审实证 %TEMP% 残留 645 目录的回归钉）：detect 自开连接
      try/finally close——detect 返回后 rmtree（Windows 句柄钉死则静默败）
      必须成功；显式传入 conn 归调用方管。
 
@@ -33,7 +30,7 @@ REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / "src"
 sys.path.insert(0, str(SRC))
 
-from memory_ecology import curriculum, dream, handoff, proclock  # noqa: E402
+from memory_ecology import curriculum, handoff  # noqa: E402
 from memory_ecology import root as rootmod                       # noqa: E402
 
 
@@ -206,66 +203,6 @@ class TestConnectionAccount(Base):
         self.assertTrue(rep2["ok"])
         self.assertEqual([b["label"] for b in rep2["blindspots"]
                           if b["source"] == "stale"], ["d-stale"])
-
-
-class TestGenerate(Base):
-    """generate：候选任务行 / 幂等 / propose-only / 写者锁。"""
-
-    def _seed_gap(self):
-        curriculum.ensure(self.conn)
-        for _ in range(2):
-            for q in ("对外接口的限流阈值是多少？",
-                      "对外接口的限流阈值数值是多少？"):
-                self.assertTrue(curriculum.record_query(
-                    self.conn, q, session="s1")["ok"])
-        self.conn.commit()
-
-    def test_generate_rows_idempotent_and_propose_only(self):
-        self._seed_gap()
-        from memory_ecology import paths
-        before = {f.name: f.read_bytes() for f in
-                  sorted(self.root.detail.glob("*.md"))}
-        g1 = curriculum.generate(self.root)
-        self.assertTrue(g1["ok"])
-        self.assertEqual(g1["emitted"], 1)
-        self.assertEqual(g1["pending"], 1)
-        g2 = curriculum.generate(self.root)
-        self.assertTrue(g2["ok"])
-        self.assertEqual(g2["emitted"], 0)
-        self.assertEqual(g2["pending"], 1)
-        after = {f.name: f.read_bytes() for f in
-                 sorted(self.root.detail.glob("*.md"))}
-        self.assertEqual(before, after)   # propose-only
-        # claim-once：dream.claim 领走
-        c1 = dream.claim(self.conn, job=curriculum.JOB)
-        self.assertEqual(c1["count"], 1)
-        self.assertEqual(c1["items"][0]["kind"], curriculum.TASK_KIND)
-        self.assertEqual(dream.complete(self.conn, c1["claim"]), 1)
-
-    def test_generate_locked_zero_write(self):
-        self._seed_gap()
-        from memory_ecology import paths
-        # 先拉一遍生成建 dream_queue 表（ensure 在 generate 锁内——被挡班
-        # 前表必须已在），再占锁验证零写入
-        g0 = curriculum.generate(self.root)
-        self.assertTrue(g0["ok"])
-        n0 = self.conn.execute(
-            "SELECT COUNT(*) FROM dream_queue WHERE job=?",
-            (curriculum.JOB,)).fetchone()[0]
-        self.conn.commit()
-        lock = proclock.acquire(self.root.path, "gate")
-        self.assertTrue(lock["ok"])
-        try:
-            out = curriculum.generate(self.root)
-            self.assertFalse(out["ok"])
-            self.assertTrue(out["locked"])
-            self.assertEqual(out["emitted"], 0)
-            n = self.conn.execute(
-                "SELECT COUNT(*) FROM dream_queue WHERE job=?",
-                (curriculum.JOB,)).fetchone()[0]
-            self.assertEqual(n, n0)   # 零写入
-        finally:
-            proclock.release(self.root.path, "gate")
 
 
 if __name__ == "__main__":

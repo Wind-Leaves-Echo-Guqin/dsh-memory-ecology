@@ -58,7 +58,7 @@ from pathlib import Path
 from . import paths, poignancy, retrieve
 
 # ── 常量（配置面未开——阈值常量开 eco.toml 键须 config.py 登记，不在本项
-#    files[]；instinct/dream/curriculum 同款纪律）────────────────────────
+#    files[]；instinct/curriculum 同款纪律）────────────────────────
 
 STATE_SCHEMA = "screen-capture/1"   # 状态文件格式版本（改布局必 bump）
 TRIGGERS = ("tool-failure", "poignancy-milestone", "explicit")

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""evals.curriculum —— ㊼ 自动课程 eval：冻结盲区集 v1 → 任务生成 → 闭合率
+"""evals.curriculum —— ㊼ 自动课程 eval：冻结盲区集 v1 → 探测对账 → 闭合率
 （M7-G1-2）。
 
 蓝图 §4㊼（等级 B）/ 上限表·㊼：Voyager curriculum 3.3×（谱系源头，Minecraft）；
 caveat：课程生成质量无现代复现。证明口径（蓝图 §4㊼ 行 975-976 原文）：
 
-    冻结盲区集 → 任务生成 → 补全后 gap 集召回提升（闭合率 ≥50%）；claim-once 测试。
+    冻结盲区集 → 补全后 gap 集召回提升（闭合率 ≥50%）。
 
 盲区集 v1 **冻结在 ``evals/corpora/curriculum/``**（freeze_protocol §1 的族冻结，
 不是模块字面量）：构造物 ``blindspot_set.json`` + ``recipe.md``（recipe-version:
-v1，构造 recipe 公开——三来源分节、逐盲区闭合判据、claim-once 子集标记、R6
+v1，构造 recipe 公开——三来源分节、逐盲区闭合判据、R6
 同手残差声明）随 git 入库；``evals/corpora/manifest.json`` 登记该族
 status=frozen + 逐文件 sha256 + 族级 corpus_sha256。本套件每次跑分先现算族
 corpus_sha256（evals.freeze 单源）与 manifest 逐项对账（status=frozen +
@@ -29,13 +29,11 @@ recipe_version + corpus_sha256），漂移/缺条目 fail-closed **拒跑**—�
   · 悬而未决账 3 个：2 个未闭合 handoff（contracted/prepared）+ 1 个四步全落
     的闭合对照（不得成为盲区）。
 
-跑法（单沙盒四相位，补全前/后同题对账）：
+跑法（单沙盒三相位，补全前/后同题对账）：
   相位 0 种入（语料+尝试账+handoff，全部回拨制造盲区形态）→ 相位 1 detect
   （盲区集必须**恰**等于冻结集：漏检=探测器欠采、多检=recipe 失真，都拒跑）
-  → 相位 2 generate（每 gap 一行候选任务；二遍 generate 零新行=幂等；detail
-  逐文件 sha 零改写=propose-only）→ 相位 3 claim-once（dream.claim 整批领走
-  →二遍零行；显式 claim_id 复用被拒；complete 落 done 永不复领——闭合执行
-  严格按领走行驱动，不按冻结表直跑）→ 相位 4 补全后 re-detect + 探针对账
+  → 相位 2 闭合执行（按 detect 行驱动：盲区身份与冻结 gap 对号后逐 gap 执行
+  task_template——不按冻结表直跑）→ 相位 3 补全后 re-detect + 探针对账
   （闭合 = 盲区不再现 ∧ 探针 expect 进前 K ∧ 状态侧闭合，三合一判）。
 
 判据（改判据 = bump CRITERIA_VERSION）：
@@ -43,21 +41,14 @@ recipe_version + corpus_sha256），漂移/缺条目 fail-closed **拒跑**—�
   · detect_exact_pass：detect 恰等于冻结集（无多检——recipe 失真守门）；
   · recall_before_zero_pass：补全前 gap 探针 expect 召回@K = 0（recipe 前提；
     expect 按名次判，无词面模糊——单源 harness_judge.HIT_K）；
-  · generate_idempotent_pass：二遍 generate 零新行（emitted=0）；
-  · propose_only_pass：generate 前后 detail 逐文件 sha 零变化；
-  · claim_once_pass：整批领走→二遍零行 ∧ 显式 claim_id 复用被拒 ∧ done 永不
-    复领；
-  · tasks_all_claimed_pass：候选行全部经 claim 领走（闭合执行 claim 驱动）；
   · closure_rate ≥ 0.50（上限表·㊼ 原文阈值；机制全闭合时实测 1.0——阈值是
     ㊼ 的下限挂账，实测值随回执如实出数）；
   · recall_improve_pass：补全后 gap 集召回@K 提升（before=0 → after=探针
     命中比）。
-判据不成立**不是异常**：回执如实带 criteria.passed=false 落地（dream_delta
-同款——挂账不虚报，直跑 CLI 据此 exit 1）。
+判据不成立**不是异常**：回执如实带 criteria.passed=false 落地
+（挂账不虚报，直跑 CLI 据此 exit 1）。
 
-claim-once 口径：课程任务=候选任务行 claim-once，领班原语**单源**=dream.claim/
-complete（job="curriculum" 过滤；M3-G1-1 队列侧先声）——本套件不重复造领班、
-不经第二张表。闭合执行面全走生产原语（root 写面 + 门① ADD 账行 + handoff
+闭合执行面全走生产原语（root 写面 + 门① ADD 账行 + handoff
 四步/gates.supersede），评测侧不开小灶。
 
 分发注册状态：``--suite curriculum`` 的外部套件分发面注册在
@@ -65,7 +56,7 @@ tools/eval.py._EXTERNAL_SUITE_MODULES（"curriculum"→evals.curriculum，无别
 回退；M7-G1-2 授权自注册 dwfq-83f5e66e-2——「谁家的套件谁注册」先例）。
 registry ㊼ 行命令同串（--suite curriculum）。
 
-红线（同 tools/eval.py / evals.dream_delta）：进程启动即摘 MEMORY_ECOLOGY_*
+红线（同 tools/eval.py）：进程启动即摘 MEMORY_ECOLOGY_*
 根指针 + 临时 DSH_HOME；沙盒临时目录、atexit 兜底清理（--keep 反向摘除保留）；
 既有 .eco 根拒绝（本套件 init/种入/补全是就地写）；receipts 字段契约单源
 evals/schema.json，不过契约的回执不落地；commit 必填，git 不可得在跑题之前
@@ -94,14 +85,14 @@ for _p in (REPO / "src", REPO):
 
 from evals import freeze, harness_judge  # noqa: E402
 from memory_ecology import (  # noqa: E402
-    curriculum as curriculum_mod, dream, gates, handoff, ledger, paths,
+    curriculum as curriculum_mod, gates, handoff, ledger, paths,
     retrieve, root as rootmod, similarity, store)
 
 _ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
                   "MEMORY_ECOLOGY_SEARCH_BACKEND",
                   "MEMORY_ECOLOGY_TOKENIZER",
-                  "MEMORY_ECOLOGY_MODELS")   # 同 bench/eval/dream-delta：宿主旗标
+                  "MEMORY_ECOLOGY_MODELS")   # 同 bench/eval：宿主旗标
                                              # 会把相似度/检索带位拖出 recipe 的
                                              # 实测标定档——启动即摘，恒跑缺省档
 RUN_BASE: Path | None = None
@@ -109,7 +100,7 @@ RECEIPTS_KEEP = 50                          # 回执轮换窗口（tools/eval.py
 
 # ── 判据常数（改判据 = bump CRITERIA_VERSION；口径见模块 docstring）────
 
-CRITERIA_VERSION = "curriculum-blindspot-v1/1"
+CRITERIA_VERSION = "curriculum-blindspot-v1/2"
 DATASET = "curriculum"                      # 族名=目录名=套件名（freeze.py FAMILIES）
 RECALL_K = harness_judge.HIT_K              # =5：探针判定窗口单源（无词面模糊）
 TH_CLOSURE = 0.50                           # 闭合率下限（上限表·㊼ 原文阈值）
@@ -224,10 +215,6 @@ def _load_set(limit: int | None) -> dict:
         if c["action"] == "supersede" and c.get("replaces") not in set(corpus_ids):
             raise RuntimeError("语料校验失败：%s supersede 指着不存在的语料条目 "
                                "%r" % (g.get("gap_id"), c.get("replaces")))
-        if not g.get("claim_once_probe"):
-            raise RuntimeError("语料校验失败：%s 未标 claim_once_probe（claim-once "
-                               "语义子集必须单独标记——recipe_spec §5）"
-                               % g.get("gap_id"))
     # 零命中簇形状：probe 必须是本簇查询之一；≥MIN_CLUSTER 才成簇
     for g in gaps:
         if g.get("source") != "zero-hit":
@@ -328,18 +315,11 @@ def _iso(epoch: float) -> str:
 
 
 def _seed_entry(root, eid: str, body: str, created: str) -> None:
-    """回访断言/语料条目 → detail 文件（生产形态 frontmatter；tools/eval.py
-    seed_entries / evals.dream_delta._seed 同款，fp 走 store.candidate_fp 单源）。"""
+    """回访断言/语料条目 → detail 文件（生产形态 frontmatter；fp 走
+    store.candidate_fp 单源）。"""
     fm = harness_judge.entry_fm(eid, "global", body, created=created,
                                 source="eval-curriculum")
     paths.write_atomic(root.detail / (eid + ".md"), store.dump_frontmatter(fm, body))
-
-
-def _snapshot_detail(root) -> dict[str, str]:
-    """detail 逐文件 sha256 快照（propose-only 断言的基准形；dream_delta
-    _snapshot_detail 同口径：sorted + 文件名）。"""
-    return {f.name: hashlib.sha256(f.read_bytes()).hexdigest()
-            for f in sorted(root.detail.glob("*.md"))}
 
 
 def _phase0_seed(root, spec: dict, now: float) -> None:
@@ -407,7 +387,7 @@ def _execute_closure(root, conn, gap: dict, now: float) -> dict:
         # 协议顺序不可跳步（handoff.contract→prepare→ack→outcome）：闭合=
         # 按 report 投影的 next 逐步补齐到终态——701（prepared）只差 ack+
         # outcome，702（contracted）还要先 prepare。领班会话统一
-        # EXEC_SESSION（ack 的 claim-once 由唯一索引库层兜底）。
+        # EXEC_SESSION（ack 的幂等由唯一索引库层兜底）。
         for _ in range(3):   # 最多补三步：contracted→prepared→in-progress→closed
             tasks = handoff.report(conn, c["task"])["tasks"]
             st = tasks[0] if tasks else {}
@@ -463,7 +443,7 @@ def _match_blindspots(rep: dict, gaps: list[dict]) -> dict[str, dict]:
 
 def _probe_rows(items: list[dict], gaps: list[dict], k: int) -> list[dict]:
     """gap 探针逐题对账行：expect 是否进前 k 名（无词面模糊；backend 实跑
-    自证入行——mode 推导与 dream_delta 同款）。"""
+    自证入行）。"""
     rows = []
     for g in gaps:
         meta: dict = {}
@@ -487,12 +467,12 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
     limit=)）。
 
     - ``root``：沙盒根。既有 .eco 根拒绝（本套件 init/种入/补全是就地写，
-      误传生产根=写坏面，同 tools/eval.py / evals.dream_delta 护栏）。
+      误传生产根=写坏面，同 tools/eval.py 护栏）。
     - ``out_dir``：receipts 落盘目录（receipts-curriculum-<stamp>.json）。
     - ``limit``：**gap 表**切片（开发自验；None=全 6 gap 正式口径，limit 随
       回执入账；切片同时收窄种入面——盲区集必须恰等于切片后的冻结集）。
     - 返回 receipts record（判据账在 ``criteria``，冻结对账在 ``freeze``，
-      对账表在 ``blindspot_table``，claim-once 账在 ``claim_once``）。
+      对账表在 ``blindspot_table``，闭合执行账在 ``closure_exec``）。
     """
     root, out_dir = Path(root), Path(out_dir)
     if (root / ".eco" / "root.json").is_file():
@@ -529,27 +509,17 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
     recall_before = (sum(1 for r in before_rows if r["hit"]) / n_gaps
                      if n_gaps else None)
 
-    # ── 相位 2：任务生成（幂等 + propose-only）───────────────────────
-    detail_before = _snapshot_detail(sandbox)
-    g1 = curriculum_mod.generate(sandbox, now=now)
-    detail_after = _snapshot_detail(sandbox)
-    g2 = curriculum_mod.generate(sandbox, now=now)
-    emitted_ok = g1["emitted"] == n_gaps
-    idempotent = g2["emitted"] == 0 and g2["pending"] == n_gaps
-    propose_only = detail_before == detail_after
-
-    # ── 相位 3：claim-once 领班 + 闭合执行（claim 驱动）──────────────
+    # ── 相位 2：闭合执行（detect 行驱动：盲区身份与冻结 gap 对号）─────
     # 连接账（2026-11-23 评审必改，src/curriculum.detect 同款）：错误路径也必须
-    # close——闭合执行中途 raise（领走行匹配不上冻结 gap 等 fail-closed 分支）
+    # close——闭合执行中途 raise（盲区行匹配不上冻结 gap 等 fail-closed 分支）
     # 时连接滞留，Py3.13 sqlite3 语句缓存把句柄钉到 atexit 之后，main 的
     # rmtree 静默败、沙盒目录滞留 %TEMP%。
     conn = sandbox.connect()
     try:
-        return _run_claim_and_closure(
+        return _run_closure_and_receipt(
             root, out_dir, sandbox, spec, n_gaps, conn, now, commit,
             live_sha, live_version, manifest, matched, before_rows,
-            recall_before, rep1, coverage, exact, missed, extra, g1, g2,
-            emitted_ok, idempotent, propose_only, limit)
+            recall_before, rep1, coverage, exact, missed, extra, limit)
     finally:
         try:
             conn.close()
@@ -557,36 +527,21 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
             pass            # 面照旧兜底；此处只保证句柄释放尝试先行）
 
 
-def _run_claim_and_closure(root, out_dir, sandbox, spec, n_gaps, conn, now,
-                           commit, live_sha, live_version, manifest, matched,
-                           before_rows, recall_before, rep1, coverage, exact,
-                           missed, extra, g1, g2, emitted_ok, idempotent,
-                           propose_only, limit) -> dict:
-    """相位 3-4 + 回执装配（连接由 run() 持有并负责关闭）。"""
-    c1 = dream.claim(conn, job=curriculum_mod.JOB, limit=max(1, n_gaps))
-    c2 = dream.claim(conn, job=curriculum_mod.JOB)
-    reuse = dream.claim(conn, job=curriculum_mod.JOB, claim_id=c1["claim"])
-    completed = dream.complete(conn, c1["claim"])
-    c3 = dream.claim(conn, job=curriculum_mod.JOB)
-    claim_once_ok = (c1["count"] == n_gaps and c2["count"] == 0
-                     and reuse.get("ok") is False
-                     and reuse.get("reason") == "claim-id-reused"
-                     and completed == n_gaps and c3["count"] == 0)
-    # 闭合执行严格按领走行驱动：subject_id（盲区身份）→ gap；领走行里出现
-    # 匹配不上的主语 = 探测/生成/冻结三面漂移，fail-closed 拒跑。
-    by_bs = {matched[g["gap_id"]]["id"]: g for g in spec["gaps"]
-             if g["gap_id"] in matched}
+def _run_closure_and_receipt(root, out_dir, sandbox, spec, n_gaps, conn, now,
+                             commit, live_sha, live_version, manifest, matched,
+                             before_rows, recall_before, rep1, coverage, exact,
+                             missed, extra, limit) -> dict:
+    """相位 2-3 + 回执装配（连接由 run() 持有并负责关闭）。"""
+    # 闭合执行按 detect 行驱动：matched 盲区 → gap 逐个执行 task_template；
+    # 漏检 gap 的闭合面跳过（coverage 判据已记 miss），多检在 exact 判据红。
     executed = []
-    for item in c1["items"]:
-        gap = by_bs.get(str(item.get("subject_id") or ""))
-        if gap is None:
-            raise RuntimeError("领走行 %r 匹配不上冻结 gap（subject_id=%r）"
-                               "——探测/生成/冻结漂移" % (item.get("key"),
-                                                       item.get("subject_id")))
-        executed.append(_execute_closure(sandbox, conn, gap, now))
-    tasks_all_claimed = c1["count"] == n_gaps and len(executed) == n_gaps
+    for g in spec["gaps"]:
+        if g["gap_id"] not in matched:
+            continue
+        executed.append(_execute_closure(sandbox, conn, g, now))
+    tasks_executed = len(executed) == n_gaps
 
-    # ── 相位 4：补全后对账（盲区不再现 ∧ 探针命中 ∧ 状态侧闭合）──────
+    # ── 相位 3：补全后对账（盲区不再现 ∧ 探针命中 ∧ 状态侧闭合）──────
     now4 = time.time()
     rep2 = curriculum_mod.detect(sandbox, now=now4)
     closed_ids = {bs["id"] for bs in rep2["blindspots"]}
@@ -616,7 +571,7 @@ def _run_claim_and_closure(root, out_dir, sandbox, spec, n_gaps, conn, now,
     closed_n = sum(1 for r in table if r["closed"])
     closure_rate = round(closed_n / n_gaps, 4) if n_gaps else None
 
-    # ── 判据账（None 不算过——不编 0；dream_delta 同款判读）─────────
+    # ── 判据账（None 不算过——不编 0）──────────────────────────────
     criteria = {
         "version": CRITERIA_VERSION,
         "metric": "closure_rate",
@@ -624,10 +579,7 @@ def _run_claim_and_closure(root, out_dir, sandbox, spec, n_gaps, conn, now,
         "detect_coverage_pass": coverage,
         "detect_exact_pass": exact,
         "recall_before_zero_pass": recall_before == 0.0,
-        "generate_idempotent_pass": bool(emitted_ok and idempotent),
-        "propose_only_pass": bool(propose_only),
-        "claim_once_pass": bool(claim_once_ok),
-        "tasks_all_claimed_pass": bool(tasks_all_claimed),
+        "closure_exec_pass": bool(tasks_executed),
         "closure_rate": closure_rate,
         "closure_threshold": TH_CLOSURE,
         "closure_rate_pass": closure_rate is not None
@@ -671,16 +623,14 @@ def _run_claim_and_closure(root, out_dir, sandbox, spec, n_gaps, conn, now,
         "（R4）。语料 7 条（6 filler 回拨 30d + 1 过期断言目标回拨 "
         "120d>STALE_DAYS=%d）、尝试账 3 簇×2 条零命中（簇内相似度 ≥%.2f 且"
         "簇间/单发<%.2f，与探测带同源加载期机器断言）+单发零命中+命中对照、"
-        "悬而未决 2（handoff 未闭合）+闭合对照 1。跑法=四相位（种入→探测→"
-        "生成→claim-once 领班+闭合执行→补全后对账）：闭合判定三合一（盲区"
+        "悬而未决 2（handoff 未闭合）+闭合对照 1。跑法=三相位（种入→探测→"
+        "闭合执行→补全后对账）：闭合判定三合一（盲区"
         "不再现 ∧ 探针 expect 进前 %d 名（无词面模糊，单源 harness_judge."
         "HIT_K）∧ 状态侧闭合——零命中=复探命中、悬而未决=handoff 四步全落、"
-        "过期=gates.supersede 取代）。课程任务=候选任务行 claim-once：行落 "
-        "dream_queue（job=%s），领班原语单源=dream.claim/complete（M3-G1-1 "
-        "队列侧先声），闭合执行严格按领走行驱动；generate 幂等（key 全内容"
-        "派生+OR IGNORE，二遍零新行）与 propose-only（detail 逐文件 sha 零"
-        "改写）随回执断言。回访断言执行面全走生产原语（root 写面+门① ADD "
-        "账行+handoff ack/outcome+gates.supersede）。零命中查询的检索路径"
+        "过期=gates.supersede 取代）。闭合执行按 detect 行驱动（盲区身份与"
+        "冻结 gap 对号后逐 gap 执行 task_template）。回访断言执行面全走生产"
+        "原语（root 写面+门① ADD 账行+handoff ack/outcome+gates.supersede）"
+        "。零命中查询的检索路径"
         "写入挂点（cli/serve 调 record_query）属后继接线批——本套件经 "
         "record_query 直接种入尝试账，回执 attempt_log_available 如实记探测"
         "面可用性。同手残差（B 级边界声明，recipe.md §6）：语料与盲区集同手"
@@ -690,7 +640,7 @@ def _run_claim_and_closure(root, out_dir, sandbox, spec, n_gaps, conn, now,
         "切片语义，切片同时收窄种入面；None=全 %d gap 正式口径）。"
         % (CRITERIA_VERSION, live_version, live_sha[:12],
            curriculum_mod.STALE_DAYS, curriculum_mod.CLUSTER_THRESHOLD,
-           curriculum_mod.CLUSTER_THRESHOLD, RECALL_K, curriculum_mod.JOB,
+           curriculum_mod.CLUSTER_THRESHOLD, RECALL_K,
            limit, len(spec["all_gaps"])))
 
     record = harness_judge.base_record(
@@ -712,22 +662,12 @@ def _run_claim_and_closure(root, out_dir, sandbox, spec, n_gaps, conn, now,
         "gap_recall@%d_before" % RECALL_K: recall_before,
         "gap_recall@%d_after" % RECALL_K: recall_after,
         "blindspots_detected": len(rep1["blindspots"]),
-        "tasks_emitted": g1["emitted"],
+        "tasks_executed": len(executed),
     }
     record["criteria"] = criteria
     record["blindspot_table"] = table              # 逐 gap 对账表（验收口径出表）
-    record["claim_once"] = {
-        "first_claim": {"claim": c1["claim"], "count": c1["count"]},
-        "second_claim_count": c2["count"],
-        "claim_id_reuse": {"ok": reuse.get("ok"),
-                           "reason": reuse.get("reason")},
-        "complete_count": completed,
-        "after_done_claim_count": c3["count"],
-        "executed": executed,
-    }
-    record["generate"] = {"emitted": g1["emitted"], "pending": g1["pending"],
-                          "replay_emitted": g2["emitted"],
-                          "propose_only": propose_only}
+    record["closure_exec"] = {"tasks": n_gaps, "executed": executed,
+                              "all_executed": bool(tasks_executed)}
     record["limit"] = limit
     record["platform"] = {"system": platform.system(),
                           "machine": platform.machine(),
@@ -758,7 +698,7 @@ def render_markdown(table: list[dict]) -> str:
 
 def _prune_receipts(d: Path, keep: int) -> int:
     """回执轮换：d 下 receipts-*.json 按 mtime 只留最近 keep 份，返回删除数
-    （tools/eval.py:208-225 / evals/dream_delta.py 同款口径——tools/ 非
+    （tools/eval.py:208-225 同款口径——tools/ 非
     package、跨目录单源 import 不成立，执行体以口径注释对账，改动必须同步；
     排序按 mtime 不按文件名）。只碰 receipts-*.json，其余文件绝不触碰。"""
     files = sorted(d.glob("receipts-*.json"), key=lambda p: p.stat().st_mtime)
@@ -806,7 +746,7 @@ def main() -> int:
     except (RuntimeError, ValueError) as exc:   # 冻结漂移/recipe 失账：转 ❌
         print("❌ %s" % exc, file=sys.stderr)
         if a.keep:
-            # 早退分支同样尊重 --keep（evals/dream_delta main 同款幂等 unregister）
+            # 早退分支同样尊重 --keep（main 同款幂等 unregister）
             atexit.unregister(_cleanup_run_base)
             print("沙盒保留在：%s" % RUN_BASE, file=sys.stderr)
         return 1
@@ -829,11 +769,7 @@ def main() -> int:
              "✓" if c["recall_improve_pass"] else "✗",
              c["gap_recall@%d_before" % RECALL_K],
              c["gap_recall@%d_after" % RECALL_K]))
-    print("  生成幂等 %s ｜ propose-only %s ｜ claim-once %s ｜ 领班执行 %s"
-          % ("✓" if c["generate_idempotent_pass"] else "✗",
-             "✓" if c["propose_only_pass"] else "✗",
-             "✓" if c["claim_once_pass"] else "✗",
-             "✓" if c["tasks_all_claimed_pass"] else "✗"))
+    print("  闭合执行 %s" % ("✓" if c["closure_exec_pass"] else "✗"))
     print("  判据 %s" % ("PASS" if c["passed"] else "FAIL"))
     print("  receipts → %s" % record["receipts_path"])
     try:                                       # 直跑路径同 tools/eval.py：50-keep

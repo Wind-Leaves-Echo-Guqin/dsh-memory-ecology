@@ -25,7 +25,7 @@ rowcount 即裁决）——SQLite 写锁序串行化写语句，条件不满足�
 
 **为什么不落 ledger_events**：ledger.py 不在本项 files[]，sys 账的 CHECK 世代
 冻结（ledger.ACTIONS 注：新增 kind 必须显式改枚举；SQLite 不改既有表约束，
-老库加枚举值即永久 IntegrityError——watermark/dream 的专表决策同一依据）。
+老库加枚举值即永久 IntegrityError——watermark 的专表决策同一依据）。
 coord 表是**无 CHECK 的模块专表**（watermark 同款），随本模块 ensure() 幂等
 补建，老库无世代问题。
 
@@ -33,10 +33,10 @@ coord 表是**无 CHECK 的模块专表**（watermark 同款），随本模块 e
 
   · **临界区锁**：四原语的每一次状态迁移都在同一把 proclock「coord」字节锁
     的临界区内完成（proclock 泛化：同机制、新守卫名）。**不共用「gate」名**，
-    理由如实登记：coord 的临界区只碰 coord 一张私有表，与门班/dream 班的写面
-    不相交；共用 gate 名会把两边互相变成阻塞源（dream 班持锁期间所有协调
+    理由如实登记：coord 的临界区只碰 coord 一张私有表，与门班的写面
+    不相交；共用 gate 名会把两边互相变成阻塞源（门班持锁期间所有协调
     原语拒绝服务）。eco.db 文件级并发安全仍由 WAL + busy_timeout + 短事务
-    承担，不变量 2（单写入方排队）管的是四门/dream 的多步写序列，这里没有
+    承担，不变量 2（单写入方排队）管的是四门的多步写序列，这里没有
     跨表多步序列。
   · **长互斥**：lease 本身就是「泛化后的锁」——proclock 管进程内临界区
     （OS 字节锁、进程死自解），lease 管跨 agent 的长互斥（TTL 保持有者崩溃
@@ -51,7 +51,7 @@ PRIMARY KEY 即败方（IntegrityError → {ok:False}）。双主/双回执在�
 ## 读写分界（评审必改）
 
   - **写 = root**：迁移函数收 Root（临界区锁要 root.path），每函数自带
-    完整事务（commit 在锁内，rollback 兜异常）——与 dream.run 同契约。
+    完整事务（commit 在锁内，rollback 兜异常）——与门班同契约。
   - **读 = conn**：投影函数收连接（只 SELECT，绝不写库、不取锁），
     只读连接（root.connect_ro）照常可跑；表缺席 fail-open 返回
     found:False，绝不抛（handoff.report 同口径）。
@@ -105,7 +105,7 @@ _SCHEMA = (
 
 
 def ensure(conn) -> bool:
-    """coord 表建表（幂等；dream.ensure/store._ensure_candidate_stage 同款
+    """coord 表建表（幂等；store._ensure_candidate_stage 同款
     纪律）。失败返回 False：调用方如实报 unavailable，绝不带病写。"""
     try:
         for stmt in _SCHEMA:
@@ -195,7 +195,7 @@ def _mutate(root, fn) -> dict:
     单事务 → 提交 → 放锁。fn 只迁移不 commit；迁移一律**条件 UPDATE**（前置
     状态/凭据/到期判定进 WHERE）——锁 fail-open 降级时 rowcount 仍由 SQLite
     写锁序仲裁。绝不吞 sqlite 层竞态：锁被占 → {ok:False, locked:True}（零
-    写入退出，dream.run 同口径）；PRIMARY KEY 撞名（无历史首租的竞态败方）→
+    写入退出，门班同口径）；PRIMARY KEY 撞名（无历史首租的竞态败方）→
     回滚后 {ok:False}；fn 抛 ValueError（调用方错误）→ 回滚后原样上浮；
     其余异常回滚后上浮（不吞）。
     """

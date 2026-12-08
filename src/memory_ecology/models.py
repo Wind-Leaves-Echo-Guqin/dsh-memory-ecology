@@ -438,7 +438,7 @@ def pull(root, spec, *, source=None, force=False) -> dict:
     # 写者锁（评审必改 2026-11-24）：pull 的 manifest/lock 读-改-写三件落盘
     # 与 <mid>.part 取件都是写面——无锁时并发 pull 可丢清单条目、同 id 并发
     # 共享同一 .part 互相踩出假红/半件进位。并入 proclock「gate」与四门/
-    # dream/curriculum.generate/skills.distill 同一位写者排队（单写入方不
+    # skills.distill 同一位写者排队（单写入方不
     # 变量 2）；被挡 {ok:false, locked:true, holder} 零写入退出。取件在锁内
     # 是**有意代价**：.part 是同 id 共享路径，锁外取件堵不住互踩——gate 串行
     # 长下载换并发/崩溃一致性（150MB 级件本就是分钟级运维动作，不争此并行）。

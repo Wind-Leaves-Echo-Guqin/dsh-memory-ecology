@@ -5,6 +5,66 @@
 
 ---
 
+## v3.5.0-pre 剥离登记（2026-12-08）—— propose-only 通道连坐剥离（DEC-2026-12-08-005）
+
+- **盲区/标定 io 锚恢复 12-03 owner 终裁值（DEC-2026-12-08-006，owner 2026-12-08「批」）**：剥离复验发现 12-03「锚修正（不是放宽）」终裁四值（config 行 0.045、@no_toml 0.03、calibration_io 0.045、blindspot 0.039428）**从未进提交谱系**——当日执行落 D 仓工作树脏区（M7-G1 提交集结构性问题实例），剥离树自净 HEAD e50ac74 切出仍带 12-02 快窗错值（0.013/0.016/0.013/0.004098）→ 标定比率 4.08-4.31 恒出 clamp 上限假红。本批按 12-03 终裁值恢复四值（不取当日单窗捕获试锚 0.0545/0.033915——按该判例「窗捕获不钉锚」弃用留档），当日 24 窗实测佐证带内（config 1.13-1.27×、@no_toml 0.83-0.87×、blindspot 0.85-0.88×）。依据=12-02 再校准系 %TEMP% 元数据缓存假快，12-03 终裁原文「锚的代表性审查优先于单次快侧捕获；重归档合法性=恢复持续常态，而非方向」（11 窗/4.8h 持续性凭证 + 当日 46 测 OK 在案）。护栏结构（2×/clamp 窗/变异自检/独立探针）原样；11-24 重归档禁令的例外路径走 12-03 判例先例（本批=其执行，进 owner 发布前复核清单）。
+
+> 本条是 v3.5.0-pre 剥离施工的**集中声明**（不逐行改写下方历史条目；历史条目
+> 涉及被裁面的交付记载由本条统一转「未交付」）。依据：owner 裁决
+> 「dream/skill_refresh/skill_health/dedup/impact 转核心侧 + 阉割版任何被裁
+> 内容不得有」（decisions/DEC-2026-12-08-005）。执行语义：①往已裁 dream 五
+> 作业送料的四个 propose-only 通道连坐全砍（死信管道不留）；②按名引用被裁
+> 模块的注释/docstring 删改写，无关叙述保留；③被裁套件历史 receipts 不进
+> pre 树（实查 evals/receipts/ 无该四套件回执，零删除）；④冻结语料回撤按
+> freeze_protocol 仪式办（版本 bump + manifest 重出，原语不搬家）。
+
+**整删（19 文件）**：src/memory_ecology/{dream,dedup,impact,skill_refresh,skill_health}.py；
+evals/{dedup,dream_delta,blast,skill_refresh}.py；evals/corpora/dream-delta/（4 文件）；
+evals/corpus/skill_refresh_v1.jsonl；tests/test_{dream,dedup,skill_health,skill_health_registry,skill_refresh}.py。
+
+**propose-only 通道砍除（四通道连坐）**：
+- evolve ㊲：_enqueue/pending 队列面与 apply 的 proposal_id 消费路径摘除——
+  apply 只收显式 diff（auto=True opt-in 不变），propose-only 默认阀不变；
+- persona ⑭：profile 领班段（review/_review_locked 及提案辅助函数）摘除——
+  扩展字段登记面=schema.json 人审直接维护；
+- instinct ㊷：sunset() 收缩为只读候选探测（窗口效用算法不变），人审裁决面
+  instinct.review 不变；
+- patch_ci ㊻：绿路 dream_queue 入队块摘除——绿路凭据=staged-review 账行
+  （apply 面原不依赖队列，语义无损）；
+- curriculum ㊼：generate() 队列写面随消费原语一并摘除（detect 探测面保留）；
+  contradiction 的 lint 近重复档判词 dedup-domain 更名 duplicate-domain
+  （判定逻辑不变）。
+
+**评测面收缩**：registry ⑧⑨㊱ 三行删（47→44 维，test_eval_registry
+GLYPHS/GRADES/LEDGER 钉同步）；㊻ 判据去「dream 优先级」段（evals/poignancy
+phase ④ 摘除，criteria/3）；㊼ 判据去 claim-once（evals/curriculum 相位 2/3
+摘除，闭合执行改 detect 行驱动，criteria/2）；evals/instinct 日落段探测化
+（criteria/2）；evals/persona 扩展段改登记面直测（criteria/3）；evals/evolve
+队列断言改账行断言；evals/dream-delta、evals/dedup、evals/blast、
+evals/skill-refresh 四套件连注册分发面（tools/eval.py）与全量组
+（run_tests.py：dream/skill-health×2/skill-refresh/eval-skill-refresh/
+eval-blast/dedup 七组，100→93）一并摘除。
+
+**冻结语料回撤（协议仪式）**：freeze.py FAMILIES 摘 dream-delta/dedup 两族
+（六族→四族）；PROTOCOL_VERSION protocol/1→protocol/2、RECIPE_SPEC_VERSION
+recipe-spec/1→recipe-spec/2（族清单语义变更）；corpora manifest 重出
+（dream-delta 冻结条目与 dedup pending 条目消失，--check 绿）；curriculum
+recipe v1→v2（claim-once 章改闭合执行形态）、skills recipe v2→v3（摘
+dream-delta 交叉引用）。
+
+**训练面**：training/freeze_retrieval_logs.py decider 真源收缩为 ⑤
+contradictions 单源（dream-delta 源分支摘除）；存量冻结训练数据
+（training/data/ 四件）不再冻结窗内重出——其 decider 行含 ⑧ 派生样本、
+MANIFEST 登记 dream_delta 源 sha，model-tiers（㉛，本剥离未裁）判据继续
+锚定该冻结档；再冻结时以 ⑤ 单源口径重出（v3.5.1 去向，已登记白名单）。
+
+**文档面**：docs/竞品上限表时效性刷新-2026-11-21.md 按 pre 口径修正；docs/
+v3.5.1-超越时代产品实施方案.md 剥离面标注。M2-G3-1（㊱ 变更影响分析）、M3
+（⑧ dream-delta/⑨ dedup）、M9（skill-health/skill-refresh）相关交付记载
+自此转**未交付**——满血 v3.5.1 恢复与否由后续裁决，蓝图原文不回改。
+
+---
+
 ## v3.5.0（2026-11-27）—— 超越 SOTA v3.5.0 重构：M0–M8 全批落库（逐条见下）+ 发版收口**未完成**（发版闸保持关闭：末窗 live 三窗两红一绿、按 2026-11-27 硬前置原文「warm 族 live 中位回绿之前不得落」中位判=红，数量轴 1,703<3,000（记账时点 2026-12-02 当日；c5g/c5h 钉后同窗复测 1,705——collect 随补钉增长，以发版窗 collect 实值为准）按降档协议如实 ❌，发版 commit 至今零落——旧「收口完成」账头系先行宣称，2026-12-02 组修评审必改①撤回改如实，见 M8-G4-4 条终局段；2026-12-03 编排面第 7 次实跑（用户裁决按验收口径从头再来）：版本八处 ok:true + sa 契约 ×2/sync 双绿（sha 80c6c9f9825b2c2a），bench 全量护栏两窗校准闸 fail-closed 红（io 5.08/5.15 出 clamp [0.5,3.0] 同签名、全量对表未起跑）——发版闸维持关闭，collect 实值 1,724（<3,000 降档协议 ❌ 维持））
 
 > 本节登记 v3.5.0 相对 v3.4.2 的**输出语义变化**——受影响调用方逐条对号。

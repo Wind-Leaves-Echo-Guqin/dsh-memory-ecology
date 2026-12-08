@@ -6,19 +6,14 @@
 （p50 ≤50ms/provenance 100%/QA ≥0.9）归 evals/persona 套件（run_tests
 eval-persona 组），本文件只钉机制层治理与边界契约。
 
-钉面：
-  1. review 写者锁（评审必改④）：schema.json 是读-改-写增量面——gate 锁
-     被占 → {ok:false, locked:true} 零消费（提案留队不被 claim）；锁释放
-     后同人审正常生效。两个并发 review 的后写者整文件覆盖前写者、已批准
-     扩展字段静默丢失的竞态由此串行化。
-  2. review 幂等判据（评审必改⑤低危）：判同按 trait 全文精确相等（不再
-     title==trait[:40] 前缀误判）——前 40 字符相同的不同 trait 各自成槽。
-  3. 增量 rebuild 的 gate1 UPDATE 归属变更通道（评审必改⑤）：distill 之后
+钉面（v3.5.0-pre 剥离：review 领班段随 propose-only 通道回撤，原钉面 1/2
+一并摘除）：
+  1. 增量 rebuild 的 gate1 UPDATE 归属变更通道（评审必改⑤）：distill 之后
      改 peer（gate1 UPDATE 账行），增量 rebuild 新旧两键都重装（旧键摘除、
      新键落值）——盲区形态（idle/旧键永驻/新键 no-profile）必红。
-  4. 冷重建时间线（评审必改⑤连带）：缓存在场（full=True）时 timeline 照
+  2. 冷重建时间线（评审必改⑤连带）：缓存在场（full=True）时 timeline 照
      携带；缓存 unlink 后 timeline 不可再生、如实从零（docstring 例外项）。
-  5. _promote_row_for 前缀边界（评审必改⑤低危）：只挂 .promoted[.<stamp>]
+  3. _promote_row_for 前缀边界（评审必改⑤低危）：只挂 .promoted[.<stamp>]
      终态改名后缀——同名候选先 promoted 后 rejected 时，rejected 文件不挂
      前次晋升账。
 
@@ -37,8 +32,8 @@ REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / "src"
 sys.path.insert(0, str(SRC))
 
-from memory_ecology import (dream, gates, ledger, paths, persona,  # noqa: E402
-                            proclock, store)
+from memory_ecology import (gates, ledger, paths, persona,  # noqa: E402
+                            store)
 from memory_ecology import root as rootmod                         # noqa: E402
 from memory_ecology.store import WritePipeline                     # noqa: E402
 
@@ -89,56 +84,6 @@ class Base(unittest.TestCase):
                 break
         else:
             self.fail("门③ 6 轮未收敛")
-
-
-class TestReviewGovernance(Base):
-    """review 写者锁 + 幂等判据。"""
-
-    def _emit_profile_proposal(self, key: str, subject_id: str) -> None:
-        self.assertTrue(dream.ensure(self.conn))
-        n = dream._emit(self.conn, "profile", [{
-            "key": key, "kind": "profile-slot", "subject_id": subject_id,
-            "target": "", "evidence": "test-proposal"}])
-        self.assertEqual(n, 1)
-        self.conn.commit()
-
-    def test_review_writer_lock_blocked_zero_consume(self):
-        """gate 锁被占 → 零消费退出，提案留队（评审必改④）。"""
-        self.seed_entry("d-lock", "锁面事实")
-        self._emit_profile_proposal("k-lock", "d-lock")
-        lock = proclock.acquire(self.root.path, "gate")
-        self.assertTrue(lock["ok"])
-        try:
-            rv = persona.review(self.root, "approve", reviewer=REVIEWER)
-            self.assertFalse(rv["ok"])
-            self.assertTrue(rv["locked"])
-        finally:
-            proclock.release(self.root.path, "gate")
-        n = self.conn.execute(
-            "SELECT COUNT(*) FROM dream_queue WHERE job='profile' "
-            "AND status='pending'").fetchone()[0]
-        self.assertEqual(n, 1)                  # 提案留队，未被 claim
-        self.assertFalse(persona.schema_path(self.root).is_file())
-        rv2 = persona.review(self.root, "approve", reviewer=REVIEWER)
-        self.assertTrue(rv2["ok"] and rv2["processed"] == 1)  # 释放后正常
-
-    def test_review_idempotency_full_text_not_prefix(self):
-        """前 40 字符相同的不同 trait 各自成槽（title==trait[:40] 误判不再）。"""
-        t1 = "A" * 45 + "-甲偏好"
-        t2 = "A" * 45 + "-乙偏好"
-        self.seed_entry("d-p1", t1)
-        self.seed_entry("d-p2", t2)
-        self._emit_profile_proposal("k-p1", "d-p1")
-        self._emit_profile_proposal("k-p2", "d-p2")
-        rv1 = persona.review(self.root, "approve", reviewer=REVIEWER)
-        self.assertTrue(rv1["ok"] and rv1["applied"])
-        rv2 = persona.review(self.root, "approve", reviewer=REVIEWER)
-        self.assertTrue(rv2["ok"] and rv2["applied"],
-                        "前缀同形的第二条 trait 被误判成既有槽：%s" % rv2)
-        self.assertNotEqual(rv1["field"], rv2["field"])
-        doc = json.loads(paths.read_text(persona.schema_path(self.root)))
-        self.assertEqual({doc["fields"][rv1["field"]]["trait"],
-                          doc["fields"][rv2["field"]]["trait"]}, {t1, t2})
 
 
 class TestRebuildAttribution(Base):

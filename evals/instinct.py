@@ -19,9 +19,9 @@
      instinct 校准误差 + 按后账观测数加权的面板 ECE（校准曲线数据随回执发
      布）；超线 instinct 自动降级 propose-only 后**注入面 ECE** 作判据账
      （全面板 ECE 同步发布——超标本身是降级动作的必要性证据）。
-  3) **自净轴**：滑动窗口效用（SUNSET_RULES 加权账）<0 → 日落提案入
-     dream_queue（㊲ propose-only 通道）→ dream.claim 领班 → 人审 apply
-     （review sunset → retired，留档零删除）——e2e 断言。
+  3) **自净轴**：滑动窗口效用（SUNSET_RULES 加权账）<0 → 日落候选清单
+     （sunset 探测）→ 人审 apply（review sunset → retired，留档零删除）
+     ——e2e 断言。
 
 **内部口径（合成替身——如实标注，超越主张挂起）**：累积账=**冻结反事实账
 **（本文件内字面量表：面板 PANEL × 速率 RATE × 确定性分层抽取——非随机种子
@@ -65,7 +65,7 @@ for _p in (REPO / "src", REPO):
 
 from evals import harness_judge  # noqa: E402
 from memory_ecology import (  # noqa: E402
-    dream, instinct, ledger, root as rootmod, similarity)
+    instinct, ledger, root as rootmod, similarity)
 
 RECEIPTS_KEEP = 50                        # 回执轮换窗口（tools/eval.py 同款口径）
 
@@ -81,7 +81,7 @@ _ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
 
 # ── 判据常数（改判据 = bump CRITERIA_VERSION；口径见模块 docstring）────
 
-CRITERIA_VERSION = "instinct-ab-ece-sunset/1"
+CRITERIA_VERSION = "instinct-ab-ece-sunset/2"
 DATASET_VERSION = "instinct-synth/1"      # 冻结反事实账版本（字面量表，见下）
 TH_AB_PP = 15.0                           # 效用轴：A/B 采纳率增量下限（百分点）
 TH_ECE = 0.1                              # 校准轴：注入面面板 ECE 上限
@@ -386,10 +386,10 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
     finally:
         _c.close()
 
-    # ── 6) 自净轴：日落提案 e2e（提案 → 领班 → 人审 apply → 留档零删除）──
+    # ── 6) 自净轴：日落候选 e2e（探测 → 人审 apply → 留档零删除）──────
     sun = instinct.sunset(main_root, since=cutoff_iso, until=end_iso)
     chaos_id = panel_ids["I-chaos"]
-    # 提案对账：效用 <0 的恰是提案对象（eval 侧独立按 SUNSET_RULES 重算窗口账）
+    # 候选对账：效用 <0 的恰是候选对象（eval 侧独立按 SUNSET_RULES 重算窗口账）
     _c = main_root.connect_ro()
     try:
         win_rows = instinct.signals(_c, source="inject", since=cutoff_iso,
@@ -398,20 +398,16 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         _c.close()
     win_util = {}
     for r in win_rows:
-        win_util[r["instinct_id"]] = win_util.get(r["instinct_id"], 0.0) \
-            + instinct.SUNSET_RULES[r["kind"]]
+        win_util[r["instinct_id"]] = win_util.get(r["instinct_id"], 0.0)             + instinct.SUNSET_RULES[r["kind"]]
     expect_sunset = sorted(i for i, u in win_util.items() if u < 0)
-    got_sunset = sorted(x["id"] for x in sun["rows"])
-    sunset_emit_ok = (sun.get("ok") and sun["emitted"] >= 1
-                      and got_sunset == expect_sunset and chaos_id in got_sunset)
+    got_sunset = sorted(x["id"] for x in sun["candidates"])
+    sunset_detect_ok = (sun.get("ok") and sun["candidates"]
+                        and got_sunset == expect_sunset and chaos_id in got_sunset)
     sun2 = instinct.sunset(main_root, since=cutoff_iso, until=end_iso)
-    sunset_idempotent_ok = sun2.get("ok") and sun2["emitted"] == 0
+    sunset_deterministic_ok = (sun2.get("ok")
+                               and sorted(x["id"] for x in sun2["candidates"])
+                               == got_sunset)   # 探测确定性：同窗重跑同名单
 
-    _c = main_root.connect()
-    try:
-        claimed = dream.claim(_c, job=instinct.JOB)
-    finally:
-        _c.close()
     chaos_file = main_root.path / ".eco" / "instincts" / ("%s.md" % chaos_id)
     n_files_before = len(list((main_root.path / ".eco" / "instincts")
                               .glob("instinct-*.md")))
@@ -419,18 +415,12 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
                          note=REVIEW_NOTE)
     n_files_after = len(list((main_root.path / ".eco" / "instincts")
                              .glob("instinct-*.md")))
-    sunset_e2e_ok = (claimed.get("ok") and claimed["count"] >= 1
-                     and any(it["subject_id"] == chaos_id for it in claimed["items"])
+    sunset_e2e_ok = (chaos_id in got_sunset
                      and rv.get("ok") and rv.get("status") == "retired"
                      and chaos_file.is_file()          # 零物理删除（留档）
                      and n_files_after == n_files_before
                      and instinct.load_instinct(main_root, chaos_id)
                      .get("status") == "retired")
-    _c = main_root.connect()
-    try:
-        dream.complete(_c, claimed["claim"])
-    finally:
-        _c.close()
 
     # 人审状态机：再日落拒绝 / active 拒 restore / reject 留痕 / 复权生效
     rv_again = instinct.review(main_root, chaos_id, "sunset", reviewer=REVIEWER)
@@ -479,9 +469,9 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         "ece_pass": ece_face is not None and ece_face < TH_ECE,
         "ece_full": cal.get("ece_full"),
         "downgrade_pass": downgrade_ok and bool(cal.get("downgraded")),
-        "sunset_emit_pass": sunset_emit_ok,
+        "sunset_detect_pass": sunset_detect_ok,
         "sunset_e2e_pass": sunset_e2e_ok,
-        "sunset_idempotent_pass": sunset_idempotent_ok,
+        "sunset_deterministic_pass": sunset_deterministic_ok,
         "review_pass": review_ok,
         "rank_pass": rank_pass,
         "truncation_mark_pass": trunc_ok,
@@ -511,11 +501,11 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         "×后续 tool 事件，%d 秒窗，expect/forbid op 词面归因，窗口收口无结果记 "
         "miss）+ 贝叶斯-beta 更新（Beta(%s,%s) 先验+UPDATE_RULES %s，eval 侧独立"
         "复算对账）+ SessionStart 排序（置信×相关×新鲜，预算内截断显式标注）+ "
-        "冻结分流协议（sha256(session) 前 8 hex %%100<%d）+ 日落提案（滑动窗口"
-        "效用<0 → dream_queue ㊲ propose-only 通道 → dream.claim → 人审 apply，"
-        "留档零删除）。判据：A/B 采纳率 Δ≥+%.0fpp（vs holdout，逐臂账出数）；"
+        "冻结分流协议（sha256(session) 前 8 hex %%100<%d）+ 日落候选（滑动窗口"
+        "效用<0 → sunset 探测 → 人审 apply，留档零删除）。判据：A/B 采纳率 "
+        "Δ≥+%.0fpp（vs holdout，逐臂账出数）；"
         "注入面 ECE<%.1f（时间窗分割：前账后验 vs 后账实测，校准曲线随回执）；"
-        "日落 e2e（提案幂等+人审状态机+零物理删除）；截断标注在场对账。"
+        "日落 e2e（探测确定性+人审状态机+零物理删除）；截断标注在场对账。"
         "内部口径：累积账=冻结反事实账（合成替身，dataset_placeholder=true）"
         "——非生产真账；校准轴用时间窗分割收口循环；真账接线（cli/serve tool "
         "事件流采集）属后继批，接前超越主张挂起（蓝图㊷ 等级 C 升级路径）。"
@@ -557,7 +547,6 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
                           {"phase": 2, "updated": len(upd2.get("updated") or [])}],
     }
     record["sunset"] = {"first_pass": sun, "second_pass": sun2,
-                        "claim_count": claimed.get("count"),
                         "review_apply": {"ok": rv.get("ok"),
                                          "status": rv.get("status")},
                         "files_zero_deletion": n_files_after == n_files_before}

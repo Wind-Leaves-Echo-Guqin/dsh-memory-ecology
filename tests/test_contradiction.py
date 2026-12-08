@@ -73,7 +73,7 @@ class Base(unittest.TestCase):
         conn = Root(self.root_path).connect_ro()
         try:
             # 账行真形（ledger.gate_log）：动作名在 action 列——按 gate='SUPERSEDE'
-            # 计数恒 0，是假绿钉（test_dedup 评审三轮实测同款）。
+            # 计数恒 0，是假绿钉（评审三轮实测同款）。
             return int(conn.execute(
                 "SELECT count(*) FROM ledger_events WHERE gate=? AND action=?",
                 (gate, action)).fetchone()[0] or 0)
@@ -149,7 +149,7 @@ class DetectTest(Base):
 
     def test_same_parity_no_candidate(self):
         self.assertIsNone(self._pair("sim-a", "sim-b"),
-                          "双方都无否定词的近文对不是矛盾候选（归 dedup 管）")
+                          "双方都无否定词的近文对不是矛盾候选（归重复带管）")
 
 
 class LintTest(Base):
@@ -167,18 +167,18 @@ class LintTest(Base):
         self._mk("g-2", "team-a", "网关地址: 12.0.0.1，机房在大阪", claim_type="fact")
         self.items = Root(self.root_path).items()
 
-    def test_value_conflict_survives_dedup_domain(self):
+    def test_value_conflict_survives_duplicate_domain(self):
         # 2026-11-17 评审 P2：同模板改一个值的真值冲突是最常见真实矛盾形——
-        # sim=0.882 ≥ merge 带且双方无否定词，旧版被 dedup-domain 静默吞掉
-        # （审计漏采）；value 信号豁免 dedup-domain 分支，高 sim 不吞真值冲突
+        # sim=0.882 ≥ merge 带且双方无否定词，旧版被 duplicate-domain 静默吞掉
+        # （审计漏采）；value 信号豁免 duplicate-domain 分支，高 sim 不吞真值冲突
         cands = [{"a": "a-port", "b": "d-port", "scope": "team-a",
                   "signal": "value", "score": 0.9, "evidence": "value=部署端口:8080!8081"}]
         out = contradiction.lint(cands, self.items)
         self.assertEqual(out["dropped"], [])
         self.assertEqual(out["candidates"], cands,
                          "value 信号对过闸进裁决（改值的模板副本不是重复）")
-        # 无值信号的近文对（sim-a/sim-b 形）依然不是矛盾候选——dedup 带的
-        # 边界由 no-signal 挡（在当前两类信号下 dedup-domain 分支对 detect
+        # 无值信号的近文对（sim-a/sim-b 形）依然不是矛盾候选——近重复带的
+        # 边界由 no-signal 挡（在当前两类信号下 duplicate-domain 分支对 detect
         # 产物不再触发，保留为防御深度：手供候选/未来信号形）
         self._mk("dup-1", "team-a", "CI 部署在东京机房运行", claim_type="fact")
         self._mk("dup-2", "team-a", "CI 部署在东京机房运行稳定", claim_type="fact")
@@ -516,7 +516,7 @@ class AutoApplyTest(Base):
 
     def test_apply_cross_scope_verdict_rejected(self):
         # 2026-11-17 评审 P1（沙盒探针）：lint 的 cross-scope 闸可被直喂
-        # apply 的跨圈 verdict 绕过——生效点同圈复核（dedup.apply 同款防御
+        # apply 的跨圈 verdict 绕过——生效点同圈复核（同款防御
         # 深度），跨圈 supersede/立案一律拒并计 failed，零账行零边
         self._mk("y-port", "team-b", "部署端口: 6060", claim_type="fact",
                  sessions="h9h9h9h9h9,h8h8h8h8h8", session_count=2)

@@ -1,6 +1,6 @@
 # recipe · skills 语料 v1（蓝图 ⑬ 程序性记忆 · M7-G1-1）
 
-recipe-version: v2
+recipe-version: v3
 
 蓝图 §4 ⑬（行 437-445）/ 上限表·⑬：**冻结语料 v1 + recipe 公开** → 蒸馏 P/R；
 任务重放 token −30% / 成功率 +10pp（内部口径标注，超越主张挂起条款同⑱）。
@@ -33,9 +33,9 @@ recipe-version: v2
   `truth.json replay_tasks[]`——查询与触发面**共享任务干、措辞为新任务**
   （q-T1 量化交易任务复问；q-T2 新调研任务），期望 top1 逐条登记。
 
-从零重建 = fresh clone 本目录（切片即构造物随 git 入库，同 dream-delta
-「字面量直书」分支的 R3 形态——源日志为本机 `~/.dsh/sessions`，不入库亦不可
-再生，切片本身是唯一真相）。逐字节校验命令：
+从零重建 = fresh clone 本目录（切片即构造物随 git 入库，R3「字面量直书」
+形态——源日志为本机 `~/.dsh/sessions`，不入库亦不可再生，切片本身是唯一
+真相）。逐字节校验命令：
 
 ```bash
 python evals/freeze.py --check

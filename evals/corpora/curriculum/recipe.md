@@ -1,6 +1,6 @@
-# recipe · curriculum 盲区集 v1（蓝图 ㊼ 自动课程 · M7-G1-2）
+# recipe · curriculum 盲区集 v2（蓝图 ㊼ 自动课程 · M7-G1-2）
 
-recipe-version: v1
+recipe-version: v2
 
 蓝图 §4 ㊼（行 963-977）：盲区探测器（零命中查询聚类/悬而未决问题账/过期断言
 清单）→课程任务生成（⑱ 通道）→回访断言闭合。判据：闭合率 ≥50% + claim-once
@@ -93,33 +93,26 @@ corpus_sha256），漂移 fail-closed 拒跑——拿未校验语料出数禁止
   语料 7 条 + 尝试账 8 行 + handoff 3 个。v1 不设更大下限——组成即规格
   （`recipe_shape` 逐源钉死），扩集随 v2 bump。
 
-## 4. claim-once 语义子集（recipe_spec §5 单独标记）
+## 4. 闭合执行形态（v2）
 
-`claim_once_probe: true` 标记 claim-once 语义测试条目——**v1 全集 6 条都是
-claim-once 探针**：课程任务=候选任务行 claim-once（蓝图 ㊼ 机制行），每盲区
-恰一行候选任务落 dream_queue（job="curriculum"），领班原语单源=dream.claim/
-complete（M3-G1-1 队列侧先声，本族不重复造领班、不经第二张表）。闭合执行
-严格按领走行驱动（不按本表直跑）：同一盲区被第二个课程任务重复认领、或
-显式 claim_id 复用、或 complete（done）后再领，都直接违反 claim-once——
-套件对三条违约路径逐一机器断言（整批领走→二遍零行 ∧ claim_id 复用被拒 ∧
-done 后零再领）。
+闭合执行按探测行驱动：盲区身份与冻结 gap 对号后逐 gap 执行 task_template
+（不按本表直跑）。语料条目上的 `claim_once_probe` 标记为 v1 遗留字段——
+原「候选任务行 claim-once 领班」语义随 v3.5.0-pre 剥离回撤（队列原语不搬
+家），字段保留为构造物历史形态，套件不再消费。
 
-## 5. 幂等基准（recipe_spec 通用 §5 口径）
+## 5. 幂等基准（recipe_spec 通用口径）
 
 整目录快照由 manifest sha 承担（协议 §0/§1 对账，漂移 fail-closed 拒跑）。
-套件内的 propose-only 断言 = generate 前后 detail 逐文件 sha 零变化（课程
-任务是候选行，不写记忆面）；generate 幂等 = 二遍零新行（key 全内容派生 +
-INSERT OR IGNORE，同窗重放同 key）。
 
 ## 6. 外部效度边界（R6 同手残差声明）
 
 出题人（盲区集构造）与机制设计人（探测器/课程生成）同手（B 级同轴残差，
 蓝图 §0 行 45-46）：三个 gap 话题（限流/画像导出/token 预算）、查询簇的
 改写方式、相似度带位都由同一人挑选并按本机缺省 ngram scan 后端实测标定后
-冻结——本语料出的是**盲区探测→课程生成→回访闭合全链路的参照数字**
-（闭合率与 claim-once 违约断言），不是自然查询分布上的盲区召回估计；带位
+冻结——本语料出的是**盲区探测→回访闭合全链路的参照数字**
+（闭合率断言），不是自然查询分布上的盲区召回估计；带位
 换相似度后端会漂（宿主旗标启动即摘，套件恒跑缺省档）。合成替身口径如实
 登记：冻结合成语料（dataset_placeholder=true）+ 脚本判定（非 LLM，
 answering_model_placeholder=true）。跨语料外推要等真实检索日志接入后另行
-出证；当前数字的用途=上限表 ㊼ 判据的可复跑对账（冻结集→任务生成→补全后
+出证；当前数字的用途=上限表 ㊼ 判据的可复跑对账（冻结集→探测→补全后
 召回提升，闭合率 ≥50% 才过）。

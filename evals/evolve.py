@@ -28,14 +28,14 @@ measure → rollback）**，本套件是它的判据面。断言的对账方式�
   2) **坏提案必回滚**：两幕。幕 A（守卫拒）：同一网格跑在噪声命中账
      fixture 上（held-out 干扰位吃**重加权命中**——噪声必须压得过 access
      对齐后的目标，守卫拒演示才真实），train 最优提案在 held-out 上回归
-     → guard 硬拒、零入队零写入；幕 B（复测回滚）：净账上守卫通过的提案
+     → guard 硬拒、零写入；幕 B（复测回滚）：净账上守卫通过的提案
      人审 opt-in 生效后，命中账漂移（held-out 干扰项落新命中），measure
      用 apply 前全相快照当场重测基线（同一账面时刻两相比对）→ 检出回归
      → 自动回滚 → durable 面恢复、held-out 复测回到基线。守卫是第一道
      防线，measure 是第二道——两者之间的漂移正是回滚面存在的理由。
   3) **propose-only 默认断言**：默认班 propose+guard 即止——config 与
      durable 面**零写入**（eco.toml 逐字节未动、applied.json 不在场）+
-     提案只入 dream_queue（㊲ 通道 pending）+ 默认班前后 held-out 分不变
+     提案只落 evolve_log 过程账 + 默认班前后 held-out 分不变
      （零静默状态变化）；apply 缺省 auto=False 直接拒绝执行（propose-only
      说明，零写入）；生效必须显式 auto=True。
   4) **全过程账本行**：同一提案 id 的 evolve_log 五行齐全且有序
@@ -340,18 +340,15 @@ def _run_suite(root: Path, out_dir: Path, commit: str, conns: list) -> dict:
     pid_a = cyc_a.get("proposal_id") or ""
     guard_reject_pass = (
         cyc_a.get("ok") and cyc_a.get("verdict") == "reject"
-        and not cyc_a.get("queued")
         and cyc_a.get("proposal", {}).get("holdout", 1.0) < base_hold_a)
     conn = root_a.connect()
     try:
         reject_rows = evolve.history(conn)
-        reject_pending = evolve.pending(conn)
     finally:
         conn.close()
     guard_reject_pass = guard_reject_pass and (
         [h["step"] for h in reject_rows] == ["propose", "guard"]
         and reject_rows[-1]["verdict"] == "reject"
-        and reject_pending == []
         and not evolve._applied_path(root_a).exists())
     # 提案身份与命中账无关：同语料同网格 → 同 diff 同 id（两幕是同一提案
     # 的两种守卫结局——差异来自账，不来自提案换了模样）
@@ -373,20 +370,18 @@ def _run_suite(root: Path, out_dir: Path, commit: str, conns: list) -> dict:
     pid = cyc_b.get("proposal_id") or ""
     same_pid = same_pid and pid != "" and pid == pid_a
 
-    # 默认班 = propose-only：config 与 durable 零写入 + 提案只入队 +
+    # 默认班 = propose-only：config 与 durable 零写入 + 提案只落账 +
     # held-out 分不变（默认班前后零静默状态变化——分不减即状态未动）
     state_default = evolve.snapshot(root_b)
     hold_default = _recall_of(ev_b, "holdout", state_default)
     propose_only_pass = (
         cyc_b.get("ok") and cyc_b.get("verdict") == "pass"
-        and cyc_b.get("queued")
         and toml_before == toml_after
         and not evolve._applied_path(root_b).exists()
         and state_default.get("recipe.sig_weight") == retrieve.SIG_WEIGHT
         and hold_default >= base_hold - evolve.EPS_REGRESSION)
     conn = root_b.connect()
     try:
-        pend = evolve.pending(conn)
         hist = evolve.history(conn, proposal_id=pid)
         # held-out 强制分割的结构性证据：候选账只有 train 分，无 holdout 字段
         cand_rows = cyc_b.get("candidates") or []
@@ -397,8 +392,7 @@ def _run_suite(root: Path, out_dir: Path, commit: str, conns: list) -> dict:
     finally:
         conn.close()
     propose_only_pass = propose_only_pass and (
-        len(pend) == 1 and pend[0]["proposal_id"] == pid
-        and [h["step"] for h in hist] == ["propose", "guard"]
+        [h["step"] for h in hist] == ["propose", "guard"]
         and hist[0]["verdict"] == "pending-guard"
         and hist[1]["verdict"] == "pass"
         and bool(split_clean))
@@ -409,22 +403,17 @@ def _run_suite(root: Path, out_dir: Path, commit: str, conns: list) -> dict:
     # 行有序」读的是首班账，重跑行的存在性由 account 的原始行数披露）。
 
     # apply 缺省（auto=False）拒绝执行——propose-only 默认的生效面断言
-    refuse = evolve.apply(root_b, proposal_id=pid)
+    refuse = evolve.apply(root_b,
+                          diff=cyc_b.get("proposal", {}).get("diff"))
     refuse_pass = (not refuse.get("ok")
                    and refuse.get("error") == "propose-only-default"
                    and not evolve._applied_path(root_b).exists())
 
     # ── 人审 opt-in 生效 → measure keep → 漂移 → 复测回滚 ────────────
-    ap = evolve.apply(root_b, proposal_id=pid, auto=True, reviewer=REVIEWER,
-                      note=REVIEW_NOTE)
+    ap = evolve.apply(root_b, diff=cyc_b.get("proposal", {}).get("diff"),
+                      auto=True, reviewer=REVIEWER, note=REVIEW_NOTE)
     applied_pass = (ap.get("ok") and ap.get("diff")
                     == cyc_b.get("proposal", {}).get("diff"))
-    conn = root_b.connect()
-    try:
-        pend3 = evolve.pending(conn)
-    finally:
-        conn.close()
-    applied_pass = applied_pass and pend3 == []     # 队列行已消费（claim-once）
 
     state_applied = evolve.snapshot(root_b)
     train_applied = _recall_of(ev_b, "train", state_applied)
@@ -482,21 +471,13 @@ def _run_suite(root: Path, out_dir: Path, commit: str, conns: list) -> dict:
         and five[2]["diff_obj"] == cyc_b.get("proposal", {}).get("diff")
         and five[4]["baseline_holdout"] is not None)
 
-    # 提案幂等（同账重跑 propose）：同 pid、队列总行数（任意状态）仍恰 1
-    # ——INSERT OR IGNORE 挡下重入，done 行不复活、不新立。verdict 不入断言：
-    # 重跑此刻在漂移账上（rollback 前注入的 held-out 噪声还在），提案合法地
-    # 被守卫拒——幂等断言的是队列行的不变性，不是守卫结论的不变性。
+    # 提案幂等（同账重跑 propose）：确定性身份——同 pid（diff 全内容指纹）
+    # 不漂。verdict 不入断言：重跑此刻在漂移账上（rollback 前注入的
+    # held-out 噪声还在），提案合法地被守卫拒——幂等断言的是提案身份的
+    # 稳定性，不是守卫结论的不变性。
     cyc_b2 = evolve.propose(root_b, evaluate=ev_b)
-    conn = root_b.connect()
-    try:
-        n_queue = int(conn.execute(
-            "SELECT COUNT(*) FROM dream_queue WHERE job=?",
-            (evolve.JOB,)).fetchone()[0])
-    finally:
-        conn.close()
     idempotent_pass = (cyc_b2.get("ok")
-                       and cyc_b2.get("proposal_id") == pid
-                       and n_queue == 1)
+                       and cyc_b2.get("proposal_id") == pid)
 
     # idle 班也落账：无候选达标的 propose 行（verdict=no-candidate）
     idle = evolve.propose(root_b, evaluate=ev_b,
@@ -670,7 +651,7 @@ def _run_suite(root: Path, out_dir: Path, commit: str, conns: list) -> dict:
                             for c in cand_rows],
     }
     record["mechanism"] = {
-        "schema": evolve.SCHEMA, "job": evolve.JOB,
+        "schema": evolve.SCHEMA,
         "steps": list(evolve.STEPS), "knobs": sorted(evolve.KNOBS),
         "max_diff_knobs": evolve.MAX_DIFF_KNOBS,
         "eps_regression": evolve.EPS_REGRESSION,

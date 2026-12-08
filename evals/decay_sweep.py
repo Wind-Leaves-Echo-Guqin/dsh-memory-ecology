@@ -59,7 +59,7 @@ tools/eval.py._EXTERNAL_SUITE_MODULES（"decay-sweep"→evals.decay_sweep，
 无别名回退；M3-G3-3 授权自注册——「谁家的套件谁注册」先例）。
 registry ④ 行命令同串（--suite decay-sweep）。
 
-红线（同 tools/eval.py / evals.dream_delta）：进程启动即摘 MEMORY_ECOLOGY_*
+红线（同 tools/eval.py）：进程启动即摘 MEMORY_ECOLOGY_*
 根指针 + 临时 DSH_HOME；沙盒临时目录、atexit 兜底清理；既有 .eco 根拒绝；
 receipts 契约单源 evals/schema.json，不过契约的回执不落地；commit 必填，
 git 不可得在跑题之前 fail-fast。
@@ -92,7 +92,7 @@ _ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
                   "MEMORY_ECOLOGY_SEARCH_BACKEND",
                   "MEMORY_ECOLOGY_TOKENIZER",
-                  "MEMORY_ECOLOGY_MODELS")          # 同 bench/eval/dream-delta：
+                  "MEMORY_ECOLOGY_MODELS")          # 同 bench/eval：
                                                     # 宿主旗标会把网格拖进档位
                                                     # 外的未知面——启动即摘
 RUN_BASE: Path | None = None
@@ -303,7 +303,7 @@ def run_gate4(root: Path) -> dict:
 # ── 入口（直跑 CLI + tools/eval.py 外部套件分发的编程面）────────────────
 
 def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
-    """④ decay-sweep 的编程入口（分发契约同 evals.dream_delta.run）。
+    """④ decay-sweep 的编程入口（分发契约同外部套件 run）。
 
     - ``root``：沙盒根。既有 .eco 根拒绝（本套件 init/review 是就地写）；
       门④ e2e 沙盒建在其下（gate4/）。

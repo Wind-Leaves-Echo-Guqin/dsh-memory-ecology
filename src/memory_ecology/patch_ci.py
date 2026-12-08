@@ -13,7 +13,7 @@
     os._exit 注入的崩溃窗在套件内，这里点名复跑防未来组拆分后被 --fast
     类开关旁路）；
   · **全绿才可入 review**：ci() 绿 + redline 净 → 提案状态 ``review``（
-    落账 + dream_queue 通道——review 面只认账行）；任一红 → 状态 ``rejected``
+    落 staged-review 账行——review 面只认账行）；任一红 → 状态 ``rejected``
     + 逐段账（suite 摘要/crash 摘要/红线 violations 全文入 verdict 列）；
   · **人审 apply** → `apply_patch()`：propose-only 默认（allow_apply=False
     一律拒）；apply 前再过一次 `redline.gate` 硬拒（独立检查器，补丁内容
@@ -57,9 +57,9 @@ proposal_id/verdict/ref/note；全过程（redline/suite/crash/apply/rollback）
   - 「红即自动回滚」闭环的运营接线**尚无生产调用方**（M8-G3 组修评审必改
     2026-12-02 如实降级登记：src 全仓 grep recheck 仅 evolve_config.py 的
     recheck-regression 同名异义拒绝轴，无一处调 patch_ci.recheck）——闭环
-    当前只在测试演示面激活（c5 系钉子）；运营入口（apply 账行后的定时复测，
-    dream_queue 消费侧）待 ㊹ 接线批排程，在那之前它是演示态语义不是
-    在线语义，不对外声称「红即自动回滚」已在线生效。
+    当前只在测试演示面激活（c5 系钉子）；运营入口（apply 账行后的定时复测）
+    待 ㊹ 接线批排程，在那之前它是演示态语义不是在线语义，不对外声称
+    「红即自动回滚」已在线生效。
 """
 from __future__ import annotations
 
@@ -72,8 +72,6 @@ from pathlib import Path
 from . import gitops, paths, redline
 
 SCHEMA = "patch-ci/1"             # 机制面版本（提案 id 指纹域）
-JOB = "selfimprove-patch"         # dream_queue 命名空间（㊹ review 通道）
-QUEUE_KIND = "code-patch"         # dream_queue 提案 kind
 _STAGES = ("redline", "suite", "crash", "apply", "rollback")
 
 # 隔离跑套预算（见模块 docstring「边界与留账」）。
@@ -341,23 +339,22 @@ def ci(root, proposal: dict, conn=None, timeout: int = CI_TIMEOUT) -> dict:
     顺序即防线：红线先于跑套（对抗补丁不值得为它付 10 分钟套件——也防
     补丁内容在隔离树里**执行**出红线效果：静态拒收在先，执行面根本不建树）。
 
-    全绿才可入 review：ci() 绿 → 状态 review + dream_queue 入队（㊹ 通道，
-    人审 apply 面的读口）；任一红 → rejected + 逐段账行。**绿路入队**落
-    dream_queue（job=JOB）而非直接 apply——propose-only 默认的字面兑现。
+    全绿才可入 review：ci() 绿 → 状态 review + staged-review 账行（人审
+    apply 面的凭据）；任一红 → rejected + 逐段账行。绿路只落账不直接
+    apply——propose-only 默认的字面兑现。
 
     回执：{ok, state, proposal_id, redline, suite, crash, why?}；全程落
     ci_log（redline/suite/crash 各一行，verdict 带裁定全文摘要）。
 
     写面持 proclock「gate」锁（评审必改 2026-11-25：与 patch.py/⑲ review/
-    四门/dream 同一位写者排队——ci_log 落账与 dream_queue 入队是治理写面，
-    单写入方不变量）。
+    四门同一位写者排队——ci_log 落账是治理写面，单写入方不变量）。
 
     **锁代价如实登记（评审必改 2026-11-26 探针实证）**：锁在 ci() 入口取、
     全流程（worktree 建树 + 全量套 + 崩溃注入复跑，suite 超时 1800s、crash
     段每组再 1800s）持有——本模块 docstring 曾声明「跑套不持锁、锁只护账面
     段」，与实现相反；持锁跑电池期间 gate all/四门/review/apply/patch 全被
     挡（locked 形态回执）。现状按「如实登记代价」收口而非拆段持锁：拆段
-    会让账段之间出现无主跑套窗（绿路 dream_queue 入队与 suite/crash 账行
+    会让账段之间出现无主跑套窗（staged-review 账行与 suite/crash 账行
     不在同一临界区，状态机要引入第三态衔接），风险大于收益——ci() 是
     批处理维护面（人审 apply 前的一次性电池），调用方应择窗跑；并发消费方
     按 {ok:false, locked:true, holder:…} 对号。
@@ -458,24 +455,7 @@ def _ci_locked(rp: Path, pid: str, rec: dict, files: dict, proposal: dict,
                 rec["why"] = cr.get("why") or "crash-red"
                 conn.commit()
                 return rec
-            # ── 全绿 → 入 review（dream_queue ㊹ 通道）─────────────────
-            from . import dream
-            if not dream.ensure(conn):
-                rec["why"] = "dream-table-unavailable"
-                conn.commit()
-                return rec
-            evidence = json.dumps({"files": sorted(files),
-                                   "note": (proposal or {}).get("note", "")},
-                                  ensure_ascii=False)
-            conn.execute(
-                "INSERT OR IGNORE INTO dream_queue(key, job, kind, "
-                "subject_id, target, evidence, status, created_at) "
-                "VALUES (?,?,?,?,?,?,'pending',?)",
-                (pid, JOB, QUEUE_KIND,
-                 json.dumps(sorted(files), ensure_ascii=False)[:80],
-                 ",".join(str(t) for t in (proposal or {}).get("tests", [])
-                          )[:200],
-                 evidence[:400], paths.now()))
+            # ── 全绿 → 入 review（staged-review 账行即凭据）─────────────
             rec.update(ok=True, state="review")
             _log(conn, "apply", pid, "staged-review",
                  note="全绿入 review（人审 apply 前置就位） files_sha=%s"

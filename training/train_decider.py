@@ -10,9 +10,9 @@ v2 冻结数据 = **冻结审计语料的真实标签**（training/freeze_retrie
   · ⑤ contradictions scenarios.json（M3-G3-2 冻结判例，108 场景+24 负样本，
     冻结裁决标签）——conflict=adjudication=auto-supersede（fact/decision ∧
     挑战者 ≥2 独立来源）；keep=audit（单源孤证 F5）∧ human（identity/
-    policy/convention 强制人审）∧ 异槽共现负样本；
-  · ⑧ dream-delta rich.json（M3-G1-2 冻结）——merge=canonical×复述成员
-    （重复面）；keep=filler 无关共现对（词面高度相似、实体零关联）。
+    policy/convention 强制人审）∧ 异槽共现负样本。
+    （v3.5.0-pre 剥离：⑧ dream-delta 源随被裁模块回撤，真源收缩为 ⑤ 单源；
+    存量冻结数据含 ⑧ 派生行，再冻结时以 ⑤ 单源口径重出。）
 
 **模型**：softmax 回归（三任务三类，SGD 固定种子逐字节可复现）。输入 =
 候选对 (a,b) 的**账本标注蒸馏特征**（14 维稠密面，账本动作的可解释信号）：
@@ -38,7 +38,7 @@ v2 冻结数据 = **冻结审计语料的真实标签**（training/freeze_retrie
     14 维稠密面承载，稀疏面留给真日志大语料的后继批再评估。
 
 **任务→账本动作映射**（对冻结标签评测，不写库）：
-  conflict（冲突）→ 生产落点是 gates.supersede；merge（合并）→ dedup fold；
+  conflict（冲突）→ 生产落点是 gates.supersede；merge（合并）→ 门① 合并 fold；
   keep（裁决=审计不动/路由人审）→ contradiction audit/human 档语义。判据：
   三任务**各自精确率 ≥85%**（对冻结标签，evals/model_tiers 挂账）。
 

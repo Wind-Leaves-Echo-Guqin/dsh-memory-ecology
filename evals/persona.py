@@ -20,12 +20,10 @@ src/memory_ecology/persona.py）。
      100% 判据 = 全部字段值全链可回放（机制层的构造性保证：不成链不进
      字段，本 eval 独立复核，不信任缓存自述）。confidence + 矛盾旗标
      （contradiction.detect 单源信号）同账断言。
-  3. **schema 自扩展轴**：缺口 trait（核心槽配不进）→ 睡眠引擎 profile
-     作业提案（dream._job_profile，propose-only）→ persona.review 人审
-     approve → 扩展字段生效 → 下一轮 rebuild 填进新槽；reject 路径 =
-     拒绝名单存证 + 提案键不复活（幂等重放零新提案）。dream 首班基线
-     trap（基线前不回填，dream docstring 已知边界）由 eval 先拉基线班
-     处理——基线班先于全部 gate3 事件，后续增量全部可消费。
+  3. **schema 自扩展轴**：扩展字段的登记面 = schema.json（人审直接维护，
+     词面 match 取 retrieve.terms 单源）→ 下一轮 rebuild 按扩展 schema
+     填进新槽——缺口 trait（核心槽配不进）先在 unmatched 清单现身，登记
+     后不再缺位。
   4. **键空间轴**：alice/bob × proj-x/proj-y 四键画像互不串键（跨键
      泄漏逐负面断言）；⑥ ACL 联动 = assemble subject 经 root.acl_allows
      fail-closed（deny 命中拒 / 无 allow 拒 / allow 命中放）。**归属变更
@@ -52,6 +50,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import statistics
 import sys
@@ -67,7 +66,7 @@ for _p in (REPO / "src", REPO):
 
 from evals import harness_judge  # noqa: E402
 from memory_ecology import (  # noqa: E402
-    dream, gates, ledger, paths, persona, retrieve, root as rootmod,
+    gates, ledger, paths, persona, retrieve, root as rootmod,
     similarity, store)
 
 RECEIPTS_KEEP = 50                        # 回执轮换窗口（tools/eval.py 同款口径）
@@ -82,7 +81,6 @@ _ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
 
 REVIEWER = "评审席"                        # 人审替身（review 语义断言面）
 REVIEW_NOTE = "画像 schema 扩展审（M7-G2-1 eval）"
-REJECT_NOTE = "核心槽已覆盖/无画像价值（扩展否决面）"
 BENCH_ITERS = 200                         # 装配延迟采样数（p50/p95 同一采样集）
 
 # ── 冻结语料 v1（模块字面量内部冻结档；改内容 = bump 版本重出判据）────
@@ -135,7 +133,7 @@ QA_SET = [
 GATE3_MAX_PROMOTE_RUNS = 6                # 门③ 批上限兜底（每轮 ≤DISTILL_MAX_PROMOTE）
 
 # ── 判据常数（改判据 = bump CRITERIA_VERSION；口径见模块 docstring）────
-CRITERIA_VERSION = "persona-workspace-profile/2"
+CRITERIA_VERSION = "persona-workspace-profile/3"
 TH_ASSEMBLE_P50_MS = 50.0                 # 装配 p50 上限（同轴对表 supermemory ~50ms）
 TH_QA_ACCURACY = 0.90                     # 冻结问答集正确性下限
 
@@ -294,11 +292,6 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
     corpus_sha = _corpus_sha()
 
     main = rootmod.init_root(root / "main")
-    # dream 首班基线（基线 trap，见模块 docstring schema 自扩展轴）：先于全部
-    # gate3 事件立基线，后续门③ 增量才进 profile 作业的可见窗。
-    b = dream.run(main)
-    if not b.get("ok"):
-        raise RuntimeError("dream 基线班失败：%s" % b)
 
     # ── 1) 语料装填（门① 管线 + peer 归属账行）→ 门③ 蒸馏收敛 → 冷建档 ──
     _deposit_all(main, FACTS)
@@ -380,56 +373,32 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
                      and any(c.get("op") == "add"
                              for e in timeline for c in e.get("changes") or []))
 
-    # ── 7) schema 自扩展：睡眠引擎提案 → 人审 → 生效；否决键不复活 ──────
-    d_run = dream.run(main, jobs=["profile"])
-    if not d_run.get("ok"):
-        raise RuntimeError("dream profile 班失败：%s" % d_run)
-    conn = ledger.open_ro(main.path / "eco.db")
-    try:
-        pending = [dict(zip(("key", "subject_id", "kind"), r)) for r in
-                   conn.execute("SELECT key, subject_id, kind FROM dream_queue "
-                                "WHERE job='profile' AND status='pending' "
-                                "ORDER BY rowid")]
-    finally:
-        conn.close()
-    approved_key, approved_field, rejected_n = "", "", 0
-    for row in pending:
-        trait = persona._trait_of_proposal(main.path, row)
-        approve = trait == paths.norm_text(CAT_FACT)
-        rv = persona.review(main, "approve" if approve else "reject",
-                            reviewer=REVIEWER,
-                            note=REVIEW_NOTE if approve else REJECT_NOTE)
-        if not rv.get("ok") or not rv.get("processed"):
-            raise RuntimeError("人审消费失败：%s" % rv)
-        if approve:
-            approved_key = row["key"]
-            approved_field = str(rv.get("field") or "")
-        else:
-            rejected_n += 1
-    extension_pass = bool(approved_key) and bool(approved_field) \
-        and (persona.load_schema(main).get(approved_field) or {}).get("extension")
-    if extension_pass:
-        persona.rebuild(main)
-        a_ax3 = persona.assemble(main, "alice", "proj-x")
-        filled = (a_ax3.get("fields") or {}).get(approved_field) or {}
-        extension_pass = (approved_field in (a_ax3.get("fields") or {})
-                          and not a_ax3.get("unmatched")
-                          and any(v.get("value") == paths.norm_text(CAT_FACT)
-                                  for v in filled.get("values") or []))
-    # 否决键不复活：提案幂等键（INSERT OR IGNORE）+ 拒绝名单存证
-    d_again = dream.run(main, jobs=["profile"])
-    conn = ledger.open_ro(main.path / "eco.db")
-    try:
-        pending_again = conn.execute(
-            "SELECT count(*) FROM dream_queue WHERE job='profile' AND "
-            "status='pending'").fetchone()[0]
-    finally:
-        conn.close()
-    schema_doc = json.loads(paths.read_text(persona.schema_path(main)))
-    reject_pass = (rejected_n >= 1 and int(pending_again) == 0
-                   and len(schema_doc.get("rejected") or {}) == rejected_n
-                   and int(d_again.get("jobs", {}).get("profile", {})
-                           .get("emitted") or 0) == 0)
+    # ── 7) schema 自扩展：缺口 trait 登记（人审维护面）→ 生效 → 填槽 ────
+    # 扩展槽登记 = 人审直接维护 schema.json（机制 docstring schema 自扩展轴
+    # ——登记面是人的决定不是派生）；缺口已在段③ unmatched 清单现身
+    # （unmatched_gap_pass），登记后 rebuild 按扩展 schema 填进新槽。
+    cat_trait = paths.norm_text(CAT_FACT)
+    base = "-".join(str(t) for t in retrieve.terms(cat_trait)[:3])
+    approved_field = re.sub(r"[^a-z0-9_-]+", "-", base.lower()).strip("-_")[:32]
+    schema_doc = (json.loads(paths.read_text(persona.schema_path(main)))
+                  if persona.schema_path(main).is_file() else
+                  {"schema_version": persona.SCHEMA_VERSION, "fields": {}})
+    schema_doc.setdefault("fields", {})[approved_field] = {
+        "title": cat_trait[:40], "trait": cat_trait,
+        "match": [str(t).lower() for t in retrieve.terms(cat_trait)][:5]}
+    persona.schema_path(main).parent.mkdir(parents=True, exist_ok=True)
+    paths.write_atomic(persona.schema_path(main),
+                       json.dumps(schema_doc, ensure_ascii=False, indent=2))
+    persona.rebuild(main)
+    a_ax3 = persona.assemble(main, "alice", "proj-x")
+    filled = (a_ax3.get("fields") or {}).get(approved_field) or {}
+    extension_pass = (bool(approved_field)
+                      and bool((persona.load_schema(main).get(approved_field)
+                                or {}).get("extension"))
+                      and approved_field in (a_ax3.get("fields") or {})
+                      and not a_ax3.get("unmatched")
+                      and any(v.get("value") == cat_trait
+                              for v in filled.get("values") or []))
 
     # ── 8) 正确性 ≥90%（冻结问答集；零 LLM 词面判定）────────────────────
     qa_rows, hits = [], 0
@@ -500,7 +469,6 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         "incremental_dirty_peer_pass": incremental_pass,
         "diff_timeline_pass": timeline_pass,
         "schema_extension_pass": extension_pass,
-        "reject_no_revive_pass": reject_pass,
         "acl_pass": acl_pass,
         "attribution_update_pass": attribution_pass,
         "internal_caliber": {
@@ -524,16 +492,16 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         "可选兜底；profile.json 派生缓存 .eco/persona/，FS 真相=USER.md+候选+"
         "账本，V2 派生物可重建；脏 peer 增量重装=gate3 rowid 水位制，只重装"
         "增量归属到的 (peer, project) 键；provenance 构造性保证=不成链不进字段；"
-        "矛盾旗标=contradiction.detect 单源信号；schema 自扩展=睡眠引擎 profile "
-        "作业提案（dream._job_profile，propose-only）→ persona.review 人审生效 "
-        "→ schema.json 扩展字段；per-peer × per-project 二维键 key_of；⑥ ACL "
+        "矛盾旗标=contradiction.detect 单源信号；schema 自扩展=schema.json "
+        "登记面（人审直接维护）→ 下一轮 rebuild 按扩展 schema 填槽；per-peer "
+        "× per-project 二维键 key_of；⑥ ACL "
         "联动=assemble 走 root.acl_allows fail-closed）。判据：装配 p50 ≤%.0fms"
         "（同轴对表 supermemory ~50ms，holder 版本/分母未公开带星号）+provenance "
         "100%%（%d/%d 字段值全链独立回放：memory id→detail 文件+gate1 ADD 行"
         "+gate3 promote 行）+正确性 ≥%.0f%%（冻结问答集 v1=%d 行，模块字面量"
         "试跑口径，corpora 冻结留账）+diff 时间线（冷档 add+增量批 add 逐键断言）"
         "+机制断言（键空间四键不串键/无缓存如实回执/派生物可重建/脏键恰一/"
-        "扩展槽填槽/否决键不复活/ACL deny·匿名拒·allow 放/归属变更探针——"
+        "扩展槽填槽/ACL deny·匿名拒·allow 放/归属变更探针——"
         "distill 后 gate1 UPDATE 改 peer，增量 rebuild 新旧两键都重装，评审必改 "
         "2026-11-23 判据同步）。limit 不消费（无"
         "切片语义）。合成替身口径：dataset_placeholder=true + "
@@ -567,10 +535,8 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
     record["qa_table"] = qa_rows
     record["rebuild"] = {"cold": r_cold, "rebuildable_check": r_re,
                          "incremental": r_inc}
-    record["schema_extension"] = {"approved_key": approved_key,
-                                  "field": approved_field,
-                                  "rejected": rejected_n,
-                                  "pending_after_replay": int(pending_again)}
+    record["schema_extension"] = {"field": approved_field,
+                                  "trait": paths.norm_text(CAT_FACT)[:40]}
     record["mechanism"] = {
         "keyspace_pass": keyspace_pass, "cross_leak_pass": cross_leak_pass,
         "no_cache_hint_pass": no_cache_pass,
@@ -579,8 +545,7 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         "rebuildable_pass": rebuildable_pass,
         "incremental_dirty_peer_pass": incremental_pass,
         "diff_timeline_pass": timeline_pass,
-        "schema_extension_pass": extension_pass,
-        "reject_no_revive_pass": reject_pass, "acl_pass": acl_pass,
+        "schema_extension_pass": extension_pass, "acl_pass": acl_pass,
         "attribution_update_pass": attribution_pass,
         "gate3_promoted": promoted,
     }

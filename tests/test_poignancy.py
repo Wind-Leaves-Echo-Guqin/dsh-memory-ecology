@@ -5,7 +5,7 @@
 无 proclock「gate」写者锁（只读根被静默写穿 ok=True changed=1）、单条
 write_item 抛错整班断裂无部分账（security:68/robustness:72 双高·探针实锤）；
 tests/ 对 poignancy 零引用（S18-a「契约测试必须入组」同族敞口；GROUPS
-注册=本批评审必改条目）。判据面（矩阵 golden/A/B/dream 优先级/敏感性扫描）
+注册=本批评审必改条目）。判据面（矩阵 golden/A/B/敏感性扫描）
 归 evals/poignancy 套件（run_tests eval-poignancy 组），本文件只钉机制层
 治理契约。
 
@@ -69,7 +69,7 @@ class TestGovernance(Base):
         self.assertNotIn(poignancy.FM_KEY, fm)   # 零改写
 
     def test_writer_lock_blocked_zero_write(self):
-        """gate 锁被占 → 零写入退出（评审必改②：与四门/dream 同位排队）。"""
+        """gate 锁被占 → 零写入退出（评审必改②：与四门同位排队）。"""
         self.seed_entry("d-lock", "显著性条目", {poignancy.USER_FLAG: "true"})
         lock = proclock.acquire(self.root.path, "gate")
         self.assertTrue(lock["ok"])

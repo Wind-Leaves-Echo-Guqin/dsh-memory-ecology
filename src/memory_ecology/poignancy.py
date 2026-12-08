@@ -6,15 +6,15 @@ generative_agents 谱系的 poignancy 是 LLM 打 1-10 分参与检索、无 pro
   1) **赋值三源**——规则源（工具失败代价=cost 账本、返工量=supersede 链长、
      里程碑中断=handoff 中断事件、用户强调=显式旗标）+ 可选 LLM 源 + 人工源，
      **每条带 provenance（哪条规则/哪次事件）**；
-  2) **生效三处**——门④ 第三因子（decay.poignancy_factor，M3-G3-3 已落，
-     消费 frontmatter ``poignancy`` 字段）+ dream 队列优先（``queue_order``）
+  2) **生效两处**——门④ 第三因子（decay.poignancy_factor，M3-G3-3 已落，
+     消费 frontmatter ``poignancy`` 字段）
      + **高显著性保护下限（``is_protected``：poignancy ≥ floor 的条目永不进
      evicted 档——dormant/archived 都算被挤出）**；
   3) 效用轴（自证）属评测面：evals/poignancy 冻结回归 A/B（借 ⑱ harness），
      机制层不背判据的账。
 
 字段契约（三面分清，谁都不许混）：
-  · ``poignancy``          **派生面**（本模块写、decay/dream/保护下限读）——
+  · ``poignancy``          **派生面**（本模块写、decay/保护下限读）——
     人手不直接改它（会被下一次赋值按账本重算覆盖）；
   · ``poignancy_manual``   **人工源**：人手写在这里（显式进 provenance）；
   · ``user_emphasis``      **用户强调显式旗标**（规则源之一，蓝图逐字）；
@@ -43,12 +43,12 @@ user-emphasis 单源即 1.0：用户显式强调就是保护下限的直接通�
     ``pin`` 不在此列——pin 已是门④ 自己的否决通道，不复用同一旗标挂两个
     语义（双语义耦合会在「取消 pin 是否降显著性」上打架）。
 
-接线边界（如实留账，同 curriculum「先原语后接线」节奏）：gates.review 的
-保护下限豁免与 dream 消费端的优先级排序挂点在本模块函数（``is_protected``/
-``protected_ids``/``queue_order``），gates.py/dream.py 不在本工作项 files[]
-——接线随批；decay 侧第三因子消费已落（decay.salience_of 读 frontmatter）。
+接线边界（如实留账，「先原语后接线」节奏）：gates.review 的保护下限豁免
+挂点在本模块函数（``is_protected``/``protected_ids``），gates.py 不在本
+工作项 files[]——接线随批；decay 侧第三因子消费已落（decay.salience_of
+读 frontmatter）。
 
-纯 stdlib；纯函数（assign/queue_order）与读账面（signals_of）、写面
+纯 stdlib；纯函数（assign）与读账面（signals_of）、写面
 （assign_root）分层；frontmatter 是人手编辑的面——所有值 coerce/截断/
 单行化，坏值回缺省不抛（decay.poignancy_factor 同一姿态）。写面治理与
 instinct 五写面同纪律：只读阀先答 + proclock「gate」写者锁 + 部分账回执
@@ -62,7 +62,7 @@ from pathlib import Path
 
 from . import config, paths, store
 
-FM_KEY = "poignancy"            # 派生面（decay/gate④/dream 消费，见模块 docstring）
+FM_KEY = "poignancy"            # 派生面（decay/gate④ 消费，见模块 docstring）
 FM_MANUAL = "poignancy_manual"  # 人工源（人手写这里）
 FM_PROV = "poignancy_prov"      # provenance（单行 JSON）
 USER_FLAG = "user_emphasis"     # 用户强调显式旗标（规则源）
@@ -229,7 +229,7 @@ def _session_of(conn, fm: dict, degraded: list[str] | None = None) -> str:
     """条目 → 会话 id（tool-failure 的 cost 账本桥接键）。生产管线行走
     candidate 表 fp→session；种子/手工形态回退 fm.source 文件名解析
     （pending_file_name 的 cand-YYYYMMDD-<session>.md 命名契约）。``degraded``
-    出账通道（skill_refresh 保护面消费）：读败（sqlite.Error）记源名——
+    出账通道（读败可见性）：读败（sqlite.Error）记源名——
     「欠采不是误报」的 fail-open 契约不变，但欠采不再静默冒充零证据。"""
     fp = str((fm or {}).get("fp") or "")
     if fp and conn is not None:
@@ -252,7 +252,7 @@ def _session_of(conn, fm: dict, degraded: list[str] | None = None) -> str:
 def _interrupted_tasks(conn, degraded: list[str] | None = None) -> set[str]:
     """handoff 中断任务集：contract 在场而 outcome 缺席（四步断在半程）。
     查询失败 → 空集（读账面 fail-open——显著性欠采不欠报，宁缺勿滥；
-    ``degraded`` 出账通道记读败——skill_refresh 保护面消费）。"""
+    ``degraded`` 出账通道记读败——读败可见性面）。"""
     try:
         contracted = {str(r[0] or "") for r in conn.execute(
             "SELECT DISTINCT subject_id FROM ledger_events "
@@ -307,7 +307,7 @@ def signals_of(it: dict, conn=None, ctx: dict | None = None,
     """条目 → 规则源证据（规则名 → [evidence dict]；未 fire 的规则不在返回值）。
 
     只读、绝不抛：账面读不了（conn None/表缺席/sqlite.Error）→ 该规则无证据
-    （欠采不是误报——阈值不变，宁缺勿滥，dream 同款纪律）。fm-only 的
+    （欠采不是误报——阈值不变，宁缺勿滥）。fm-only 的
     user-emphasis 不依赖账面。evidence 是 provenance 的「哪条规则/哪次事件」
     ——内容自足，消费方（人审/GUI）不看原始账也能对上账。
 
@@ -317,7 +317,7 @@ def signals_of(it: dict, conn=None, ctx: dict | None = None,
 
     ``degraded``：读败出账通道（缺省 None=行为不变——既有调用方零感知）。
     conn 路径逐源读败（sqlite.Error）记源名（candidate/cost/supersede/
-    handoff）——fail-open 契约不变，但 skill_refresh._protected 保护面须把
+    handoff）——fail-open 契约不变，读败通道须把
     「欠采」与「真无证据」分开，欠采不再静默冒充零证据（评审必改）；ctx
     路径的读败发生在班级聚合处，不进本通道（班级调用方自管）。
     """
@@ -477,7 +477,9 @@ def assign_root(root, *, llm=None, dry_run: bool = False, cfg: dict | None = Non
                 pass
 
 
-# ── 生效面：保护下限（门④）+ dream 队列优先 ─────────────────────────
+# ── 生效面：保护下限（门④）───────────────────────────────────────────
+
+
 
 def protect_floor(cfg: dict | None = None) -> float:
     """保护下限（配置键 ``POIGNANCY_PROTECT_FLOOR``；缺省单源 PROTECT_FLOOR）。
@@ -507,42 +509,3 @@ def is_protected(it: dict, cfg: dict | None = None) -> bool:
 def protected_ids(items: list[dict], cfg: dict | None = None) -> set[str]:
     """保护名单（gates.review 接线消费的投影面；接线留账见模块 docstring）。"""
     return {it["name"] for it in items if is_protected(it, cfg)}
-
-
-def _refs(row: dict) -> list[str]:
-    """dream_queue 行 → 引用的条目名（subject_id + target 的逗号成员
-    ——cluster 提案的 target 是成员串，dream._job_cluster 同一命名）。"""
-    names: list[str] = []
-    for k in ("subject_id", "target"):
-        for part in str(row.get(k) or "").split(","):
-            part = part.strip()
-            if part and part not in names:
-                names.append(part)
-    return names
-
-
-def queue_order(rows: list[dict], items: dict[str, dict],
-                cfg: dict | None = None) -> list[dict]:
-    """dream 队列优先序（蓝图 ㊻ 生效三处之二）：按提案引用条目的最高
-    poignancy 降序（高显著性的任务记忆先被睡眠班消费）；并列按 key 字典序
-    （确定性——同输入恒同输出，claim 的行集可对账）。items 是 条目名→条目
-    映射（root.items() 的 dict 化）；引用全不在场的提案 priority=0（垫底不剔除
-    ——消费端自己按 kind 裁决，这里只排序）。
-
-    **排序消费留账**：dream.claim 目前按 rowid 圈行（M3-G1-1 原语面）；优先级
-    生效 = 消费端按本函数序领班或 emit 侧按优先序入队，随 dream 接线批落——
-    本函数是排序口径单源，evals/poignancy 钉住。
-    """
-    def prio(row: dict) -> float:
-        best = 0.0
-        for n in _refs(row):
-            it = items.get(n)
-            try:
-                v = float((it or {}).get("fm", {}).get(FM_KEY))
-            except (TypeError, ValueError):
-                continue
-            best = max(best, v)
-        return best
-
-    return sorted(rows, key=lambda r: (-round(prio(r), 6),
-                                       str(r.get("key") or r.get("rowid") or "")))

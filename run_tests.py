@@ -63,7 +63,7 @@
   30d. eval-curriculum tools/eval.py --suite curriculum ㊼ 自动课程判据：闭合率+claim-once（M7-G1-2）
   30e. eval-persona    tools/eval.py --suite persona     ⑭ 工作区画像判据：p50/provenance/QA（M7-G2-1）
   30f. eval-instinct   tools/eval.py --suite instinct    ㊷ 习惯置信度判据：Δpp/ECE/日落 e2e（M7-G2-2）
-  30g. eval-poignancy  tools/eval.py --suite poignancy   ㊻ 显著性判据：矩阵/敏感性/A-B/dream 优先（M7-G2-3）
+  30g. eval-poignancy  tools/eval.py --suite poignancy   ㊻ 显著性判据：矩阵/敏感性/A-B（M7-G2-3）
   30h. persona         tests/test_persona.py     persona 机制契约：review 锁/UPDATE 归属通道/timeline（M7-G2 评审必改）
   30i. poignancy       tests/test_poignancy.py   poignancy 机制契约：只读阀/写者锁/部分账/幂等（M7-G2 评审必改）
   30j. instinct        tests/test_instinct.py    instinct 机制契约：id 形状闸负面/miss ts 口径/两臂同形/读面单行化（M7-G2 第2轮评审必改）
@@ -76,7 +76,6 @@
   30r. review          tests/test_review.py          review inbox 契约：CAS/terminal/高危人审/延迟窗/patch-only 生效（M8-G2 评审必改）
   30s. eval-selfimprove tools/eval.py --suite selfimprove ㊹ 自改进判据：≥70% 接受+红线零违例+对抗必拒（M8-G2 评审必改）
   30t. metrics        tests/test_metrics.py        Prometheus /metrics 端点契约：格式校验/账实同向/fail-open/Host 阀 GET（M8-G3-3）
-  30u. eval-skill-refresh tools/eval.py --suite skill-refresh ⑬续 技能翻新量化门七判据：漂移劣化/回落带/退役零误杀/幂等 diff/崩溃续跑（M9-G2 组修批评审必改）
   30v. groups-integrity tests/test_groups_integrity.py  GROUPS 注册面 × git 索引对账：注册组引用的判据面未入库即红（2026-12-01 评审必改①建议项，test_metrics.py 同型债防再漏）
   30w. gui-logs    <companion>/tests/test_gui_logs_anchor.py
        collector.eco_logs 对账锚契约：earliest/window/缺表 fail-open（M8-G3 观测舱组，跨仓）
@@ -534,44 +533,16 @@ GROUPS = [
     ("quickstart-check", [PY, str(REPO / "tools" / "quickstart_check.py")],
      REPO, 600),
     ("build-zipapp", [PY, str(REPO / "tools" / "build_zipapp.py")], REPO, 300),
-    # M9-G1 技能健康对账契约（评审必改 2026-11-27）：效用三因子/stale 判定/
-    # 幂等 diff/窗口边界与 ts 归一收口（skill_health 机制层）、注册位/增量
-    # 触发/lease 防并发/kill 续跑（skill-health 注册面）、五作业名单钉子
-    # （dream 契约面——M9-G1-2 注册制「不翻钉」论证所依赖的钉子）只有这三
-    # 套能拦——三文件此前均未注册（grep -n 'test_skill_health\|test_dream'
-    # run_tests.py 空命中），S18-a「契约测试必须入组」第 11 次重犯，本批
-    # 按评审必改条目补注册（注册授权=该条目本身，metrics 等 10 代先例）。
-    ("skill-health", [PY, str(REPO / "tests" / "test_skill_health.py")], REPO, 300),
-    ("skill-health-registry",
-     [PY, str(REPO / "tests" / "test_skill_health_registry.py")], REPO, 300),
-    ("dream", [PY, str(REPO / "tests" / "test_dream.py")], REPO, 300),
-    # M9-G2 技能翻新三叉契约（M9-G2-3 文档与注册收口，2026-11-28）：①redistill
-    # 归档+supersede 账行/幂等零写/无漂移与 verify 闸跳过/只读阀+写者锁、
-    # ②revise 提案零状态变更+不堆叠+中断续收敛、③retire 零采纳 evicted 搬档
-    # +poignancy 保护+pending 避让+判据 fail-closed+revive 复活回环/id 形状闸、
-    # run 三叉编排与 stale 面空库，只有这套能拦——交付方 skill_refresh.py
-    # docstring 已知边界明言「run_tests.py 不在本项 files[]、注册随批」，本组
-    # 注册即本工作项（M9-G2-3）的授权面（skill-health/skill-health-registry
-    # 同族位置，metrics 等 11 代先例；S18-a：契约测试必须入组，全量门才拦得住）。
-    ("skill-refresh", [PY, str(REPO / "tests" / "test_skill_refresh.py")], REPO, 300),
-    # ⑬续 量化门判据套件（M9-G2 组修批评审必改，2026-11-28）：--suite
-    # skill-refresh 分发（tools/eval.py._EXTERNAL_SUITE_MODULES 的 ⑬续 正名
-    # 命令）——漂移劣化 ≥20%/翻新回落 ±10% 且成功率不降/退役零误杀/幂等
-    # diff 空/崩溃注入可续跑七判据此前只能手跑（M9-G2-2 交付时「套件未注册」
-    # 显式留账随接线批），判据漂移全量门拦不住——S18-a「契约/判据测试必须
-    # 入组」家族敞口（本批按评审必改条目补注册，注册授权=该条目本身，
-    # eval-skills/eval-persona 等十二套件同款先例）。判据未达时套件
-    # criteria.passed=False → exit 1（分发出口据此置败）；回执落
-    # evals/receipts/（gitignore 面），轮换窗口套件自管（50 keep）。
-    ("eval-skill-refresh", [PY, str(REPO / "tools" / "eval.py"),
-                            "--suite", "skill-refresh"], REPO, 600),
+    # （v3.5.0-pre 剥离：skill-health/skill-health-registry/dream/skill-refresh/
+    # eval-skill-refresh 五组随被裁模块回撤——组注册与判据面一并摘除，留账见
+    # CHANGELOG 剥离登记。）
     # M2-G1 两面契约（M2-G1 组修批评审必改，2026-11-30）：rel 双时态图（五边
     # 触发器产边/账行重放逐位一致/双时态三列语义钉/true_at 有效时间轴）与
     # 记忆海（零并行存储/is_sea 双钉/海不进 catalog universe/sink·bring_up
     # 移动非复制）只有这两套能拦——交付组提交 9234785 未注册（`-k rel`/
     # `-k sea` 实证 0 组匹配，而该提交组闸门声明「全量+契约 过」：声明与
     # 实际执行面不符的未申报敞口），S18-a「契约测试必须入组」第 12 次重犯，
-    # 本批按评审必改条目补注册（注册授权=该条目本身，skill-refresh 等
+    # 本批按评审必改条目补注册（注册授权=该条目本身，metrics 等
     # 11 代先例）。
     ("rel-bi-temporal", [PY, str(REPO / "tests" / "test_rel_bi_temporal.py")], REPO, 300),
     ("sea", [PY, str(REPO / "tests" / "test_sea.py")], REPO, 300),
@@ -589,23 +560,20 @@ GROUPS = [
     ("graph-deep", [PY, str(REPO / "tests" / "test_graph_deep.py")], REPO, 300),
     ("eval-multihop", [PY, str(REPO / "tools" / "eval.py"),
                        "--suite", "multihop"], REPO, 600),
-    # M2-G3 两面判据套件（组修批评审必改，2026-11-30）：① blast-closure/2
-    #（--suite blast-radius 分发 evals/blast.py，GOLDEN_CLOSURE/GOLDEN_REPORT
-    # 金标闭包 + 重物化 e2e）与 ② sea-ablation-on-off/1（--suite sea-ablation
-    # 分发 evals/sea_ablation.py，Δrecall@5≥+50pp 开关对照）只有这两套能拦
-    # ——交付组提交均未注册（`-k blast`/`-k sea-ablation` 实证 0 组匹配，
-    # tools/eval.py 分发注册 ≠ 全量门注册，判据/阈值漂移全量门拦不住），而
-    # 组闸门声明「全量+契约 过」，S18-a「判据测试必须入组」第 14 次重犯，
-    # 本批按评审必改条目补注册（注册授权=该条目本身，eval-multihop 同款
-    # 先例）。判据未达时套件 criteria.passed=False → exit 1；回执落
-    # evals/receipts/（gitignore 面），轮换窗口套件自管（50 keep，按套件
-    # 前缀收窄）。
-    ("eval-blast", [PY, str(REPO / "tools" / "eval.py"),
-                    "--suite", "blast-radius"], REPO, 600),
+    # M2-G3 两面判据套件（组修批评审必改，2026-11-30）：sea-ablation-on-off/1
+    #（--suite sea-ablation 分发 evals/sea_ablation.py，Δrecall@5≥+50pp 开关
+    # 对照）只有这套能拦——交付组提交均未注册（`-k sea-ablation` 实证 0 组
+    # 匹配，tools/eval.py 分发注册 ≠ 全量门注册，判据/阈值漂移全量门拦不住），
+    # 而组闸门声明「全量+契约 过」，S18-a「判据测试必须入组」重犯，按评审
+    # 必改条目补注册（注册授权=该条目本身，eval-multihop 同款先例）。判据
+    # 未达时套件 criteria.passed=False → exit 1；回执落 evals/receipts/
+    #（gitignore 面），轮换窗口套件自管（50 keep，按套件前缀收窄）。
+    # （v3.5.0-pre 剥离：原同批注册的 eval-blast 组随 blast 套件回撤，留账见
+    # CHANGELOG 剥离登记。）
     ("eval-sea-ablation", [PY, str(REPO / "tools" / "eval.py"),
                            "--suite", "sea-ablation"], REPO, 600),
     # sea-ablation 不落 evals/registry.json 维度行（2026-11-30 评审登记的显式
-    # 搁置，非静默缺席）：蓝图 §9 r3 无此维，恰 47 维是冻结对账面
+    # 搁置，非静默缺席）：蓝图 §9 r3 无此维，剥离后恰 44 维是冻结对账面
     # （registry.validate+test_eval_registry 拦增删维，落行=解冻）——待蓝图
     # 升级批次合轴；evals/registry.json note 字段同款留账。
     # GROUPS 注册面 × git 索引对账钉（2026-12-01 评审必改①建议项）：任何注册
@@ -635,11 +603,11 @@ GROUPS = [
     # 各自原组 M3-G1-3/M3-G2-1/M3-G3-1/M3-G3-3/M4-G1-2；escalate 裁决
     # 2026-12-02：C 案注册落本文件数据段=本工作项动面，红了如实上报修复，
     # 不许为绿改测试或摘除注册）。注册前单跑实测 71/71 绿（claim-once 21/
-    # contradiction 28/decay 6/dedup 3/tier-accounting 13）。
+    # contradiction 28/decay 6/dedup 3/tier-accounting 13；v3.5.0-pre 剥离
+    # 后 dedup 组随被裁模块回撤）。
     ("claim-once", [PY, str(REPO / "tests" / "test_claim_once.py")], REPO, 300),
     ("contradiction", [PY, str(REPO / "tests" / "test_contradiction.py")], REPO, 300),
     ("decay", [PY, str(REPO / "tests" / "test_decay.py")], REPO, 300),
-    ("dedup", [PY, str(REPO / "tests" / "test_dedup.py")], REPO, 300),
     ("tier-accounting", [PY, str(REPO / "tests" / "test_tier_accounting.py")], REPO, 300),
     # ⑰ crash 注入 ×1,000 property（M5-G3-4 判据单源 evals/crash.py，蓝图 §5.1）
     # 判据套件入组（第 7 次重做裁决 2026-12-03：验收口径「crash 全写路径」的

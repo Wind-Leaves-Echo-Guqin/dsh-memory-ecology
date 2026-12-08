@@ -26,7 +26,7 @@
   含 Windows 盘符段/保留设备名段，PurePosixPath 语义下判非绝对而 Windows
   拼接语义会整体越界 → 快照完整性逐文件哈希 → schema 版本 guard → 根写
   自证 → 目标路径上的 symlink/junction 拒收），任一拒绝 = 零写入；写全程
-  持 proclock「gate」锁（与四门/dream 同一把单写者锁），锁面 **fail-closed**
+  持 proclock「gate」锁（与四门同一把单写者锁），锁面 **fail-closed**
   ——四门的 degraded 放行是「锁是保险不是闸门」，restore 是整根覆写维护
   操作，撕裂的 restore 比 refused 的 restore 贵得多，语义分叉如实登记
   （与 proclock.acquire_path 的 fail-closed 同款先例）。

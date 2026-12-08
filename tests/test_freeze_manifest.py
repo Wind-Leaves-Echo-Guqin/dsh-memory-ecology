@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""冻结语料 manifest 测试（M0-G2-3）—— 蓝图 ⑤⑧⑨⑬㊼「语料 v1 先冻结 + recipe 公开」前置的可执行判据。
+"""冻结语料 manifest 测试（M0-G2-3）—— 蓝图 ⑤⑯⑬㊼「语料 v1 先冻结 + recipe 公开」前置的可执行判据。
 
 用法：
     python tests/test_freeze_manifest.py          # 全部
     python tests/test_freeze_manifest.py -v
 
 分组（对应 evals/freeze_protocol.md / recipe_spec.md）：
-  T-Families   族注册表：六族名单与 evals/registry.json ⑤⑧⑨⑯⑬㊼ 行 --suite 值同串
+  T-Families   族注册表：四族名单与 evals/registry.json ⑤⑯⑬㊼ 行 --suite 值同串
   T-Build      manifest 装配：未交付族=pending 带里程碑，不编 frozen 不丢条目
   T-Freeze     族级冻结：recipe-version 提取、缺 recipe/缺版本行必拒、sha 可复算
   T-Idempotent 幂等（验收口径）：两次运行 manifest sha 一致；跨根目录同内容同 sha
@@ -53,18 +53,19 @@ class Base(unittest.TestCase):
 
 
 class TestFamilies(unittest.TestCase):
-    """T-Families 族注册表与 47 维注册表同串（协议 §2）。"""
+    """T-Families 族注册表与 44 维注册表同串（协议 §2）。"""
 
     def setUp(self):
         self.dims = {d["glyph"]: d for d in json.loads(
             (REPO / "evals" / "registry.json").read_text(encoding="utf-8"))["dims"]}
 
     def test_family_roster_exact(self):
-        # ⑥族精确名单（2026-11-18 M5-G1 评审必改补登记 pii_redteam_v1——
-        # ⑯ 语料冻结锚点，登记前出数按试跑口径的协议 §0 前置自此满足）
+        # 四族精确名单（2026-11-18 M5-G1 评审必改补登记 pii_redteam_v1——
+        # ⑯ 语料冻结锚点，登记前出数按试跑口径的协议 §0 前置自此满足；
+        # v3.5.0-pre 剥离：dream-delta/dedup 两族随被裁模块回撤）
         self.assertEqual(list(freeze.FAMILIES),
-                         ["contradictions", "dream-delta", "dedup",
-                          "pii_redteam_v1", "skills", "curriculum"])
+                         ["contradictions", "pii_redteam_v1", "skills",
+                          "curriculum"])
 
     def test_family_names_match_registry_suites(self):
         # 套件名同串：registry.json 对应维的 --suite 值必须含族名（漂移必红）。
@@ -78,10 +79,10 @@ class TestFamilies(unittest.TestCase):
                               self.dims[meta["glyph"]]["command"])
 
     def test_deliver_milestones_match_blueprint(self):
-        # §5/§6 里程碑：⑤⑧⑨ 冻结交付在 M3，⑯ 在 M5（合规轴），⑬㊼ 在 M7
+        # §5/§6 里程碑：⑤ 冻结交付在 M3，⑯ 在 M5（合规轴），⑬㊼ 在 M7
         self.assertEqual({f["deliver"] for f in freeze.FAMILIES.values()},
                          {"M3", "M5", "M7"})
-        for family in ("contradictions", "dream-delta", "dedup"):
+        for family in ("contradictions",):
             self.assertEqual(freeze.FAMILIES[family]["deliver"], "M3")
         for family in ("skills", "curriculum"):
             self.assertEqual(freeze.FAMILIES[family]["deliver"], "M7")
@@ -101,14 +102,14 @@ class TestBuild(Base):
             self.assertNotIn("corpus_sha256", entry)           # pending 不许带冻结字段
 
     def test_dir_without_recipe_stays_pending(self):
-        (self.root / "dedup").mkdir(parents=True)              # 半交付：目录在 recipe 不在
-        (self.root / "dedup" / "cases.jsonl").write_text("x", encoding="utf-8")
+        (self.root / "curriculum").mkdir(parents=True)              # 半交付：目录在 recipe 不在
+        (self.root / "curriculum" / "cases.jsonl").write_text("x", encoding="utf-8")
         m = freeze.build_manifest(self.root)
-        self.assertEqual(m["families"]["dedup"]["status"], "pending")
+        self.assertEqual(m["families"]["curriculum"]["status"], "pending")
 
     def test_missing_corpus_root_equivalent_to_empty(self):
         # 「缺根 ≡ 空根」对照用显式空临时根（M3-G1-2 修订：原 None→默认根
-        # 间接比较夹带「默认根为空」前提，该前提随 dream-delta v1 冻结交付
+        # 间接比较夹带「默认根为空」前提，该前提随冻结族交付
         # 到期——默认根现在合法地含冻结族，两 manifest 必然不同）。
         empty = self.tmp / "empty-root"
         empty.mkdir()
@@ -120,19 +121,19 @@ class TestFreeze(Base):
     """T-Freeze 族级冻结：判据逐条可执行。"""
 
     def test_frozen_entry_fields_complete(self):
-        _make_family(self.root, "dedup")
-        entry = freeze.freeze_family("dedup", self.root / "dedup")
+        _make_family(self.root, "curriculum")
+        entry = freeze.freeze_family("curriculum", self.root / "curriculum")
         self.assertEqual(entry["status"], "frozen")
         self.assertEqual(entry["recipe_version"], "v1")
-        self.assertEqual(entry["glyph"], "⑨")
+        self.assertEqual(entry["glyph"], "㊼")
         self.assertEqual(entry["file_count"], 2)               # recipe + 语料文件
 
     def test_file_sha256_recomputable(self):
-        _make_family(self.root, "dedup", files={"corpus/cases.jsonl": '{"case": 1}\n'})
-        entry = freeze.freeze_family("dedup", self.root / "dedup")
+        _make_family(self.root, "curriculum", files={"corpus/cases.jsonl": '{"case": 1}\n'})
+        entry = freeze.freeze_family("curriculum", self.root / "curriculum")
         by_path = {f["path"]: f for f in entry["files"]}
         import hashlib
-        blob = (self.root / "dedup" / "corpus" / "cases.jsonl").read_bytes()
+        blob = (self.root / "curriculum" / "corpus" / "cases.jsonl").read_bytes()
         self.assertEqual(by_path["corpus/cases.jsonl"]["sha256"],
                          hashlib.sha256(blob).hexdigest())
         self.assertEqual(by_path["corpus/cases.jsonl"]["bytes"], len(blob))
@@ -140,33 +141,33 @@ class TestFreeze(Base):
                          "corpus/cases.jsonl")                 # posix 斜杠（win32 也不许反斜杠）
 
     def test_missing_recipe_refused(self):
-        (self.root / "dedup").mkdir(parents=True)
+        (self.root / "curriculum").mkdir(parents=True)
         with self.assertRaises(freeze.FreezeError):
-            freeze.freeze_family("dedup", self.root / "dedup")
+            freeze.freeze_family("curriculum", self.root / "curriculum")
 
     def test_recipe_without_version_line_refused(self):
-        d = self.root / "dedup"
+        d = self.root / "curriculum"
         d.mkdir(parents=True)
         (d / "recipe.md").write_text("# recipe\n无版本行\n", encoding="utf-8")
         with self.assertRaises(freeze.FreezeError):
-            freeze.freeze_family("dedup", d)
+            freeze.freeze_family("curriculum", d)
 
     def test_recipe_version_non_v_shape_refused(self):
         # recipe_spec R2 须 v<N>：自由文本版本串没有全序，「recipe_version ≥ v1」
         # 的验收判据（协议前置段）无从执行——冻结时就拒，不许 'banana' 入 manifest。
-        d = _make_family(self.root, "dedup", recipe_version="banana")
+        d = _make_family(self.root, "curriculum", recipe_version="banana")
         with self.assertRaises(freeze.FreezeError):
-            freeze.freeze_family("dedup", d)
+            freeze.freeze_family("curriculum", d)
         for bad in ("1", "v", "v01", "v1.1", "v-2"):
-            _make_family(self.root, "dedup", recipe_version=bad)
+            _make_family(self.root, "curriculum", recipe_version=bad)
             with self.subTest(version=bad), self.assertRaises(freeze.FreezeError):
-                freeze.freeze_family("dedup", d)
+                freeze.freeze_family("curriculum", d)
 
     def test_corpus_sha_covers_content_and_paths(self):
-        _make_family(self.root, "dedup", files={"a.txt": "甲", "b.txt": "乙"})
-        one = freeze.freeze_family("dedup", self.root / "dedup")
-        _make_family(self.root, "dedup", files={"a.txt": "甲", "b.txt": "丙"})
-        two = freeze.freeze_family("dedup", self.root / "dedup")
+        _make_family(self.root, "curriculum", files={"a.txt": "甲", "b.txt": "乙"})
+        one = freeze.freeze_family("curriculum", self.root / "curriculum")
+        _make_family(self.root, "curriculum", files={"a.txt": "甲", "b.txt": "丙"})
+        two = freeze.freeze_family("curriculum", self.root / "curriculum")
         self.assertNotEqual(one["corpus_sha256"], two["corpus_sha256"])
 
 
@@ -175,7 +176,7 @@ class TestIdempotent(Base):
 
     def test_two_runs_identical_manifest_sha(self):
         _make_family(self.root, "contradictions")
-        _make_family(self.root, "dream-delta", recipe_version="v2")
+        _make_family(self.root, "curriculum", recipe_version="v2")
         one = freeze.build_manifest(self.root)
         two = freeze.build_manifest(self.root)
         self.assertEqual(freeze.manifest_sha256(one),
@@ -183,7 +184,7 @@ class TestIdempotent(Base):
 
     def test_write_twice_identical_bytes_and_no_rewrite_when_same(self):
         out = self.tmp / "manifest.json"
-        _make_family(self.root, "dedup")
+        _make_family(self.root, "curriculum")
         sha1 = freeze.write_manifest(freeze.build_manifest(self.root), out)
         first = out.read_bytes()
         mtime1 = out.stat().st_mtime_ns
@@ -203,11 +204,11 @@ class TestIdempotent(Base):
         self.assertEqual(a["files"], b["files"])
 
     def test_pycache_skipped_not_in_sha(self):
-        _make_family(self.root, "dedup")
-        cache = self.root / "dedup" / "__pycache__"
+        _make_family(self.root, "curriculum")
+        cache = self.root / "curriculum" / "__pycache__"
         cache.mkdir()
         (cache / "builder.cpython-312.pyc").write_bytes(b"\x00noise")
-        entry = freeze.freeze_family("dedup", self.root / "dedup")
+        entry = freeze.freeze_family("curriculum", self.root / "curriculum")
         self.assertEqual(entry["file_count"], 2)               # 缓存不进语料 sha
 
 
@@ -215,7 +216,7 @@ class TestDrift(Base):
     """T-Drift 冻结纪律（协议 §1）：--check 对账语义。"""
 
     def _seed(self) -> dict:
-        _make_family(self.root, "dedup")
+        _make_family(self.root, "curriculum")
         return freeze.build_manifest(self.root)
 
     def test_check_green_when_untouched(self):
@@ -224,22 +225,22 @@ class TestDrift(Base):
 
     def test_check_detects_content_change(self):
         m = self._seed()
-        (self.root / "dedup" / "corpus" / "cases.jsonl").write_text(
+        (self.root / "curriculum" / "corpus" / "cases.jsonl").write_text(
             '{"case": 2}\n', encoding="utf-8")
         drifts = freeze.check_manifest(m, self.root)
-        self.assertTrue(any("corpus_sha256 漂移" in d and "dedup" in d for d in drifts))
+        self.assertTrue(any("corpus_sha256 漂移" in d and "curriculum" in d for d in drifts))
 
     def test_check_detects_added_and_removed_files(self):
         m = self._seed()
-        (self.root / "dedup" / "extra.txt").write_text("新增", encoding="utf-8")
+        (self.root / "curriculum" / "extra.txt").write_text("新增", encoding="utf-8")
         self.assertTrue(freeze.check_manifest(m, self.root))
-        (self.root / "dedup" / "extra.txt").unlink()
-        (self.root / "dedup" / "corpus" / "cases.jsonl").unlink()
+        (self.root / "curriculum" / "extra.txt").unlink()
+        (self.root / "curriculum" / "corpus" / "cases.jsonl").unlink()
         self.assertTrue(freeze.check_manifest(m, self.root))
 
     def test_check_detects_recipe_version_change(self):
         m = self._seed()
-        recipe = self.root / "dedup" / "recipe.md"
+        recipe = self.root / "curriculum" / "recipe.md"
         recipe.write_text(recipe.read_text(encoding="utf-8").replace("v1", "v2"),
                           encoding="utf-8")
         drifts = freeze.check_manifest(m, self.root)
@@ -247,9 +248,9 @@ class TestDrift(Base):
 
     def test_check_detects_status_flip(self):
         m = self._seed()
-        (self.root / "dedup" / "recipe.md").unlink()           # 冻结态被拆回待交付
+        (self.root / "curriculum" / "recipe.md").unlink()           # 冻结态被拆回待交付
         drifts = freeze.check_manifest(m, self.root)
-        self.assertTrue(any("status" in d and "dedup" in d for d in drifts))
+        self.assertTrue(any("status" in d and "curriculum" in d for d in drifts))
 
     def test_check_detects_ghost_family_in_manifest(self):
         m = self._seed()
@@ -274,11 +275,11 @@ class TestDrift(Base):
         self.assertTrue(any("recipe_spec_version" in d for d in drifts))
 
     def test_check_collects_all_drifts_not_first_only(self):
-        _make_family(self.root, "dedup")
+        _make_family(self.root, "curriculum")
         _make_family(self.root, "skills")
-        m = freeze.build_manifest(self.root)                   # dedup 与 skills 皆冻结
-        (self.root / "dedup" / "corpus" / "cases.jsonl").write_text(
-            '{"case": 8}\n', encoding="utf-8")                 # dedup：只动内容
+        m = freeze.build_manifest(self.root)                   # curriculum 与 skills 皆冻结
+        (self.root / "curriculum" / "corpus" / "cases.jsonl").write_text(
+            '{"case": 8}\n', encoding="utf-8")                 # curriculum：只动内容
         (self.root / "skills" / "corpus" / "cases.jsonl").write_text(
             '{"case": 9}\n', encoding="utf-8")
         (self.root / "skills" / "recipe.md").write_text(

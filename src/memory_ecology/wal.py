@@ -96,7 +96,7 @@ from . import paths
 
 IDEMPOTENCY_WINDOW_HOURS = 168   # 幂等键窗口（蓝图 ⑰ 字面：168h = 7 天）
 
-# 意图 id 生成（dream._CLAIM_SEQ 同款：stamp_ms 毫秒+pid 分进程，进程内
+# 意图 id 生成（毫秒+pid 分进程，进程内
 # 单调序号分快调——两次 deliver 间隔 <1ms 时毫秒段撞车，靠序号位分开）。
 _SEQ = 0
 

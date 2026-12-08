@@ -29,7 +29,7 @@ identity/policy/convention 强制人审**）；每矛盾是 rel 边+evidence，�
 账行是它唯一的真实来源（同一事实被另一个会话重复写入），本模块只读不另立
 第二份计数。会话名是哈希前缀（隐私设计），这里只计数不还原。
 
-propose-only 纪律（同 dedup/dream，R4 账本纪律）：本模块**不新增 ACTIONS
+propose-only 纪律（R4 账本纪律）：本模块**不新增 ACTIONS
 枚举、不直写 frontmatter**——auto 档生效走生产原语 gates.supersede（取代
 不删文件、SUPERSEDE 账行+superseded_by 触发器边=「裁决写 rel+账本双行」
 的蓝图机制句）；立案走 rel.record（contradicts 是无账行的手工三类边，
@@ -38,15 +38,15 @@ rel.py 原语留的正是这个位）；可逆走 gates.restore_superseded（RES
 
 已知边界（如实写明，接线随批）：
   · lint 门=睡眠引擎作业（蓝图机制句）——本批只出原语（detect/lint/
-    adjudicate/apply/revert），dream 五作业接线与 eco.toml 模式键（须
+    adjudicate/apply/revert），触发接线与 eco.toml 模式键（须
     config._ALIASES 登记+同批消费者，config.py 不在本项 files[]）挂后继批；
     mode/auto_types 由调用方传参，本模块不读配置、不持有第二份读取口径；
   · 人审队列（review 路由的消费面）与 cli/serve 接线不在本项 files[]；
   · 候选带信号是确定性启发（键值冲突+否定翻转），精确率判据（对冻结标签
     ≥90%）属 evals/contradictions 场景库批（冻结族已注册，deliver=M3）；
   · 值信号只认 `键[:：=]数字` 形（带分隔符），自然语言数值表述（"端口为
-    8080"）不进带——欠采不是误报，宁缺勿滥（dream 带枚举同纪律）；
-  · O(n²) 逐圈配对——已知边界同 dedup.candidate_band / dream._band_pairs；
+    8080"）不进带——欠采不是误报，宁缺勿滥（带枚举同纪律）；
+  · O(n²) 逐圈配对——已知边界（带枚举优化挂 bench 批）；
   · contradicts 边 ts 取日粒度（同日重放 OR IGNORE 幂等）；跨日重复立案由
     lint 的 already-filed 检查拦（rel 已有该对边即弃，conn 缺席时如实跳过
     该检查并登记 rel_checked=False）。
@@ -107,8 +107,7 @@ def _int(v) -> int:
 
 def _norm_items(items: list[dict]) -> list[dict]:
     """条目形归一：id/scope/body/created/status/fate/claim_type/claim_type_alias/
-    sessions/session_count 定形（detail 行形与裸 dict 两可；dedup._norm_items
-    同款）。claim_type_alias = `contradiction_type` 别名键的合法值（缺省/非法
+    sessions/session_count 定形（detail 行形与裸 dict 两可）。claim_type_alias = `contradiction_type` 别名键的合法值（缺省/非法
     值 ""）——adjudicate 用它对双键同场且值不一致的条目在 receipt 留分歧注记
     （数据完整性异常信号，2026-11-17 评审 P3；claim_type 优先的裁定语义不变）。
     缺 id 或 body 即 ValueError（矛盾对着无主条目跑＝假账）。"""
@@ -188,7 +187,7 @@ def _signal(a: dict, b: dict, sim: float) -> tuple[str, str] | None:
 
 def detect(items: list[dict]) -> list[dict]:
     """零 LLM 候选带：**逐圈**枚举信号对（跨圈对不枚举——scope 红线，gates
-    有跨圈泄漏事故史）。O(n²) 已知边界同 dedup.candidate_band。返回候选
+    有跨圈泄漏事故史）。O(n²) 已知边界（带枚举优化挂 bench 批）。返回候选
     [{a, b, scope, signal, score, evidence}]，对内 id 字典序，全表按
     (scope, a, b) 序。只出候选不裁决（候选带不是裁决）。"""
     norm = _norm_items(items)
@@ -238,12 +237,12 @@ def lint(candidates: list[dict], items: list[dict], conn=None,
       cross-scope   跨圈（红线断言在 lint 再落一道——defensive depth）
       no-signal     信号复检不过（lint 不信上游：候选进场必须能复现确定性信号）
       not-active    一方非 active/已被取代（历史全保留：已决矛盾不是新矛盾）
-      dedup-domain  sim ≥ merge 带且否定极性相同且**非 value 信号**（重复不是
-                    矛盾——归 dedup 管辖，带各管一段，dream dedup/cluster 阈值
-                    分档同款；2026-11-17 评审：同模板改一个值是最常见真实矛盾
-                    形，value 信号豁免本分支——sim 高不吞真值冲突。在当前两类
-                    信号下 negation 对极性必异，本分支对 detect 产物不再触发，
-                    保留为防御深度：手供候选/未来信号形）
+      duplicate-    sim ≥ merge 带且否定极性相同且**非 value 信号**（近重复不是
+        domain            矛盾——重复面归门① 指纹/合并带管辖，带各管一段；
+                    2026-11-17 评审：同模板改一个值是最常见真实矛盾形，value
+                    信号豁免本分支——sim 高不吞真值冲突。在当前两类信号下
+                    negation 对极性必异，本分支对 detect 产物不再触发，保留
+                    为防御深度：手供候选/未来信号形）
       already-filed rel 已有该对 contradicts 边（conn 缺席/查不了 → 跳过该
                     检查，rel_checked=False 如实登记）
 
@@ -262,7 +261,7 @@ def lint(candidates: list[dict], items: list[dict], conn=None,
         if not a or not b or a == b or ia is None or ib is None:
             why = "self" if (a == b or not a or not b) else "unknown-id"
         else:
-            # sim/信号各算一次（旧版在 no-signal 与 dedup-domain 两处重复现算）
+            # sim/信号各算一次（旧版在 no-signal 与 duplicate-domain 两处重复现算）
             sim = similarity.ratio(ia["body"], ib["body"])
             sig = _signal(ia, ib, sim)
             if ia["scope"] != ib["scope"]:
@@ -275,7 +274,7 @@ def lint(candidates: list[dict], items: list[dict], conn=None,
             elif sig[0] != "value" \
                     and float(sim) >= float(merge_threshold) \
                     and _has_negation(ia["body"]) == _has_negation(ib["body"]):
-                why = "dedup-domain"     # value 信号豁免（2026-11-17 评审，见上注）
+                why = "duplicate-domain"   # value 信号豁免（2026-11-17 评审，见上注）
             else:
                 have = _edge_exists(conn, a, b)
                 if have is None:
@@ -437,10 +436,10 @@ def apply(root, verdicts: list[dict], reason: str = DEFAULT_REASON) -> dict:
                 「零静默改写」由机制保证：此路由到不了任何条目写路径）；
       supersede → gates.supersede（SUPERSEDE 账行+触发器 superseded_by 边）
                 + contradicts 边——「裁决写 rel+账本双行」；幂等：loser 已
-                superseded → skipped（dedup.apply 同款，重放零新账行）；
+                superseded → skipped（同款幂等，重放零新账行）；
       review  → 零写入（人审队列消费挂接线批）。
 
-    scope 断言在生效点（2026-11-17 评审，defensive depth，dedup.apply 同款）：
+    scope 断言在生效点（2026-11-17 评审，defensive depth）：
     record/supersede 两路由的端点按 root.item 的在库 scope 复核（不信任
     verdict dict 自带的 scope——直喂 apply 的 verdict 可绕过 lint 的
     cross-scope 闸），不同圈一律拒并计入 failed——跨圈 supersede/立案不许
@@ -453,20 +452,20 @@ def apply(root, verdicts: list[dict], reason: str = DEFAULT_REASON) -> dict:
     revert 的 not-executed 跳过不会留下无主边）；幂等重放（loser 已
     superseded）的边属历史班次的既存事实，照常落（OR IGNORE 幂等）。
 
-    单条失败不中断整批（异常计入 failed，dedup.apply 同款）；返回 receipt：
+    单条失败不中断整批（异常计入 failed，同款回执）；返回 receipt：
     {ok, mode, recorded, superseded, review, skipped, failed, receipts}——
     ok 指生效面本身跑通（rel 表可用；逐条失败一律计 failed 不抬到班级），
     接线批消费方统一查 result["ok"]（2026-11-17 评审：早退/成功两路径键形
     一致，成功路径不许缺 ok）。
 
-    事务纪律（与门/dedup 的多连接写路径对表）：gates.supersede 用自己的连接
+    事务纪律（与门的多连接写路径对表）：gates.supersede 用自己的连接
     且自管 commit——本连接若握着未提交的写事务，第二个写连接会 SQLITE_BUSY。
     故 ① 进场先 rel.ensure（建 rel 表+产边触发器，幂等；SUPERSEDE 账行的
     superseded_by 边依赖触发器已在场，必须在首笔账行之前建好）；② supersede
     裁决先走门（已提交）再落 contradicts 边、随落随 commit（逐裁决提交）；
     ③ 进程死在两步之间 = SUPERSEDE 账行在场而 contradicts 边缺席——残缺态
     可对账（receipt 缺失即露馅），不假装两行原子。"""
-    from . import gates, rel                  # 惰性：写路径才载（dedup 同款）
+    from . import gates, rel                  # 惰性：写路径才载
     conn = root.connect()
     recorded, superseded, review, skipped, failed = [], [], 0, [], []
     receipts = []
@@ -568,7 +567,7 @@ def revert(root, receipts: list[dict]) -> dict:
     [f1,f2] 后 revert 只 restored=[f2]，f1 永久滞留 superseded，「自动档
     可逆」判据在链式场景破）。fate 复核只做断言不做猜测：loser 现已不是
     superseded（被本班更早的 receipt 回滚过/被旁路改写）→ 如实跳过。"""
-    from . import gates                       # 惰性：写路径才载（dedup 同款）
+    from . import gates                       # 惰性：写路径才载
     restored, skipped, failed = [], [], []
     for rec in receipts or []:
         if rec.get("route") != "supersede":

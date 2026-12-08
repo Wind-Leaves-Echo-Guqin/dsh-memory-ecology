@@ -23,7 +23,7 @@ M5-G2-1 批只授权动 store.py——挂点与边界如实登记）：
     （pii.write_reject 经 store.md_write）——vault 根上凭据原文同样密文
     落盘，不直写明文。
   · **已挂（store.md_read，2026-11-20 评审必改 2）**：`root.item` 单文件读
-    （cmd_load/门④ merge/contradiction/dedup/distill_md 全部经它取单条）——
+    （cmd_load/门④ merge/contradiction/distill_md 全部经它取单条）——
     detail/ 明文被 recover fallback 收编成密文后这些消费点照常读出明文，
     fm+gAAAA token 不再泄漏为正文。
   · **未挂（登记为已知边界，随 root.py/paths.py 挂点批收口）**：

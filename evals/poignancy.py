@@ -3,7 +3,7 @@
 ``python tools/eval.py --suite poignancy``）。
 
 五段判据（蓝图 §4㊻ 证明口径逐字：赋值矩阵单元测试 + provenance 100% 断言 +
-A/B（≥+10pp ∧ faithfulness 不降）+ dream 优先级；判据原文目标段另含
+A/B（≥+10pp ∧ faithfulness 不降）；判据原文目标段另含
 「敏感性扫描」——评审必改 2026-11-23 补落为段⑤）：
 
   · **赋值矩阵 golden**：13 个受控条目（规则源四规则各含正/负样本 + 人工源/
@@ -27,15 +27,12 @@ A/B（≥+10pp ∧ faithfulness 不降）+ dream 优先级；判据原文目标�
     得在基线排序里压过损失条目（词面致密短文 vs 富上下文长文——真实分布），
     冷臂召回按构造受压，判据轴有判别力；Δpp 判据同样「未达即 FAIL」——
     机制回归（排序键改坏）会立刻翻红。
-  · **dream 优先级**：dream_queue 真队列（dream.ensure + emit/claim 生产
-    原语），高显著性主语的提案在 ``poignancy.queue_order`` 序里先被消费。
-
 **门④ 联动自证**：第三因子（decay.poignancy_factor / salience_of 因子差）
 + ``decay.review_order`` 把高显著性条目排在处理序末位（最不显著的先走）
 随矩阵段断言；**保护下限**（``poignancy.protected_ids``）随矩阵段断言精确
-名单与配置守卫。gates.review / dream.claim 的消费挂点接线随批（gates.py/
-dream.py 不在本工作项 files[]，机制层留账见 poignancy docstring）——本套件
-钉的是排序/保护口径单源。
+名单与配置守卫。gates.review 的保护豁免消费挂点接线随批（gates.py 不在本
+工作项 files[]，机制层留账见 poignancy docstring）——本套件钉的是保护口径
+单源。
 
 替身口径（如实标注，不虚报）：零 LLM——A/B 两臂判定=生产检索+名次判定
 （answering_model_placeholder=true）；LLM 源在矩阵里以**确定性替身 callable**
@@ -69,7 +66,7 @@ for _p in (REPO / "src", REPO):
         sys.path.insert(0, str(_p))
 
 from evals import ab_agent, harness_judge  # noqa: E402
-from memory_ecology import (config, decay, dream, handoff, inject,  # noqa: E402
+from memory_ecology import (config, decay, handoff, inject,  # noqa: E402
                             ledger, paths, poignancy, retrieve, root as rootmod,
                             store)
 
@@ -84,7 +81,7 @@ RECEIPTS_KEEP = 50                     # 回执轮换窗口（tools/eval.py 同�
 
 # ── 版本锚点（矩阵/判据口径改动必 bump；receipts 与此同源）────────────
 
-CRITERIA_VERSION = "poignancy-criteria/2"
+CRITERIA_VERSION = "poignancy-criteria/3"
 DATASET = "poignancy"                  # 回执 suite 名/文件名前缀（=registry ㊻ 正名）
 SET_VERSION = "poignancy-inline-v1"    # 内联矩阵+任务表版本（本文件字节即语料）
 
@@ -339,30 +336,6 @@ def _phase_matrix(sandbox: Path) -> tuple[dict, list[dict], object]:
             "protected": sorted(protected)}, items, mroot
 
 
-def _phase_dream_priority(mroot, items: list[dict]) -> bool:
-    """段④ dream 优先级：真队列 emit→claim→queue_order，高显著性主语的
-    提案先被消费（生产原语：dream.ensure/_emit/claim；mroot = 矩阵根——
-    dream 队列与条目同库，主语 poignancy 从矩阵条目取）。"""
-    conn = mroot.connect()
-    try:
-        dream.ensure(conn)
-        hi, lo = "m-user", "m-baseline"          # poignancy 1.0 vs 0.0 的主语对
-        props = [
-            {"key": "k-low", "kind": "skill", "subject_id": lo, "target": lo,
-             "evidence": "低显著性提案"},
-            {"key": "k-high", "kind": "skill", "subject_id": hi, "target": hi,
-             "evidence": "高显著性提案"},
-        ]
-        if dream._emit(conn, "distill", props) != 2:
-            return False
-        rows = dream.claim(conn, limit=4)["items"]
-        ordered = poignancy.queue_order(rows, {it["name"]: it for it in items})
-        return (len(ordered) == 2 and ordered[0]["subject_id"] == hi
-                and ordered[1]["subject_id"] == lo)
-    finally:
-        conn.close()
-
-
 def _abstract_payload(body: str) -> str:
     """abstract 档载荷（inject.derive_tier 单源——ab_agent 记忆臂同款）。"""
     return inject.derive_tier(body, "abstract")
@@ -512,7 +485,6 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
     root.mkdir(parents=True, exist_ok=True)   # 沙盒父目录（mkdtemp 需在场）
     sandbox = Path(tempfile.mkdtemp(prefix="poignancy-", dir=root))
     matrix, mitems, mroot = _phase_matrix(sandbox)
-    dream_ok = _phase_dream_priority(mroot, mitems)
     sens = _phase_sensitivity()
     ab, cold_rows, mem_rows, assign_rep, ab_prov_missing = _phase_ab(sandbox,
                                                                      tasks)
@@ -538,7 +510,6 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         "provenance_pct": prov_pct,
         "protect_floor_pass": bool(matrix["protect_pass"]),
         "gate4_factor_pass": bool(matrix["factor_pass"]),
-        "dream_priority_pass": bool(dream_ok),
         "ab_success_pp_delta": ab.get("success_delta_pp"),
         "ab_delta_threshold": ab_agent.CRITERIA_TABLE["poignancy"][
             "min_success_pp_delta"],
@@ -557,8 +528,8 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
                        % (AB_K, AB_WINDOW, AB_K),
             "llm_source": "矩阵内确定性替身 callable（契约演示：数值/None 双路"
                           "provenance）；真模型接线属 M7-G4",
-            "wiring": "gates.review 保护豁免与 dream.claim 优先序消费挂点随接线"
-                      "批（机制层函数为口径单源，本套件钉住）",
+            "wiring": "gates.review 保护豁免消费挂点随接线批（机制层函数为"
+                      "口径单源，本套件钉住）",
         },
     }
     criteria["passed"] = all(v for k, v in criteria.items() if k.endswith("_pass"))
@@ -579,8 +550,8 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         "16 触发子集 × 人工源 12 档逐格独立复算融合公式+子集格单调性，%d 格）"
         "+provenance 100%%（构造保证+出口复核，矩阵根 %d 条缺失 0）"
         "+A/B（借 ⑱ ab_agent 框架面：run_ab+evaluate_ab('poignancy')，阈值单源 "
-        "CRITERIA_TABLE：召回 ≥+10pp ∧ faithfulness 不降）+dream 优先级（真队列 "
-        "emit/claim+queue_order）。A/B 任务表=自建冻结「关键损失事件」%d 任务"
+        "CRITERIA_TABLE：召回 ≥+10pp ∧ faithfulness 不降）。A/B 任务表=自建冻结"
+        "「关键损失事件」%d 任务"
         "（损失条目+词面致密干扰项×2——基线排序压过损失条目，冷臂受压按构造，"
         "判据轴有判别力；损失条目显著性由规则源真账经 assign_root 落盘，机制在"
         "环非手植）。冷臂=生产检索前 %d；记忆臂=同窗 %d 按 decay.salience 重排"
@@ -588,8 +559,8 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None) -> dict:
         "荷对期望事实的保真（inject.faithfulness 单源，阈值 %.2f）；token 计量="
         "chars//%d（ab_agent.estimate_tokens 单源转发）。门④/保护下限随矩阵段"
         "自证（decay.poignancy_factor=2.0@1.0、review_order 处理序、"
-        "protected_ids 精确名单+配置守卫）；gates.review/dream.claim 消费挂点接"
-        "线随批（机制层留账，poignancy docstring）。替身口径：内联冻结合成语料"
+        "protected_ids 精确名单+配置守卫）；gates.review 消费挂点接线随批（机制"
+        "层留账，poignancy docstring）。替身口径：内联冻结合成语料"
         "（dataset_placeholder=true）+ 脚本判定（零 LLM，"
         "answering_model_placeholder=true）；LLM 源为确定性替身 callable（契约"
         "演示），真模型属 M7-G4。limit=%s（A/B 任务表切片；None=全 %d 任务正式"
@@ -695,9 +666,8 @@ def main() -> int:
           % (c["ab_success_pp_delta"], c["ab_delta_threshold"],
              "PASS" if c["ab_success_pp_delta_pass"] else "FAIL",
              "PASS" if c["ab_faithfulness_pass"] else "FAIL"))
-    print("  dream 优先级 %s ｜ 门④ 因子 %s ｜ 保护下限 %s"
-          % ("PASS" if c["dream_priority_pass"] else "FAIL",
-             "PASS" if c["gate4_factor_pass"] else "FAIL",
+    print("  门④ 因子 %s ｜ 保护下限 %s"
+          % ("PASS" if c["gate4_factor_pass"] else "FAIL",
              "PASS" if c["protect_floor_pass"] else "FAIL"))
     print("  判据 %s（%s，挂上限表 ㊻）" % ("PASS" if c["passed"] else "FAIL",
                                            c["version"]))

@@ -42,7 +42,7 @@ weights_present FAIL 并提示训练 CLI（判据要求权重公开在仓，缺�
 蒸馏档）vs LTR 重排的 nDCG@5 相对 lift——真源=LongMemEval-S cleaned（pinned，
 MIT，一批审计）真实问题×真实 haystack×官方金证据标注；decide=三任务各自
 精确率（argmax，对冻结标签）——真源=⑤ contradictions 冻结判例（人审裁决
-标签）+⑧ dream-delta 重复组/无关共现对。语料来源、切分规则与 margin 纪律
+标签）。语料来源、切分规则与 margin 纪律
 见 training/freeze_retrieval_logs.py docstring；训练面特征/超参 recipe 见
 training/train_{ranker,decider}.py docstring。**顶格态判读**（2026-11-24 评
 审必改④，替换旧红旗条款「精确率=1.0 顶格态不再出现」——该条款与 v2 实跑
@@ -56,7 +56,7 @@ conflict/merge
 分不泄漏，keep 类 0.92 带错误质量为证（口径 notes 同声明）；若 keep 类也
 顶格、或换真源重冻结后全类复现 1.0，才回疑语料/泄漏，receipts 注记如实报。
 
-红线（同 tools/eval.py / evals.dedup）：进程启动即摘 MEMORY_ECOLOGY_* 根
+红线（同 tools/eval.py）：进程启动即摘 MEMORY_ECOLOGY_* 根
 指针 + 临时 DSH_HOME；既有 .eco 根拒绝；receipts 字段契约单源
 evals/schema.json，不过契约的回执不落地；commit 必填，git 不可得在跑题
 之前 fail-fast。本套件零写库（判据面纯只读），沙盒根只做既有根护栏。
@@ -87,7 +87,7 @@ _ENV_ROOT_KEYS = ("MEMORY_ECOLOGY_ROOT", "MEMORY_ECOLOGY_CONFIG", "ECO_HOME",
                   "MEMORY_ECOLOGY_SIM_BACKEND",
                   "MEMORY_ECOLOGY_SEARCH_BACKEND",
                   "MEMORY_ECOLOGY_TOKENIZER",
-                  "MEMORY_ECOLOGY_MODELS")   # 同 bench/eval/dedup：宿主旗标
+                  "MEMORY_ECOLOGY_MODELS")   # 同 bench/eval：宿主旗标
                                              # 会把基线拖进档位外的未知面——
                                              # 启动即摘
 RUN_BASE: Path | None = None
@@ -139,7 +139,7 @@ def _frozen_ready(*, force: bool = False) -> dict:
 
 def run(*, root: Path, out_dir: Path, limit: int | None = None,
         force: bool = False) -> dict:
-    """㉛ 三档对照表 eval 的编程入口（分发契约同 evals.dedup.run）。
+    """㉛ 三档对照表 eval 的编程入口（分发契约同外部套件 run）。
 
     - ``root``：沙盒根。既有 .eco 根拒绝（本套件零写库，但护栏照挂——
       同 tools/eval.py 立场：契约形状不许因套件而异）。
@@ -271,8 +271,7 @@ def run(*, root: Path, out_dir: Path, limit: int | None = None,
         "语料（%s，training/data/，零随机自由度切分）：rerank 真源="
         "LongMemEval-S cleaned（pinned sha %s…，官方金证据标注做相关级），"
         "基线=生产 hybrid 实跑账（backend=%s，蒸馏时冻结）；decide 真源=⑤ "
-        "contradictions 冻结判例（人审裁决标签）+⑧ dream-delta 重复组/"
-        "无关共现对（corpora manifest 冻结对账）。heldout 按题/按组切分、"
+        "contradictions 冻结判例（人审裁决标签）。heldout 按题/按组切分、"
         "训练面不可见；评测量钟冻结在 %s。复训复测：每次跑从冻结数据现训并"
         "与入仓权重逐字节对账（零随机训练——同输入恒同权重）。rerank 池=基线"
         " top-%d ∪ 全部相关文档（基线段先截到 %d 再并 rel、并集不设上限——"

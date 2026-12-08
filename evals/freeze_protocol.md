@@ -1,19 +1,22 @@
 # 冻结协议 · 自建语料 v1（蓝图 ⑤⑧⑨⑯⑬㊼ 前置）
 
-> 版本：`protocol/1`（版本常量单源在 `evals/freeze.py PROTOCOL_VERSION`；改本文档
-> 语义必同步 bump）。本文是**协议**：什么算「语料 v1 已冻结」、冻结后许不许动、
-> 各族各自的验收前置怎么挂。各族语料**怎么造**在同目录 `recipe_spec.md`。
+> 版本：`protocol/2`（版本常量单源在 `evals/freeze.py PROTOCOL_VERSION`；改本文档
+> 语义必同步 bump——v2：⑧ dream-delta/⑨ dedup 两族随 v3.5.0-pre 剥离回撤，
+> 族清单收缩为四族，见 CHANGELOG 剥离登记）。本文是**协议**：什么算「语料 v1
+> 已冻结」、冻结后许不许动、各族各自的验收前置怎么挂。各族语料**怎么造**在
+> 同目录 `recipe_spec.md`。
 
 ## 0. 为什么要有这份协议
 
 蓝图 §0 等级总账（docs/超越SOTA蓝图-v3.5.0-设计.md:32）：B 级维度的同轴超越主张，
 参照系=**冻结自建语料**或自家消融——「冻结」不是修辞，是参照系的资格线：语料不
-冻结，跑分可以随语料重写而漂移，超越主张就不可复跑。
+冻结，跑分可以随语料重写而漂移，超越主张就不可复跑。（冻结后回撤的族：原语随
+被裁模块一并摘除，不搬入存续模块——回撤留账在 CHANGELOG 剥离登记。）
 
 各族语料的证明口径在蓝图 §4 各自要求了「先冻结 + recipe 公开」前置（本协议 §2
 逐族挂勾）。**前置的含义**：对应维的 eval 套件在语料 v1 冻结（manifest
 `status=frozen` 且 `recipe_version ≥ v1`）之前，出任何 receipts 都只能算试跑，
-不得据此对上限表 ⑤⑧⑨⑯⑬㊼ 宣称达成——判据原文带的前置条件不满足，数字再好也是
+不得据此对上限表 ⑤⑯⑬㊼ 宣称达成——判据原文带的前置条件不满足，数字再好也是
 空转。
 
 ## 1. 冻结的定义与纪律
@@ -41,13 +44,14 @@
 | 族名（=目录名=套件名） | 维标 | 交付里程碑 | 蓝图证明口径要点（§4 原文挂勾） |
 |---|---|---|---|
 | `contradictions` | ⑤ | M3 | 场景库 v1 先冻结（构造 recipe 公开，行 338）→ evals/contradictions ≥100 场景 |
-| `dream-delta` | ⑧ | M3 | 语料双档（rich/sparse）+ 构造 recipe 公开（行 380）→ evals/dream-delta |
-| `dedup` | ⑨ | M3 | 0/10/30% 重复率固定种子语料 v1 冻结 + recipe 公开（行 394）→ evals/dedup |
 | `pii_redteam_v1` | ⑯ | M5 | 红队集三指标（recall ≥0.98 + 误掩码 ≤5% + 精确率同报）语料先冻结 + recipe 公开（行 490-513）→ evals/pii |
 | `skills` | ⑬ | M7 | 冻结语料 v1 + recipe 公开（行 445）→ evals/skills |
 | `curriculum` | ㊼ | M7 | 盲区集 v1 先冻结（构造 recipe 公开，行 935-936）→ evals/curriculum |
 
-族名与套件名同串：`evals/registry.json` 里 ⑤⑧⑨⑯⑬㊼ 六行的 `--suite` 值就是这六个
+（v3.5.0-pre 剥离回撤 `dream-delta`/`dedup` 两族：模块已裁、语料不搬——manifest
+条目与冻结目录一并摘除，留账见 CHANGELOG 剥离登记。）
+
+族名与套件名同串：`evals/registry.json` 里 ⑤⑯⑬㊼ 四行的 `--suite` 值就是这四个
 名字（`tests/test_freeze_manifest.py` 对此互证，漂移必红）。唯一例外：`pii_redteam_v1`
 的目录名带语料版本后缀，套件名是 `pii`（registry ⑯ 命令线 `--suite pii`）——例外
 值由 `evals/freeze.py FAMILIES` meta 的 `suite` 键单源登记（2026-11-18 M5-G1

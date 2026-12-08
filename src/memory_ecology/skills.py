@@ -16,7 +16,7 @@
      similarity.ratio 打分取最大（字段池化——整段拼接被真实触发面的长度差
      压死，冻结语料实测必改；打分原语仍 similarity 单源，后端档位随
      MEMORY_ECOLOGY_SIM_BACKEND 对账，core 档 ngram——真向量档挂 eco[vec]
-     后继批，dedup 探针条款同款不冒充）；
+     后继批，探针条款同款不冒充）；
   5. **review inbox**：draft 恒落 pending，人审 approve→procedural 投影走
      门① 投递管线（WritePipeline.deposit_durable，不直写 detail/L1）/
      reject→留档零删除；版本化：新草案与既有技能同家族（触发签名 Jaccard
@@ -28,7 +28,7 @@
     同源红线）；同 steps 重复蒸馏幂等：同 fp 刷新 support，不重文、不改状态
     （approved 的技能不因重蒸馏回炉）；
   · **不扩 ledger ACTIONS 枚举**——skill 资产生命周期账在 skill md
-    frontmatter（review 字段），账本账形零新增（dream._job_distill 只出候选、
+    frontmatter（review 字段），账本账形零新增（候选提案只出候选、
     同款纪律）；
   · **只读根阀**——写面入口（distill/review）readonly 先答，载荷同
     root.readonly_payload；
@@ -43,7 +43,7 @@ from pathlib import Path
 from . import measure, paths, retrieve, similarity, store
 
 SKILL_SCHEMA = "skill/1"          # skill md 格式版本（改布局必 bump）
-MIN_SUPPORT = 3                   # 提案阈：occurrences ≥3（dream ⑬ 触阈同数量级）
+MIN_SUPPORT = 3                   # 提案阈：occurrences ≥3（⑬ 触阈同数量级）
 MIN_SPAN_SESSIONS = 2             # 至少跨 2 个会话——单会话习惯不成技能
 MIN_LEN = 2                       # 模式最短步数（2026-11-23 真实语料实测修正：
                                   # 跨会话复现的主形恰是 2 步流——检索
@@ -424,7 +424,7 @@ def distill(root, sessions=None, *, min_support: int = MIN_SUPPORT) -> dict:
     **写者锁**（2026-11-23 第2次评审必改②）：distill 的 skill md 写面是
     读-改-写整文件（刷新/续版都读全 `existing` 面再落盘），与 review 并发
     可把 approved 写回 pending、与另一 distill 并发可对同家族各出一份 v2
-    ——并入 proclock「gate」与四门/dream/curriculum.generate 同一位写者排队
+    ——并入 proclock「gate」与四门同一位写者排队
     （单写入方不变量 2）；被挡 {ok:false, locked:true, holder} 零写入退出。
     挖掘/聚类（纯读）在锁外先行——被挡班的算力不浪费，结果不入盘。
     """
@@ -447,7 +447,7 @@ def distill(root, sessions=None, *, min_support: int = MIN_SUPPORT) -> dict:
                if not t["events"] and not t.get("unreadable")]
     clusters = cluster(traces, min_support=min_support)
     if not clusters:
-        # 零簇零写面：锁外直接回（零写入，不值得排队——dream.run 基线班同款），
+        # 零簇零写面：锁外直接回（零写入，不值得排队——基线班同款），
         # 输入面可见性账照带。
         return {"ok": True, "sessions": len(traces), "clusters": 0,
                 "written": [], "refreshed": [], "skipped": [],
@@ -660,7 +660,7 @@ def review(root, skill_id: str, decision: str, reviewer: str = "",
     **写者锁**（2026-11-23 第2次评审必改②，distill 同款并入）：裁决是
     读-改-写整文件 + 门① 投影落账——与并发 distill（刷新路径不查状态）竞争
     可把 approved 技能写回 pending（投影账行在场而盘上回 pending，状态两面
-    矛盾）。并入 proclock「gate」与四门/dream/curriculum.generate/distill
+    矛盾）。并入 proclock「gate」与四门/distill
     同一位写者排队；被挡 {ok:false, locked:true, holder, exit:5} 零写入退出。
     门① 投递（WritePipeline）在 gate 锁内是既有锁序（cli.cmd_gate/cmd_reconcile
     持同锁调 gates.integrate 走同一管线），零新死锁面。"""

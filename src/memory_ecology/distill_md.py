@@ -30,8 +30,8 @@
     （rel.py / sea.py 的「先原语后接线」同节奏）。
   - **不接线**：inject 组装的当席派生原语义零变化（发布物缺席时组装侧 fail-open
     回 inject.tier_payload——本模块是可选派生源，不是组装的依赖）；CLI / 门
-    收尾的调用点属后继项。impact.rematerialize 不认识 .eco/tiers/（编辑后的
-    陈旧发布物由发布门 hash 核对兜底，下轮睡眠即翻新），接线属后继项。
+    收尾的调用点属后继项（编辑后的陈旧发布物由发布门 hash 核对兜底，
+    下轮睡眠即翻新）。
   - **不删文件**：条目出宇宙后的孤儿发布物只 report（stale）不 unlink——物理
     删除是红线，孤儿处置（移 archive 树等）留后继项裁决。
   - 条目宇宙 = inject._universe 的 keep 谓词同款（active ∧ fate 未被取代/归档；
