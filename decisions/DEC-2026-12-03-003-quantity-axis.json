@@ -1,0 +1,17 @@
+{
+  "id": "DEC-2026-12-03-003",
+  "decided_at": "2026-12-03T00:00:00+08:00",
+  "decided_by": "owner（原裁决 2026-12-03；receipts-gate-coverage gap_note 已落库；2026-12-07 意见书 §5.2 认证）",
+  "gate": "full-gate.quantity-axis（⑪coverage 追面 + 数量轴）",
+  "raw_measurement": "coverage_pct=85.48（executed 21,498 / executable 25,151，差 1,138 行至 90%）；数量轴 collect=1885 vs 门槛 3000（差 1,115）",
+  "criterion": "⑪coverage ≥90%；数量轴 ≥3000",
+  "verdict": "rebaselined",
+  "evidence": "owner 2026-12-03 裁决：收分母与扩测试两条路均拒；测试扩容列入 v3.5.1 候选=扩容批首笔账。门槛原值保留不删，报告按降档协议如实出 ❌，不冒充达标。",
+  "affected_epochs": [
+    "E1",
+    "E2",
+    "E3"
+  ],
+  "expires_at": "v3.5.1 扩容批落地时重议",
+  "owner_review": "owner 2026-12-08 会话复核通过（「我看起来没问题，过了」；发布前全条目复核约定兑现）"
+}

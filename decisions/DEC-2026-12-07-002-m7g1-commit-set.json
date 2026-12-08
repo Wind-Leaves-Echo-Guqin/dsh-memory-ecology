@@ -1,0 +1,15 @@
+{
+  "id": "DEC-2026-12-07-002",
+  "decided_at": "2026-12-07T08:46:00+08:00",
+  "decided_by": "编排 agent 升级裁决（dwfq-6eaa94fe-3 / dwfq-6eaa94fe-4）；owner 2026-12-07 意见书 §5.2 认证",
+  "gate": "group-gate.commit-set（M7-G1 技能与课程，及后续同构情形）",
+  "raw_measurement": "组闸门提交步只 git add items.files 并集六件，过闸实际依赖闭包件（tokenize.terms_ngram / handoff.available / store._FM_SEP_RE / corpus+manifest 真值）；按现清单提交=自相矛盾 HEAD。闭包件全部为他组声明且工作树混批。",
+  "criterion": "四道门于提交点树重放必须绿（HEAD 树，非工作树）",
+  "verdict": "waived",
+  "evidence": "两次升级裁决：①按实证闭包原子提交（临时树实验=git archive HEAD+闭包件 → suite skills passed=true、test_skills 31 OK）；②他组声明文件整文件随行+提交信息披露（随行原因=缺它 HEAD 哪道门红，引门红映射）+提交点树重放为准；hunk 拆分否决（拼出的树从未被整体验证）。常设：凡「提交集≠依赖闭包」一律照此办理；「不偷他组文件」修订为「不静默扩权」。",
+  "affected_epochs": [
+    "E3"
+  ],
+  "expires_at": null,
+  "owner_review": "owner 2026-12-08 会话复核通过（「我看起来没问题，过了」；发布前全条目复核约定兑现）"
+}

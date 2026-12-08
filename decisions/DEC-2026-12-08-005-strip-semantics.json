@@ -1,0 +1,15 @@
+{
+  "id": "DEC-2026-12-08-005",
+  "decided_at": "2026-12-08T13:40:00+08:00",
+  "decided_by": "owner 裁决推导（2026-12-07 裁切名单「dream/skill_refresh/skill_health/dedup/impact 转核心侧」+「阉割版任何被裁内容不得有」的直接逻辑后果；编排 agent 执行，owner 可在终验推翻）",
+  "gate": "v3.5.0-pre 剥离施工语义",
+  "raw_measurement": "剥离施工图（2026-12-08）：14 文件整删、importer 修复 5 处、测试连坐 7 文件、registry 三行删、run_tests 七组删、注释痕迹 60+ 处；dream 建表单源被五个存续模块依赖",
+  "criterion": "v3.5.0-pre 源码=完全剥离（任何痕迹不能有）+ 剥离树全量必须绿",
+  "verdict": "waived",
+  "evidence": "四条执行语义（依 owner 裁决推导）：①dream 队列表的四个 propose-only 通道（evolve ㊲/persona profile 班/instinct 日落/patch_ci ㊻绿路）**连坐全砍**——它们全部往 dream 五作业送料，作业已裁，留管=死信管道=假接线；相关轴 claims 如实收缩（⑧⑨⑬技能段⑭⑤⑭㉚㉝㊲㊻㊼㉟ 受影响面见施工图 §七）②注释/docstring 痕迹清扫粒度=**删/改写一切按名引用被裁模块的注释**，无关叙述保留 ③被裁套件的**历史 receipts 一并不进 pre 树**（含底牌数字痕迹，如 dream-delta +35.71pp）④冻结语料回撤前先读 freeze_protocol.md 全文确认无额外仪式，有则照办并留账。原语不搬家：搬到存续模块=给已裁作业保管子，违背「任何都不能有」。",
+  "affected_epochs": [
+    "pre"
+  ],
+  "expires_at": "v3.5.0（满血）发布时本条失效——满血版全量回归",
+  "owner_review": "owner 2026-12-08 会话复核通过（「我看起来没问题，过了」；发布前全条目复核约定兑现）"
+}

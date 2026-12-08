@@ -67,3 +67,5 @@ integrations/gui/assets/*.png
 integrations/gui/action_log.jsonl
 integrations/gui/gui_stdout.log
 integrations/gui/gui_error.log
+# 组覆盖回执（运行产物；样张性入库见 9b09c16 的 17:01 件，后续运行件不入库）
+evals/receipts/subset/

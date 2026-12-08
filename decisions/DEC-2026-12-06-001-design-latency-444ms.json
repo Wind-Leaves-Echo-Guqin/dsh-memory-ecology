@@ -1,0 +1,16 @@
+{
+  "id": "DEC-2026-12-06-001",
+  "decided_at": "2026-12-06T21:40:00+08:00",
+  "decided_by": "owner（2026-12-06 手验裁决 + AskUserQuestion 实答；2026-12-07 意见书 §5.2 认证）",
+  "gate": "design-director.transition-duration",
+  "raw_measurement": "最长过渡 444ms（getAnimations 口径，E2 设计总监终审实测；首帧反馈 p95=34ms、内容可见 p95=174ms 均达标）",
+  "criterion": "任意过渡总时长 ≤300ms（冻结模板原文）",
+  "verdict": "accepted-as-debt",
+  "evidence": "owner 2026-12-06 手验：动效默认档=轻度（即时），中度/满载两档保留但选中时弹窗警告「该档位动画较重，可能明显卡顿（已知问题，v3.5.1 攻关）」；444ms 实测发生在非默认档。同批登记：冷首开 ~183ms 玻璃冷栅格=登记债（官方测试已上 ≤250ms 防恶化断言）。GUI 侧修复面（默认轻度/弹窗/墙纸同步单源）已于 12-06 返工关落地并复测过。",
+  "affected_epochs": [
+    "E2",
+    "E3"
+  ],
+  "expires_at": null,
+  "owner_review": "owner 2026-12-08 会话复核通过（「我看起来没问题，过了」；发布前全条目复核约定兑现）"
+}
