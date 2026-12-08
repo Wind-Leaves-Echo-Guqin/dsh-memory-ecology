@@ -77,12 +77,12 @@
   30s. eval-selfimprove tools/eval.py --suite selfimprove ㊹ 自改进判据：≥70% 接受+红线零违例+对抗必拒（M8-G2 评审必改）
   30t. metrics        tests/test_metrics.py        Prometheus /metrics 端点契约：格式校验/账实同向/fail-open/Host 阀 GET（M8-G3-3）
   30v. groups-integrity tests/test_groups_integrity.py  GROUPS 注册面 × git 索引对账：注册组引用的判据面未入库即红（2026-12-01 评审必改①建议项，test_metrics.py 同型债防再漏）
-  30w. gui-logs    <companion>/tests/test_gui_logs_anchor.py
-       collector.eco_logs 对账锚契约：earliest/window/缺表 fail-open（M8-G3 观测舱组，跨仓）
-  30x. gui-views   <companion>/integrations/gui-v3/tests/test_views_contract.mjs
-       视图指标源契约 + SSR 必红 e2e（companion 仓，npm test 同文）
-  30y. gui-perf    <companion>/integrations/gui-v3/tests/test_perf_budget.mjs
-       chunk 预算/双主题快照/确认抽屉契约（companion 仓，npm test 同文）
+  30w. gui-logs    tests/test_gui_logs_anchor.py
+       collector.eco_logs 对账锚契约：earliest/window/缺表 fail-open（M8-G3 观测舱组；v3.5.0-pre 起判据面树内化）
+  30x. gui-views   integrations/gui-v3/tests/test_views_contract.mjs
+       视图指标源契约 + SSR 必红 e2e（npm test 同文）
+  30y. gui-perf    integrations/gui-v3/tests/test_perf_budget.mjs
+       chunk 预算/双主题快照/确认抽屉契约（npm test 同文）
 
 用法：
     python run_tests.py                    # 全量
@@ -584,18 +584,21 @@ GROUPS = [
      [PY, str(REPO / "tests" / "test_groups_integrity.py")], REPO, 120),
     # 观测舱三组（M8-G3 组修评审必改 2026-12-02：本门此前无任何 gui 组——
     # GUI 验收面全量门重放覆盖不到，观测舱回归只有人肉记得手跑时才拦得住）。
-    # 跨仓注册，锚 COMPANION 真源仓；与该仓 core/run_tests.py 的同名三组同
-    # 命令同超时（runner 一组一命令，-k gui 一并命中）。文件缺失/没有 node
-    # 走上方 S18-b/S18-c 拦截=红不是跳过；D-only fresh clone 没有 companion
-    # 检出时同样红——门里挂着覆盖不到的注册面是假覆盖，这正是本批要堵的洞。
-    ("gui-logs", [PY, str(COMPANION / "tests" / "test_gui_logs_anchor.py")],
-     COMPANION, 300),
-    ("gui-views", ["node", str(COMPANION / "integrations" / "gui-v3" /
+    # v3.5.0-pre 起 GUI 转正为发布物（owner 2026-12-07 裁决）、判据面树内化：
+    # integrations/gui（服务层+collector）与 integrations/gui-v3（观测舱 v5）
+    # 随发布树入库，三组锚本仓，fresh-clone 即覆盖（原跨仓锚 COMPANION 对
+    # 这三组退役；与 companion 仓 core/run_tests.py 的同名三组同命令同超时
+    # ——runner 一组一命令，-k gui 一并命中）。文件缺失/没有 node 走上方
+    # S18-b/S18-c 拦截=红不是跳过——门里挂着覆盖不到的注册面是假覆盖，
+    # 这正是本批要堵的洞。
+    ("gui-logs", [PY, str(REPO / "tests" / "test_gui_logs_anchor.py")],
+     REPO, 300),
+    ("gui-views", ["node", str(REPO / "integrations" / "gui-v3" /
                                "tests" / "test_views_contract.mjs")],
-     COMPANION / "integrations" / "gui-v3", 600),
-    ("gui-perf", ["node", str(COMPANION / "integrations" / "gui-v3" /
+     REPO / "integrations" / "gui-v3", 600),
+    ("gui-perf", ["node", str(REPO / "integrations" / "gui-v3" /
                               "tests" / "test_perf_budget.mjs")],
-     COMPANION / "integrations" / "gui-v3", 900),
+     REPO / "integrations" / "gui-v3", 900),
     # M3/M4 时代五组孤儿契约测试注册（M8-G4-1 第 5 轮裁决 C 案，2026-12-02）：
     # 五文件均已入库（tests/ 下 TRACKED、pytest collect 一直计入）而 GROUPS
     # 零注册——「collect 与执行面两本账」的盲区病：全量门执行面从来跑不到

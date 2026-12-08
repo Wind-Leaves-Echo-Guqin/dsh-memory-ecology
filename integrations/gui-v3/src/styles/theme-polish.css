@@ -1,0 +1,21 @@
+/* ════════════════════════════════════════════════════════════════════
+   双主题打磨层（由 index.html <link> 引入；index.css 由 main.tsx 静态 import）。
+
+   2026-12-05 精磨：原先这里逐条补丁式覆写深色写死色（#30d158 / #ff453a /
+   #0a84ff…）与浅色专属修正——那些色值已全部收回 index.css 的语义 token
+   （--success / --danger / --accent-primary / --chart-*），浅色不再靠补丁，
+   而是与深色同构的一套 token。本层只保留两件确实无法由 token 表达的事：
+
+   1. 原生控件配色（color-scheme）：让滚动条 / 表单控件跟随主题；
+   2. 浅色下输入面的边框（仍需单独一条：color-scheme 不覆盖 textarea 自绘边框）。
+
+   新增规则前先问：能不能在 index.css 加一个语义 token？能就不写在这里。
+   ════════════════════════════════════════════════════════════════════ */
+
+html[data-appearance='dark'] { color-scheme: dark; }
+html[data-appearance='light'] { color-scheme: light; }
+
+html[data-appearance='light'] .eco-json {
+  background: var(--fill3);
+  border-color: var(--border-subtle);
+}

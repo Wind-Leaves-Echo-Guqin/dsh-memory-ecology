@@ -13,10 +13,11 @@
   · 对账基准 = git ls-files（索引）——worktree 与提交点树/fresh clone 共用
     同一判据；批次内 staged 未提交也算已入库（归属批次收口自验不误伤，
     提交点树重放与 clone 探针按同钉复验）。
-  · 跨仓注册组（M8-G3 起，run_tests.py gui-logs 以 COMPANION 为锚指向
-    companion 镜像仓）：D 索引查不到时换 companion 仓索引对账——「入库」
-    对跨仓引用指 companion 侧落库；两仓索引都不在才算缺（D-only fresh
-    clone 本就该红：门里挂着覆盖不到的组是假覆盖）。
+  · 跨仓注册组（M8-G3 起）：D 索引查不到时换 companion 仓索引对账——
+    「入库」对跨仓引用指 companion 侧落库；两仓索引都不在才算缺（门里
+    挂着覆盖不到的组是假覆盖）。v3.5.0-pre 起 gui-logs/gui-views/gui-perf
+    判据面树内化（integrations/ 随发布树入库），D 索引一查即中，本兜底
+    机制保留给未来跨仓组。
   · 引用面提取 = run_tests.py 源文本全字面 ``test_*.py``（含 docstring 引用
     ——文档点名的判据面同样必须入库；宽配无害，只增对账项）。
   · 非空拦截：引用面 <60 个即红（提取面失效——正则/源形态变更——时
