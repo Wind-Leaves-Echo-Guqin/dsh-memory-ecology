@@ -1,5 +1,5 @@
 /**
- * eco-memory-dsh — 记忆生态 · dsh 独立插件（v3.2.0）
+ * eco-memory-dsh — 记忆生态 · dsh 独立插件（v3.5.0）
  *
  * 设计约束（六条判据，见 docs/ARCHITECTURE.md）：
  *   1) 领域语义**全部**在 Python 核心（src/memory_ecology/），本文件只决定
